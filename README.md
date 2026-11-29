@@ -2,11 +2,12 @@
 
 Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menata website resmi **Pengadilan Agama** berbasis **WordPress** (PHP 8.1+, disarankan 8.2/8.3) sesuai standar **SK Dirjen Badilag 2722/2026** dan **SK KMA 2-144/2022**.
 
-- **Tanpa Elementor & tanpa plugin berbayar** — ringan, cepat, dan ramah operator non-IT.
-- **Editor Grid Beranda 12 Kolom (*Drag & Resize*)** — seret kotak, tarik sudut atur lebar (`2–12` kolom), edit isi langsung lewat popup modal (Slider Foto, Jadwal Sidang & Live SIPP, Statistik Perkara, **Direktori Putusan MA RI per Satker via RSS**, Pengumuman, Berita, Galeri Video, Ucapan & Belasungkawa, hingga Konten Bebas/Sematan).
-- **Auto-Sync Jadwal Sidang SIPP Web (`list_jadwal_sidang`) & Sinkronisasi Pegawai SIMTEPA/SIKEP** — jadwal sidang ditarik otomatis tiap 30 menit lewat WP-Cron (+ Push API HMAC & *fallback* manual), serta direktori **Profil Pejabat & Pegawai** elegan yang mendukung sinkronisasi **SIMTEPA/SIKEP** (URL API/JSON + WP-Cron harian, Impor CSV ekspor SIMTEPA, Push API HMAC) maupun input manual + pilih foto Media Library.
-- **Update 1-Klik + Rollback + Notifikasi WP Admin** — perbarui langsung dari GitHub di WP Admin dengan cadangan otomatis (*Batalkan Pembaruan Terakhir*) dan tombol **Bersihkan Cache** 1-klik.
-- 👉 **Unduh Plugin Siap Pakai (v2.5.0):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)**
+- **✨ Visual Page & Post Builder — `Edit with KangDevlp` (Drag & Drop + Double-Click, Tanpa Elementor)** — desain tata letak setiap **Laman (Pages)** dan **Postingan (Posts)** secara visual 2-panel layar penuh: seret (*drag & drop*) widget ke posisi kanvas yang diinginkan atau klik ganda (*double-click*) untuk langsung masuk (**HTML Custom**, Grid 2–3 Kolom, Kartu Info, Accordion FAQ, Embed PDF/Drive, Google Maps, Smart Iframe, Tabel Responsif, Arsip Dokumen SINOVA, hingga Widget Live SIPP), lalu dikompilasi ke HTML bersih ringan di frontend!
+- **Editor Grid Beranda 12 Kolom (*Drag & Resize*) & Daftar Perkara Live SIPP** — seret kotak, tarik sudut atur lebar (`2–12` kolom), edit isi langsung lewat popup modal (Slider Foto, Jadwal Sidang & Live SIPP, **Daftar Perkara Terbaru Live SIPP otomatis dari `sipp_url` tiap satker**, Statistik Perkara, **Direktori Putusan Hybrid** RSS MA RI + Putusan Pilihan + fallback Live SIPP, Pengumuman, **4 Berita Terkini**, Galeri Video, Ucapan & Belasungkawa, hingga **Smart Iframe anti-blocked**).
+- **Kelola Menu & Sub-Menu + Editor Footer Terpadu di Identitas Satker** — ubah nama menu utama, tambah/edit/urutkan sub-menu langsung dari SINOVA Hub, serta atur judul kolom & seluruh tautan footer di satu tempat (**Identitas Satker & Footer**).
+- **Auto-Sync Jadwal Sidang SIPP Web (`list_jadwal_sidang`), Panggilan Ghaib PDF/Drive & Sinkronisasi Pegawai SIMTEPA/SIKEP** — jadwal sidang ditarik otomatis tiap 30 menit lewat WP-Cron (+ Push API HMAC & *fallback* manual), **Panggilan Ghaib** mendukung unggah PDF Media Library maupun tautan Google Drive + modal pratinjau relaas, serta direktori **Profil Pejabat & Pegawai** terintegrasi **SIMTEPA/SIKEP** (API/JSON + Impor CSV + manual).
+- **Cek Pembaruan & Update 1-Klik Langsung dari Header Dashboard SINOVA** — klik badge versi `PA Plugin · v2.5.4` di pojok kanan atas untuk cek rilis terbaru dan terapkan pembaruan seluruh 11 modul inti dari GitHub secara atomik **tanpa mengubah berita, dokumen, identitas satker, menu, maupun pengaturan**.
+- 👉 **Unduh Plugin Siap Pakai (v2.5.4):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)**
 
 ---
 
@@ -41,21 +42,40 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 
 > *Tetap ingin di mode `mu-plugins`?* Cukup timpa isi `wp-content/mu-plugins/` dengan `wordpress-mu-plugins/` terbaru dari GitHub, hapus `wp-content/cache/`, aktifkan Beranda Dinamis, lalu klik **`Perbarui Baseline SHA-256`** di **SINOVA Hub → Keamanan & Update**.
 
-### 4. Sudah Install Versi 2.2.0 ke Atas → Update 1-Klik
-- **Mode Plugin `.zip`:** Klik **`Perbarui sekarang`** di menu **WP Admin → Plugins**, atau lewat **SINOVA Hub → Keamanan & Update → `Update 1-Klik dari GitHub`**.
-- **Mode `mu-plugins`:** Buka **SINOVA Hub → Keamanan & Update → `Cek Pembaruan Sekarang` → `Update 1-Klik dari GitHub`**. Cache HTML, rollback backup, dan baseline SHA-256 diproses otomatis.
+### 4. Sudah Install Versi 2.2.0 ke Atas → Update 1-Klik dari Header Dashboard SINOVA
+- **Cara Tercepat (v2.5.4+):** Klik badge **`PA Plugin · v2.5.x`** di pojok kanan atas **Dashboard SINOVA** → klik **`🔄 Cek Pembaruan`** → klik **`⬇ Update ke v2.5.4`**. Seluruh 11 modul inti diperbarui otomatis dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun footer**.
+- **Mode Plugin `.zip`:** Bisa juga klik **`Perbarui sekarang`** di **WP Admin → Plugins**, atau lewat **SINOVA Hub → Pengaturan Lanjutan (IT) → Keamanan Akun (MFA), FIM & Update**.
+- **Mode `mu-plugins`:** Klik **`Cek Pembaruan`** → **`Update 1-Klik dari GitHub`** dari badge header Dashboard SINOVA. Cache HTML, OPcache, dan baseline SHA-256 disegarkan otomatis.
+
+---
+
+## Fitur Unggulan Baru v2.5.4: Visual Builder — `Edit with KangDevlp`
+
+Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara visual layaknya *page builder* modern tanpa perlu memasang Elementor yang berat:
+
+1. Buka menu **Laman (Pages)** atau **Pos (Posts)** di sidebar kiri WordPress.
+2. **Sorot (*hover*) judul laman/postingan** yang ingin didesain, lalu klik **`Edit with KangDevlp`** *(tersedia juga tombol emas di dalam editor WordPress & di Admin Bar atas)*.
+3. **Drag & Drop** widget dari panel kiri tepat ke posisi kanvas yang diinginkan (garis indikator hijau-emas akan muncul), atau **Klik Ganda (*Double-Click*)** / klik ikon **`+`** pada widget agar langsung masuk otomatis ke halaman!
+4. Bebas menambahkan **HTML Custom**, **Grid 2–3 Kolom**, **Kartu Info**, **Accordion FAQ**, **Embed PDF/Google Drive**, **Google Maps**, **Smart Iframe**, **Tabel Responsif**, serta **Arsip Dokumen SINOVA** (`[pa_sinova_docs]`) dan **Widget Data PA** (`[pa_sipp_list_perkara]`, `[pa_panggilan_ghaib]`, dll.).
+5. Klik **Simpan & Terbitkan** — seluruh blok dikompilasi menjadi HTML bersih tanpa beban JavaScript tambahan di halaman publik.
+
+> Pengaturan lanjutan **Auto-Beautifier**, **Global Custom HTML/CSS**, serta *quick launcher* KangDevlp Builder kini terpusat di **SINOVA Hub → Pengaturan Lanjutan (IT) → Desain Postingan, HTML & KangDevlp Builder**.
 
 ---
 
 ## Pratinjau Tampilan
 
-| Hero Split Modern, Foto Gedung & Strip KPI (v2.5.0) | Penelusuran SIPP, Inovasi Satker & Berita |
+| Visual Builder `Edit with KangDevlp` (Drag & Drop + Double-Click, v2.5.4) | Dashboard SINOVA v2.5.4 (4 Tombol Pilar + Update GitHub Topbar) |
 |---|---|
-| ![Hero Split Modern & KPI](docs/screenshots/beranda-hero-kpi.png) | ![Penelusuran SIPP, Inovasi & Berita](docs/screenshots/beranda-fitur-v25.png) |
+| ![Edit with KangDevlp Builder](docs/screenshots/kangdevlp-builder-v254.png) | ![Dashboard SINOVA v2.5.4](docs/screenshots/admin-dashboard-v254.png) |
 
-| Beranda Lengkap Mode Terang (v2.5.0) | Beranda Lengkap Mode Gelap (Dark Mode) |
+| Pengaturan Lanjutan (IT) Terpadu & Panduan KangDevlp (v2.5.4) | Hero Split Modern, Foto Gedung & Strip KPI |
 |---|---|
-| ![Beranda Mode Terang](docs/screenshots/beranda-light.png) | ![Beranda Mode Gelap](docs/screenshots/beranda-dark.png) |
+| ![Pengaturan Lanjutan IT v2.5.4](docs/screenshots/admin-pengaturan-it-v254.png) | ![Hero Split Modern & KPI](docs/screenshots/beranda-hero-kpi.png) |
+
+| Penelusuran SIPP, Inovasi Satker & Berita | Beranda Lengkap Mode Terang |
+|---|---|
+| ![Penelusuran SIPP, Inovasi & Berita](docs/screenshots/beranda-fitur-v25.png) | ![Beranda Mode Terang](docs/screenshots/beranda-light.png) |
 
 | Direktori Putusan Hybrid & Cari Perkara | Arsip Dokumen Publik (LRA, DIPA, dll.) |
 |---|---|

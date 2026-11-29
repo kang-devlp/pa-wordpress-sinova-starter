@@ -771,9 +771,13 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                 <p class="pa-iframe-cap"><?php echo esc_html($caption); ?></p>
             <?php endif; ?>
             <?php if ($embedUrl !== '') : ?>
-                <div class="pa-sipp-frame-wrap" style="border-radius:10px;overflow:hidden;border:1px solid #d5e6dc;">
-                    <iframe class="pa-sipp-frame" src="<?php echo esc_url($embedUrl); ?>" title="<?php echo esc_attr($title ?: 'Sematan Iframe'); ?>" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen style="height:clamp(260px, 55vh, <?php echo (int) $eHeight; ?>px)"></iframe>
-                </div>
+                <?php if (function_exists('pa_sinova_render_smart_iframe')) : ?>
+                    <?php echo pa_sinova_render_smart_iframe($embedUrl, $title ?: 'Sematan Iframe', $eHeight, false); ?>
+                <?php else : ?>
+                    <div class="pa-sipp-frame-wrap" style="border-radius:10px;overflow:hidden;border:1px solid #d5e6dc;">
+                        <iframe class="pa-sipp-frame" src="<?php echo esc_url($embedUrl); ?>" title="<?php echo esc_attr($title ?: 'Sematan Iframe'); ?>" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen style="height:clamp(260px, 55vh, <?php echo (int) $eHeight; ?>px)"></iframe>
+                    </div>
+                <?php endif; ?>
             <?php else : ?>
                 <p class="pa-sched-empty">Tempel URL sematan HTTPS pada pengaturan blok <strong>Sematan Iframe / Aplikasi</strong>.</p>
             <?php endif; ?>
@@ -948,6 +952,7 @@ function pa_sinova_render_beranda(): string {
                     <span class="pa-ticker-text pa-ticker-dup" aria-hidden="true"><?php echo esc_html($tickerTxt); ?></span>
                 </div>
             </div>
+            <button type="button" class="pa-ticker-ctrl" aria-pressed="false" aria-label="Jeda teks berjalan" title="Jeda / Jalankan teks berjalan">⏸</button>
             <a class="pa-ticker-link" href="<?php echo esc_url($ghaibUrl); ?>">Panggilan Ghaib →</a>
         </div>
         <?php endif; ?>
@@ -2023,24 +2028,23 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
 /* CSS Beranda Portal Resmi Pengadilan Agama (Clean Hover-First + GPU Parallax) */
 .pa-starter-showcase { max-width: 1180px; margin: 6px auto 28px; font-family: 'Inter', system-ui, sans-serif; overflow: visible !important; }
 .pa-section-block, .pa-services-grid, .pa-zi-grid, .pa-news-grid, .pa-split-section { overflow: visible !important; }
-.pa-ticker-bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px; border-radius: 10px; background: #f4faf7; border: 1px solid #d5e6dc; border-left: 4px solid #C9A227; margin-bottom: 18px; font-size: 12.5px; color: #043927; overflow: hidden; }
+.pa-ticker-bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; border-radius: 10px; background: #f4faf7; border: 1px solid #d5e6dc; border-left: 4px solid #C9A227; margin-bottom: 18px; font-size: 12.5px; color: #043927; overflow: hidden; }
 .pa-ticker-tag { padding: 3px 9px; border-radius: 6px; background: #056e4f; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; flex-shrink: 0; white-space: nowrap; }
 .pa-ticker-viewport { flex: 1 1 auto; min-width: 0; overflow: hidden; position: relative; mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 97%, transparent 100%); -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 97%, transparent 100%); }
-.pa-ticker-track { display: inline-flex; align-items: center; gap: 48px; width: max-content; will-change: transform; animation: paTickerMarquee var(--pa-ticker-dur, 28s) linear infinite; }
+.pa-ticker-track { display: inline-flex; align-items: center; gap: 0; width: max-content; will-change: transform; animation: paTickerMarquee var(--pa-ticker-dur, 28s) linear infinite; }
 .pa-ticker-bar:hover .pa-ticker-track,
-.pa-ticker-bar:focus-within .pa-ticker-track { animation-play-state: paused; }
-.pa-ticker-text { font-weight: 600; white-space: nowrap; }
+.pa-ticker-bar:focus-within .pa-ticker-track,
+.pa-ticker-bar.is-paused .pa-ticker-track { animation-play-state: paused; }
+.pa-ticker-text { display: inline-block; font-weight: 600; white-space: nowrap; padding-right: 56px; flex-shrink: 0; }
+.pa-ticker-ctrl { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #043927; font-size: 11px; line-height: 1; cursor: pointer; flex-shrink: 0; padding: 0; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.pa-ticker-ctrl:hover { border-color: #056e4f; background: #ecfdf5; }
 .pa-ticker-link { color: #056e4f !important; font-weight: 800; text-decoration: none !important; white-space: nowrap; flex-shrink: 0; }
 .pa-ticker-link:hover { text-decoration: underline !important; }
-@keyframes paTickerMarquee { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+@keyframes paTickerMarquee { 0% { transform: translate3d(0, 0, 0); } 100% { transform: translate3d(-50%, 0, 0); } }
 html[data-pa-nomotion="1"] .pa-ticker-track { animation: none !important; width: auto; }
 html[data-pa-nomotion="1"] .pa-ticker-dup { display: none; }
-html[data-pa-nomotion="1"] .pa-ticker-text { white-space: normal; }
-@media (prefers-reduced-motion: reduce) {
-    .pa-ticker-track { animation: none; width: auto; }
-    .pa-ticker-dup { display: none; }
-    .pa-ticker-text { white-space: normal; }
-}
+html[data-pa-nomotion="1"] .pa-ticker-text { white-space: normal; padding-right: 0; }
+html[data-pa-theme="dark"] .pa-ticker-ctrl { background: #1e3328; border-color: #2c4c3b; color: #e6f4ee; }
 @media (max-width: 640px) {
     .pa-ticker-bar { flex-wrap: wrap; }
     .pa-ticker-viewport { order: 3; width: 100%; flex-basis: 100%; }
@@ -2772,21 +2776,22 @@ html[data-pa-theme="dark"] .pa-aco-btn:focus-visible { background: #1e382b; bord
 .pa-news-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
 .pa-news-head > div { position: relative; }
 .pa-news-all { color: #056e4f !important; font-weight: 800; font-size: 13px; text-decoration: none !important; }
-.pa-news-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; text-align: left; }
-@media (max-width: 860px) { .pa-news-grid { grid-template-columns: 1fr; } }
-.pa-news-card { position: relative; z-index: 1; display: flex; flex-direction: column; padding: 0; border-radius: 14px; background: #ffffff; border: 1px solid #d5e6dc; box-shadow: 0 4px 14px rgba(4, 57, 39, 0.05); transition: transform 0.18s ease, border-color 0.18s ease; }
+.pa-news-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; text-align: left; }
+@media (max-width: 1080px) { .pa-news-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .pa-news-grid { grid-template-columns: 1fr; } }
+.pa-news-card { display: flex; flex-direction: column; padding: 0; border-radius: 14px; background: #ffffff; border: 1px solid #d5e6dc; box-shadow: 0 4px 14px rgba(4, 57, 39, 0.05); transition: border-color 0.18s ease, box-shadow 0.2s ease; overflow: hidden; }
 .pa-news-card:hover,
-.pa-news-card:focus-within { transform: translateY(-3px); border-color: #C9A227; z-index: 35; }
-.pa-news-thumb { display: block; aspect-ratio: 16 / 10; border-radius: 13px 13px 0 0; overflow: hidden; background: linear-gradient(135deg, #e7f4ee 0%, #fef9e7 100%); border-bottom: 1px solid #e2ece6; }
+.pa-news-card:focus-within { border-color: #C9A227; box-shadow: 0 12px 26px -10px rgba(4, 57, 39, 0.2); }
+.pa-news-thumb { display: block; aspect-ratio: 16 / 10; border-radius: 0; overflow: hidden; background: linear-gradient(135deg, #e7f4ee 0%, #fef9e7 100%); border-bottom: 1px solid #e2ece6; }
 .pa-news-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.28s ease; }
 .pa-news-card:hover .pa-news-thumb img { transform: scale(1.04); }
 .pa-news-thumb-ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #056e4f; opacity: 0.65; }
 .pa-news-body { padding: 14px 16px 16px; display: flex; flex-direction: column; flex: 1; justify-content: space-between; gap: 7px; }
 .pa-news-date { font-size: 11.5px; font-weight: 700; color: #6e5204; }
-.pa-news-card h3 { margin: 0; font-size: 15px; line-height: 1.4; }
+.pa-news-card h3 { margin: 0; font-size: 14.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .pa-news-card h3 a { color: #043927 !important; text-decoration: none !important; }
 .pa-news-card h3 a:hover { color: #056e4f !important; }
-.pa-news-card p { margin: 0; font-size: 12.5px; line-height: 1.5; color: #4b5563; }
+.pa-news-card p { margin: 0; font-size: 12.5px; line-height: 1.5; color: #4b5563; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .pa-news-more { color: #056e4f !important; font-size: 12px; font-weight: 800; text-decoration: none !important; }
 .pa-feed-thumb { width: 38px; height: 38px; border-radius: 8px; overflow: hidden; flex-shrink: 0; background: #ecfdf5; border: 1px solid #cce6da; display: inline-flex; align-items: center; justify-content: center; }
 .pa-feed-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -2963,32 +2968,6 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
         transform: translate(-50%, 0);
     }
 
-    html:not([data-pa-contrast="high"]) .pa-news-card p {
-        position: absolute;
-        left: -1px;
-        right: -1px;
-        top: calc(100% - 5px);
-        margin: 0;
-        padding: 10px 14px;
-        border-radius: 0 0 12px 12px;
-        background: #022c22;
-        border: 1.5px solid #C9A227;
-        border-top: 1px solid rgba(229, 193, 88, 0.35);
-        color: #f1f5f9 !important;
-        box-shadow: 0 14px 28px rgba(2, 44, 34, 0.26);
-        opacity: 0;
-        visibility: hidden;
-        transform: translateY(-4px);
-        pointer-events: none;
-        z-index: 45;
-        transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
-    }
-    html:not([data-pa-contrast="high"]) .pa-news-card:hover p,
-    html:not([data-pa-contrast="high"]) .pa-news-card:focus-within p {
-        opacity: 1;
-        visibility: visible;
-        transform: translateY(0);
-    }
 }
 
 /* Tooltip Ringan pada Button, Topbar, & Menu Saat Disorot ([data-pa-tip]) */
@@ -4407,6 +4386,8 @@ add_action('wp_footer', static function () {
     $tzInfo = function_exists('pa_sinova_timezone_info') ? pa_sinova_timezone_info() : array('zone' => 'WIB', 'offset' => 7);
     $vStats  = pa_starter_get_visitor_stats();
     if (!pa_sinova_is_adoption_mode()) :
+    $footerLabels = pa_sinova_footer_labels($cfg);
+    $siteHost = wp_parse_url(home_url('/'), PHP_URL_HOST);
     ?>
 <footer class="pa-shell-footer" role="contentinfo">
     <div class="pa-footer-grid">
@@ -4420,10 +4401,10 @@ add_action('wp_footer', static function () {
                 <h4><?php echo esc_html($satker); ?></h4>
             <?php endif; ?>
             <p><?php echo esc_html($cfg['address'] ?? 'Jl. Keadilan Raya No. 1'); ?></p>
-            <p><strong>Telp / PTSP:</strong> <?php echo esc_html($cfg['phone'] ?? '-'); ?></p>
-            <p><strong>Email:</strong> <?php echo esc_html($cfg['email'] ?? '-'); ?></p>
+            <p><strong><?php echo esc_html($footerLabels['phone']); ?></strong> <?php echo esc_html($cfg['phone'] ?? '-'); ?></p>
+            <p><strong><?php echo esc_html($footerLabels['email']); ?></strong> <?php echo esc_html($cfg['email'] ?? '-'); ?></p>
             <?php if (!empty($cfg['hearing_hours'])) : ?>
-                <p><strong>Jam Sidang:</strong> <?php echo esc_html($cfg['hearing_hours']); ?></p>
+                <p><strong><?php echo esc_html($footerLabels['hours']); ?></strong> <?php echo esc_html($cfg['hearing_hours']); ?></p>
             <?php endif; ?>
             <?php
             $socLinks = array(
@@ -4444,46 +4425,35 @@ add_action('wp_footer', static function () {
                         <a class="pa-footer-soc-btn" href="<?php echo esc_url($sl['url']); ?>" target="_blank" rel="noopener noreferrer" aria-label="<?php echo esc_attr($sl['label']); ?>" title="<?php echo esc_attr($sl['label']); ?>"><?php echo $sl['svg']; ?></a>
                     <?php endforeach; ?>
                     <?php if ($mapsUrl !== '') : ?>
-                        <a class="pa-footer-soc-btn" href="<?php echo esc_url($mapsUrl); ?>" target="_blank" rel="noopener noreferrer">📍 Peta Kantor ↗</a>
+                        <a class="pa-footer-soc-btn" href="<?php echo esc_url($mapsUrl); ?>" target="_blank" rel="noopener noreferrer">📍 <?php echo esc_html($footerLabels['maps'] ?: 'Peta Kantor'); ?> ↗</a>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
         </div>
-        <div class="pa-footer-col">
-            <h4>Transparansi Publik</h4>
-            <ul>
-                <li><a href="<?php echo esc_url(home_url('/lra/')); ?>">Laporan Realisasi Anggaran</a></li>
-                <li><a href="<?php echo esc_url(home_url('/dipa/')); ?>">Dokumen DIPA 01 &amp; 04</a></li>
-                <li><a href="<?php echo esc_url(home_url('/biaya-perkara/')); ?>">Biaya Perkara (LIPA 7)</a></li>
-                <li><a href="<?php echo esc_url(home_url('/lkjip/')); ?>">Laporan Kinerja (LKJiP)</a></li>
-                <li><a href="<?php echo esc_url(home_url('/survei-pelayanan/')); ?>">Hasil Survei SKM/SPAK/SPKP</a></li>
-            </ul>
-        </div>
-        <div class="pa-footer-col">
-            <h4>Layanan &amp; Profil</h4>
-            <ul>
-                <li><a href="<?php echo esc_url(home_url('/visi-dan-misi/')); ?>">Visi dan Misi</a></li>
-                <li><a href="<?php echo esc_url(home_url('/struktur-organisasi/')); ?>">Struktur Organisasi</a></li>
-                <li><a href="<?php echo esc_url(home_url('/prosedur-berperkara/')); ?>">Prosedur Berperkara</a></li>
-                <li><a href="<?php echo esc_url(home_url('/standar-maklumat-pelayanan/')); ?>">Standar &amp; Maklumat Pelayanan</a></li>
-                <li><a href="<?php echo esc_url(home_url('/disabilitas/')); ?>">Layanan Kelompok Rentan &amp; Disabilitas</a></li>
-                <li><a href="<?php echo esc_url(home_url('/statistik-kunjungan/')); ?>">Statistik Kunjungan Website</a></li>
-            </ul>
-        </div>
-        <div class="pa-footer-col">
-            <h4>Ekosistem &amp; Statistik</h4>
-            <ul>
-                <li><a href="https://www.mahkamahagung.go.id/" target="_blank" rel="noopener noreferrer">Mahkamah Agung RI</a></li>
-                <li><a href="https://badilag.mahkamahagung.go.id/" target="_blank" rel="noopener noreferrer">Ditjen Badilag MA RI</a></li>
-                <li><a href="<?php echo esc_url($cfg['aco_url'] ?? 'https://cctv.badilag.net/'); ?>" target="_blank" rel="noopener noreferrer">Access CCTV Online (ACO)</a></li>
-                <li><a href="<?php echo esc_url($cfg['siwas_url'] ?? 'https://siwas.mahkamahagung.go.id/'); ?>" target="_blank" rel="noopener noreferrer">SIWAS Mahkamah Agung</a></li>
-            </ul>
-            <div class="pa-footer-vis-box">
-                <div class="pa-footer-vis-row"><span>Hari Ini:</span><strong id="pa-vis-today"><?php echo esc_html(number_format($vStats['today'], 0, ',', '.')); ?></strong></div>
-                <div class="pa-footer-vis-row"><span>Bulan Ini:</span><strong id="pa-vis-month"><?php echo esc_html(number_format($vStats['month'], 0, ',', '.')); ?></strong></div>
-                <div class="pa-footer-vis-row"><span>Total Kunjungan:</span><strong id="pa-vis-total"><?php echo esc_html(number_format($vStats['total'], 0, ',', '.')); ?></strong></div>
+        <?php foreach (pa_sinova_footer_columns($cfg) as $key => $column) : ?>
+            <div class="pa-footer-col">
+                <?php if ($column['title'] !== '') : ?><h4><?php echo esc_html($column['title']); ?></h4><?php endif; ?>
+                <?php if ($column['links']) : ?>
+                    <ul>
+                        <?php foreach ($column['links'] as [$name, $url]) :
+                            $url = esc_url(str_starts_with($url, '/') && !str_starts_with($url, '//') ? home_url($url) : $url, array('http', 'https'));
+                            if ($url === '') {
+                                continue;
+                            }
+                        ?>
+                            <li><a href="<?php echo $url; ?>" <?php if (wp_parse_url($url, PHP_URL_HOST) !== $siteHost) : ?>target="_blank" rel="noopener noreferrer"<?php endif; ?>><?php echo esc_html($name); ?></a></li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+                <?php if ($key === 'ecosystem') : ?>
+                    <div class="pa-footer-vis-box">
+                        <?php foreach (array('today', 'month', 'total') as $stat) : ?>
+                            <div class="pa-footer-vis-row"><span><?php echo esc_html($footerLabels[$stat]); ?></span><strong id="pa-vis-<?php echo esc_attr($stat); ?>"><?php echo esc_html(number_format($vStats[$stat], 0, ',', '.')); ?></strong></div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
             </div>
-        </div>
+        <?php endforeach; ?>
     </div>
 <?php
     $starterVer    = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.5.0';
@@ -5300,6 +5270,7 @@ add_action('wp_footer', static function () {
             .then(function(d){
                 if(!d || !Array.isArray(d.items) || !d.items.length) return;
                 dirputSecs.forEach(function(sec){
+                    if (sec.getAttribute('data-pa-dirput-source') !== d.source_key) return;
                     var box = sec.querySelector('[data-pa-dirput-list]');
                     if(!box) return;
                     var lim = parseInt(sec.getAttribute('data-pa-dirput-limit') || '6', 10) || 6;
@@ -5490,6 +5461,17 @@ add_action('wp_footer', static function () {
             slider.addEventListener('focusout', function(){ slPaused = false; });
             setInterval(function(){ if(!slPaused) showSlide(cur + 1); }, autoSec * 1000);
         }
+    });
+
+    document.querySelectorAll('.pa-ticker-ctrl').forEach(function(btn){
+        btn.addEventListener('click', function(){
+            var bar = btn.closest('.pa-ticker-bar');
+            if(!bar) return;
+            var paused = bar.classList.toggle('is-paused');
+            btn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+            btn.setAttribute('aria-label', paused ? 'Jalankan teks berjalan' : 'Jeda teks berjalan');
+            btn.textContent = paused ? '▶' : '⏸';
+        });
     });
 
     var pegDlg = document.getElementById('pa-pegawai-dlg');

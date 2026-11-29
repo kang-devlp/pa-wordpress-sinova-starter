@@ -9,6 +9,10 @@ defined('ABSPATH') || exit;
 
 if (!function_exists('pa_kd_builder_url')) {
     function pa_kd_builder_url(int $postId): string {
+        if (current_user_can('manage_options') && $postId === (int) get_option('page_on_front')
+            && has_shortcode((string) get_post_field('post_content', $postId), 'pa_sinova_beranda')) {
+            return admin_url('admin.php?page=pa-sinova-starter&tab=homepage');
+        }
         return admin_url('admin.php?page=pa-kd-builder&post=' . $postId);
     }
 }
@@ -171,6 +175,16 @@ if (!function_exists('pa_kd_builder_compile_block')) {
                         ? $query
                         : ('https://maps.google.com/maps?q=' . rawurlencode($query) . '&output=embed');
                     $inner = '<div class="pa-kd-maps-box"><iframe src="' . esc_url($src) . '" style="width:100%;height:' . $height . 'px;border:0;display:block;" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></div>';
+                }
+                break;
+
+            case 'iframe':
+                $embed = pa_sinova_sanitize_https_embed_url((string) ($data['url'] ?? ''));
+                if ($embed['url'] !== '') {
+                    $title = sanitize_text_field((string) ($data['title'] ?? '')) ?: 'Konten sematan';
+                    $height = max(220, min(1000, (int) ($data['height'] ?? 480)));
+                    $attrs = str_replace(array('[', ']'), array('&#91;', '&#93;'), array(esc_attr($embed['url']), esc_attr($title)));
+                    $inner = sprintf('[pa_iframe url="%s" title="%s" height="%d"]', $attrs[0], $attrs[1], $height);
                 }
                 break;
 
@@ -498,9 +512,18 @@ if (!function_exists('pa_kd_builder_render_page')) {
             .kd-wgrp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af;font-weight:700;margin:12px 0 8px}
             .kd-wgrp:first-child{margin-top:0}
             .kd-wgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-            .kd-wbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:11px 8px;background:#1f2937;border:1px solid #374151;border-radius:8px;color:#f3f4f6;font-size:11.5px;font-weight:600;cursor:pointer;text-align:center;transition:border-color .15s,background .15s}
-            .kd-wbtn:hover{border-color:#C9A227;background:#263244}
+            .kd-wbtn{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:11px 8px;background:#1f2937;border:1px solid #374151;border-radius:8px;color:#f3f4f6;font-size:11.5px;font-weight:600;cursor:grab;text-align:center;transition:border-color .15s,background .15s,transform .12s;user-select:none}
+            .kd-wbtn:hover{border-color:#C9A227;background:#263244;transform:translateY(-1px)}
+            .kd-wbtn:active{cursor:grabbing}
+            .kd-wbtn.is-dragging-widget{opacity:.5;border-color:#C9A227}
             .kd-wbtn span{font-size:18px}
+            .kd-wbtn-plus{position:absolute;top:4px;right:4px;width:18px;height:18px;border-radius:5px;background:rgba(201,162,39,.18);color:#E5C158;font-size:12px;font-weight:900;line-height:18px;text-align:center;opacity:.75}
+            .kd-wbtn:hover .kd-wbtn-plus{opacity:1;background:#C9A227;color:#022c22}
+            .kd-whint{font-size:11px;color:#9ca3af;background:#1f2937;border:1px dashed #374151;border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.45}
+            .kd-item.kd-drop-before{box-shadow:0 -4px 0 0 #056e4f,0 -8px 14px -4px rgba(5,110,79,.45);border-top-color:#C9A227}
+            .kd-item.kd-drop-after{box-shadow:0 4px 0 0 #056e4f,0 8px 14px -4px rgba(5,110,79,.45);border-bottom-color:#C9A227}
+            .kd-drop-end{margin-top:12px;padding:18px 14px;border:2px dashed #cbd5e1;border-radius:10px;text-align:center;color:#64748b;font-size:12.5px;font-weight:600;transition:border-color .15s,background .15s,color .15s}
+            .kd-drop-end.is-over{border-color:#056e4f;background:#ecfdf5;color:#043927}
             .kd-fld{margin-bottom:11px}
             .kd-fld label{display:block;font-size:11.5px;font-weight:700;color:#d1d5db;margin-bottom:4px}
             .kd-fld input[type="text"],.kd-fld input[type="number"],.kd-fld input[type="url"],.kd-fld select,.kd-fld textarea{width:100%;background:#0f172a;color:#f8fafc;border:1px solid #374151;border-radius:6px;padding:7px 9px;font-size:12.5px;box-sizing:border-box}
@@ -555,30 +578,32 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         <button type="button" class="kd-side-tab" data-stab="inspector">⚙ Pengaturan</button>
                     </div>
                     <div class="kd-side-scroll" id="kd-panel-widgets">
+                        <div class="kd-whint">💡 <strong>Drag &amp; Drop</strong> widget ke posisi kanvas yang diinginkan, atau <strong>Klik Ganda (Double-Click)</strong> untuk otomatis masuk ke halaman.</div>
                         <div class="kd-wgrp">Dasar &amp; Tata Letak</div>
                         <div class="kd-wgrid">
-                            <button type="button" class="kd-wbtn" data-add="heading"><span>H</span>Heading</button>
-                            <button type="button" class="kd-wbtn" data-add="text"><span>¶</span>Teks / Paragraf</button>
-                            <button type="button" class="kd-wbtn" data-add="image"><span>🖼️</span>Gambar</button>
-                            <button type="button" class="kd-wbtn" data-add="button"><span>🔘</span>Tombol CTA</button>
-                            <button type="button" class="kd-wbtn" data-add="columns"><span>▥</span>Grid 2–3 Kolom</button>
-                            <button type="button" class="kd-wbtn" data-add="spacer"><span>↕️</span>Spacer / Garis</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="heading"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>H</span>Heading</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="text"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>¶</span>Teks / Paragraf</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="image"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>🖼️</span>Gambar</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="button"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>🔘</span>Tombol CTA</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="columns"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>▥</span>Grid 2–3 Kolom</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="spacer"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>↕️</span>Spacer / Garis</button>
                         </div>
 
                         <div class="kd-wgrp">Konten Kaya &amp; HTML</div>
                         <div class="kd-wgrid">
-                            <button type="button" class="kd-wbtn" data-add="html"><span>&lt;/&gt;</span>HTML Custom</button>
-                            <button type="button" class="kd-wbtn" data-add="card"><span>📌</span>Kartu Info</button>
-                            <button type="button" class="kd-wbtn" data-add="accordion"><span>▾</span>Accordion FAQ</button>
-                            <button type="button" class="kd-wbtn" data-add="pdf"><span>📄</span>Embed PDF / Drive</button>
-                            <button type="button" class="kd-wbtn" data-add="maps"><span>🗺️</span>Google Maps</button>
-                            <button type="button" class="kd-wbtn" data-add="table"><span>⊞</span>Tabel Responsif</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="html"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>&lt;/&gt;</span>HTML Custom</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="card"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>📌</span>Kartu Info</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="accordion"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>▾</span>Accordion FAQ</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="pdf"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>📄</span>Embed PDF / Drive</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="maps"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>🗺️</span>Google Maps</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="iframe"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>▣</span>Sematan Iframe</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="table"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>⊞</span>Tabel Responsif</button>
                         </div>
 
                         <div class="kd-wgrp">Dinamis SINOVA Hub</div>
                         <div class="kd-wgrid">
-                            <button type="button" class="kd-wbtn" data-add="sinova_docs"><span>📚</span>Arsip Dokumen</button>
-                            <button type="button" class="kd-wbtn" data-add="sinova_widget"><span>🏛️</span>Widget Data PA</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="sinova_docs"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>📚</span>Arsip Dokumen</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="sinova_widget"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>🏛️</span>Widget Data PA</button>
                         </div>
                     </div>
                     <div class="kd-side-scroll" id="kd-panel-inspector" style="display:none;"></div>
@@ -644,6 +669,7 @@ if (!function_exists('pa_kd_builder_render_page')) {
                     accordion:     { title: 'Klik untuk melihat rincian prosedur', body: 'Langkah 1...\nLangkah 2...', open: false },
                     pdf:           { title: 'Dokumen Resmi (PDF)', url: 'https://drive.google.com/file/d/ID_FILE/view', height: 520 },
                     maps:          { query: 'Pengadilan Agama Bintuhan', height: 360 },
+                    iframe:        { title: 'Statistik Perkara', url: '', height: 480 },
                     table:         { rows: 'No | Uraian | Keterangan\n1 | Contoh Baris 1 | Aktif\n2 | Contoh Baris 2 | Selesai' },
                     spacer:        { height: 24, divider: true },
                     sinova_docs:   { slug: (DOC_OPTIONS[0] && DOC_OPTIONS[0].slug) || 'lra' },
@@ -701,6 +727,9 @@ if (!function_exists('pa_kd_builder_render_page')) {
                     case 'maps':
                         html = '<div class="kd-sinova-ph">🗺️ Google Maps Embed: ' + esc(d.query) + '</div>';
                         break;
+                    case 'iframe':
+                        html = '<div class="kd-sinova-ph">' + esc(d.title) + (d.url ? ' · ' + esc(d.url) : ' · Isi URL sematan HTTPS') + '</div>';
+                        break;
                     case 'table':
                         var lines = String(d.rows || '').split(/\r?\n/).filter(Boolean);
                         html = '<table style="width:100%;border-collapse:collapse;font-size:13px;">' + lines.map(function(ln, idx){
@@ -722,13 +751,33 @@ if (!function_exists('pa_kd_builder_render_page')) {
                 return wrapOpen + html + '</div>';
             }
 
+            var dragPayload = { kind: null, widgetType: '', fromIdx: -1 };
+
+            function insertWidgetAt(widgetType, insertIdx) {
+                if (!widgetType) return;
+                snapshot();
+                var nb = defaultBlock(widgetType);
+                if (typeof insertIdx === 'number' && insertIdx >= 0 && insertIdx <= state.blocks.length) {
+                    state.blocks.splice(insertIdx, 0, nb);
+                } else {
+                    state.blocks.push(nb);
+                }
+                state.selectedId = nb.id;
+                state.inspectorTab = 'content';
+                renderCanvas(); renderInspector();
+                switchSideTab('inspector');
+                toast('Widget "' + widgetType.toUpperCase() + '" ditambahkan ✓');
+            }
+
+            function clearDropIndicators() {
+                document.querySelectorAll('.kd-drop-before,.kd-drop-after,.is-over').forEach(function(n){
+                    n.classList.remove('kd-drop-before', 'kd-drop-after', 'is-over');
+                });
+            }
+
             function renderCanvas() {
                 var list = document.getElementById('kd-canvas-list');
-                if (!state.blocks.length) {
-                    list.innerHTML = '<div style="text-align:center;padding:48px 20px;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b;">Klik widget di panel kiri untuk mulai menyusun halaman.</div>';
-                    return;
-                }
-                list.innerHTML = state.blocks.map(function(b, idx){
+                var itemsHtml = state.blocks.map(function(b, idx){
                     var sel = b.id === state.selectedId ? ' is-selected' : '';
                     return '<div class="kd-item' + sel + '" draggable="true" data-id="' + b.id + '" data-idx="' + idx + '">'
                         + '<span class="kd-item-tag">' + esc(b.type.toUpperCase()) + '</span>'
@@ -741,6 +790,12 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         + renderBlockPreview(b)
                         + '</div>';
                 }).join('');
+
+                var dropEndHtml = '<div id="kd-drop-end" class="kd-drop-end">'
+                    + (state.blocks.length ? '⬇ Seret widget ke sini untuk menambah di bagian paling bawah (atau klik ganda widget di panel kiri)' : '⬇ Seret (drag &amp; drop) widget dari panel kiri ke sini, atau klik ganda widget untuk langsung masuk')
+                    + '</div>';
+
+                list.innerHTML = itemsHtml + dropEndHtml;
 
                 list.querySelectorAll('.kd-item').forEach(function(el){
                     var id = el.getAttribute('data-id');
@@ -769,20 +824,82 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         switchSideTab('inspector');
                         renderCanvas(); renderInspector();
                     });
-                    el.addEventListener('dragstart', function(e){ el.classList.add('is-dragging'); e.dataTransfer.setData('text/plain', String(idx)); });
-                    el.addEventListener('dragend', function(){ el.classList.remove('is-dragging'); });
-                    el.addEventListener('dragover', function(e){ e.preventDefault(); });
+                    el.addEventListener('dragstart', function(e){
+                        dragPayload = { kind: 'block', widgetType: '', fromIdx: idx };
+                        el.classList.add('is-dragging');
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', 'block:' + idx);
+                    });
+                    el.addEventListener('dragend', function(){
+                        el.classList.remove('is-dragging');
+                        clearDropIndicators();
+                        dragPayload = { kind: null, widgetType: '', fromIdx: -1 };
+                    });
+                    el.addEventListener('dragover', function(e){
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = (dragPayload.kind === 'widget') ? 'copy' : 'move';
+                        var r = el.getBoundingClientRect();
+                        var after = (e.clientY - r.top) > (r.height / 2);
+                        el.classList.toggle('kd-drop-before', !after);
+                        el.classList.toggle('kd-drop-after', after);
+                    });
+                    el.addEventListener('dragleave', function(){
+                        el.classList.remove('kd-drop-before', 'kd-drop-after');
+                    });
                     el.addEventListener('drop', function(e){
                         e.preventDefault();
-                        var from = parseInt(e.dataTransfer.getData('text/plain'), 10);
-                        if (!isNaN(from) && from !== idx) {
+                        e.stopPropagation();
+                        var r = el.getBoundingClientRect();
+                        var after = (e.clientY - r.top) > (r.height / 2);
+                        clearDropIndicators();
+                        var raw = e.dataTransfer.getData('text/plain') || '';
+                        var wType = (dragPayload.kind === 'widget' && dragPayload.widgetType) ? dragPayload.widgetType : (raw.indexOf('widget:') === 0 ? raw.slice(7) : '');
+                        if (wType) {
+                            insertWidgetAt(wType, after ? idx + 1 : idx);
+                            dragPayload = { kind: null, widgetType: '', fromIdx: -1 };
+                            return;
+                        }
+                        var from = (dragPayload.kind === 'block') ? dragPayload.fromIdx : (raw.indexOf('block:') === 0 ? parseInt(raw.slice(6), 10) : parseInt(raw, 10));
+                        if (!isNaN(from) && from >= 0 && from !== idx) {
                             snapshot();
+                            var targetIdx = after ? idx + 1 : idx;
+                            if (from < targetIdx) targetIdx--;
                             var moved = state.blocks.splice(from, 1)[0];
-                            state.blocks.splice(idx, 0, moved);
+                            state.blocks.splice(targetIdx, 0, moved);
                             renderCanvas();
                         }
+                        dragPayload = { kind: null, widgetType: '', fromIdx: -1 };
                     });
                 });
+
+                var endZone = document.getElementById('kd-drop-end');
+                if (endZone) {
+                    endZone.addEventListener('dragover', function(e){
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = (dragPayload.kind === 'widget') ? 'copy' : 'move';
+                        endZone.classList.add('is-over');
+                    });
+                    endZone.addEventListener('dragleave', function(){ endZone.classList.remove('is-over'); });
+                    endZone.addEventListener('drop', function(e){
+                        e.preventDefault();
+                        e.stopPropagation();
+                        clearDropIndicators();
+                        var raw = e.dataTransfer.getData('text/plain') || '';
+                        var wType = (dragPayload.kind === 'widget' && dragPayload.widgetType) ? dragPayload.widgetType : (raw.indexOf('widget:') === 0 ? raw.slice(7) : '');
+                        if (wType) {
+                            insertWidgetAt(wType, state.blocks.length);
+                        } else {
+                            var from = (dragPayload.kind === 'block') ? dragPayload.fromIdx : (raw.indexOf('block:') === 0 ? parseInt(raw.slice(6), 10) : parseInt(raw, 10));
+                            if (!isNaN(from) && from >= 0 && from < state.blocks.length) {
+                                snapshot();
+                                var moved = state.blocks.splice(from, 1)[0];
+                                state.blocks.push(moved);
+                                renderCanvas();
+                            }
+                        }
+                        dragPayload = { kind: null, widgetType: '', fromIdx: -1 };
+                    });
+                }
             }
 
             function getSelected() {
@@ -859,6 +976,11 @@ if (!function_exists('pa_kd_builder_render_page')) {
                     } else if (b.type === 'maps') {
                         html += '<div class="kd-fld"><label>Nama Lokasi / Koordinat / URL Embed Maps</label><input type="text" data-k="query" value="'+esc(d.query)+'"></div>'
                             + '<div class="kd-fld"><label>Tinggi Peta (px)</label><input type="number" min="220" max="700" data-k="height" value="'+esc(d.height || 360)+'"></div>';
+                    } else if (b.type === 'iframe') {
+                        html += '<div class="kd-fld"><label>Judul sematan</label><input type="text" data-k="title" value="'+esc(d.title)+'"></div>'
+                            + '<div class="kd-fld"><label>URL sematan HTTPS</label><input type="url" data-k="url" value="'+esc(d.url)+'" placeholder="https://drive.google.com/... atau URL aplikasi HTTPS"></div>'
+                            + '<div class="kd-fld"><label>Tinggi sematan (px)</label><input type="number" min="220" max="1000" data-k="height" value="'+esc(d.height || 480)+'"></div>'
+                            + '<p style="font-size:11.5px;color:#9ca3af;line-height:1.45;">Domain HTTPS yang dipasang otomatis diizinkan CSP. Bila situs tujuan (seperti <code>putusan3.mahkamahagung.go.id</code>) memasang proteksi anti-iframe (<em>X-Frame-Options: SAMEORIGIN</em>), halaman akan otomatis menampilkan Kartu Portal Elegan + tombol Tab Baru — khusus Direktori Putusan disarankan memakai <strong>Widget Data PA → Direktori Putusan</strong>.</p>';
                     } else if (b.type === 'table') {
                         html += '<div class="kd-fld"><label>Baris Tabel (pisahkan kolom dengan tanda <code>|</code>, baris 1 = Header)</label><textarea rows="9" data-k="rows">'+esc(d.rows)+'</textarea></div>';
                     } else if (b.type === 'spacer') {
@@ -962,14 +1084,29 @@ if (!function_exists('pa_kd_builder_render_page')) {
                 btn.addEventListener('click', function(){ switchSideTab(btn.getAttribute('data-stab')); });
             });
             document.querySelectorAll('.kd-wbtn[data-add]').forEach(function(btn){
-                btn.addEventListener('click', function(){
-                    snapshot();
-                    var nb = defaultBlock(btn.getAttribute('data-add'));
-                    state.blocks.push(nb);
-                    state.selectedId = nb.id;
-                    state.inspectorTab = 'content';
-                    renderCanvas(); renderInspector();
-                    switchSideTab('inspector');
+                var wType = btn.getAttribute('data-add');
+                btn.addEventListener('dragstart', function(e){
+                    dragPayload = { kind: 'widget', widgetType: wType, fromIdx: -1 };
+                    btn.classList.add('is-dragging-widget');
+                    e.dataTransfer.effectAllowed = 'copy';
+                    e.dataTransfer.setData('text/plain', 'widget:' + wType);
+                });
+                btn.addEventListener('dragend', function(){
+                    btn.classList.remove('is-dragging-widget');
+                    clearDropIndicators();
+                    dragPayload = { kind: null, widgetType: '', fromIdx: -1 };
+                });
+                btn.addEventListener('dblclick', function(e){
+                    e.preventDefault();
+                    insertWidgetAt(wType, state.blocks.length);
+                });
+                btn.addEventListener('click', function(e){
+                    if (e.target && e.target.classList && e.target.classList.contains('kd-wbtn-plus')) {
+                        e.stopPropagation();
+                        insertWidgetAt(wType, state.blocks.length);
+                        return;
+                    }
+                    toast('Tips: Seret (drag) widget ke kanvas, atau klik ganda / ikon + untuk langsung masuk');
                 });
             });
             document.querySelectorAll('[data-vp]').forEach(function(btn){

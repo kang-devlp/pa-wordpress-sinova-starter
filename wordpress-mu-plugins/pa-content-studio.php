@@ -560,18 +560,28 @@ if (!function_exists('pa_sinova_render_content_studio_tab')) {
         ));
         ?>
         <?php if (function_exists('pa_kd_builder_url')) : ?>
-            <div style="background:linear-gradient(135deg,#033022 0%,#056e4f 100%);color:#fff;border-radius:12px;padding:18px 20px;margin-bottom:20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
-                <div>
-                    <div style="display:inline-block;padding:2px 8px;border-radius:6px;background:#C9A227;color:#022c22;font-size:11px;font-weight:900;margin-bottom:6px;">v2.5.2</div>
-                    <h2 style="margin:0;color:#fff;font-size:17px;">✨ Visual Builder — Edit with KangDevlp <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Desain tata letak Laman & Postingan secara visual 2-panel (Heading, Kolom, HTML Custom, Embed PDF, Tabel, & Widget SINOVA Hub) tanpa Elementor. Hasil dikompilasi ke HTML bersih.', 'Info Visual Builder') : ''; ?></h2>
+            <div style="background:linear-gradient(135deg,#033022 0%,#056e4f 100%);color:#fff;border-radius:12px;padding:18px 20px;margin-bottom:20px;">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
+                    <div>
+                        <div style="display:inline-block;padding:2px 8px;border-radius:6px;background:#C9A227;color:#022c22;font-size:11px;font-weight:900;margin-bottom:6px;">v2.5.4 · Drag &amp; Drop + Double-Click</div>
+                        <h2 style="margin:0;color:#fff;font-size:17px;">✨ Visual Builder — Edit with KangDevlp <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Desain tata letak Laman & Postingan secara visual 2-panel (Heading, Kolom, HTML Custom, Embed PDF, Iframe, Tabel, & Widget SINOVA Hub) tanpa Elementor. Hasil dikompilasi ke HTML bersih.', 'Info Visual Builder') : ''; ?></h2>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <select id="pa-kd-quick-select" style="min-width:250px;max-width:340px;">
+                            <?php foreach ($quickItems as $qi) : ?>
+                                <option value="<?php echo esc_attr(pa_kd_builder_url((int) $qi->ID)); ?>"><?php echo esc_html('[' . strtoupper((string) $qi->post_type) . '] ' . ($qi->post_title ?: '(Tanpa Judul)')); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="button" class="button button-primary" style="background:#C9A227;border-color:#C9A227;color:#022c22;font-weight:800;" onclick="var s=document.getElementById('pa-kd-quick-select');if(s&&s.value)location.href=s.value;">Buka KangDevlp Builder &rarr;</button>
+                    </div>
                 </div>
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <select id="pa-kd-quick-select" style="min-width:250px;max-width:340px;">
-                        <?php foreach ($quickItems as $qi) : ?>
-                            <option value="<?php echo esc_attr(pa_kd_builder_url((int) $qi->ID)); ?>"><?php echo esc_html('[' . strtoupper((string) $qi->post_type) . '] ' . ($qi->post_title ?: '(Tanpa Judul)')); ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <button type="button" class="button button-primary" style="background:#C9A227;border-color:#C9A227;color:#022c22;font-weight:800;" onclick="var s=document.getElementById('pa-kd-quick-select');if(s&&s.value)location.href=s.value;">Buka KangDevlp Builder &rarr;</button>
+                <div style="margin-top:14px;padding:11px 14px;border-radius:9px;background:rgba(255,255,255,.1);border:1px solid rgba(229,193,88,.35);font-size:12.5px;line-height:1.55;color:#ecfdf5;">
+                    <strong style="color:#E5C158;">Cara Menggunakan KangDevlp Builder di Setiap Laman / Postingan:</strong>
+                    <ol style="margin:6px 0 0 18px;padding:0;">
+                        <li>Buka menu <strong>Laman (Pages)</strong> atau <strong>Pos (Posts)</strong> di sidebar kiri WordPress.</li>
+                        <li><strong>Sorot (hover) judul laman atau postingan</strong> yang ingin didesain, lalu klik pilihan <strong><code>Edit with KangDevlp</code></strong> (atau klik tombol emas di dalam editor / Admin Bar atas).</li>
+                        <li><strong>Drag &amp; Drop</strong> widget (seperti <em>HTML Custom</em>, <em>Grid Kolom</em>, <em>Embed PDF</em>, <em>Widget Live SIPP</em>) ke posisi halaman yang diinginkan, atau <strong>klik ganda (double-click)</strong> widget agar langsung masuk otomatis.</li>
+                    </ol>
                 </div>
             </div>
         <?php endif; ?>

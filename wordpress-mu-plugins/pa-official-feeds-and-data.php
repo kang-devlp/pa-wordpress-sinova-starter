@@ -542,16 +542,18 @@ function pa_portal_dirput_resolve_urls(string $rawDirUrl = '', string $rawRssUrl
     if ($slug !== '') {
         $profileUrl   = 'https://putusan3.mahkamahagung.go.id/pengadilan/profil/pengadilan/' . $slug . '.html';
         $directoryUrl = 'https://putusan3.mahkamahagung.go.id/direktori/index/pengadilan/' . $slug . '.html';
+        $pilihanRssUrl = 'https://putusan3.mahkamahagung.go.id/rss/pengadilan/' . $slug . '/pilihan.html';
         $autoRssUrl   = 'https://putusan3.mahkamahagung.go.id/rss/pengadilan/' . $slug . '.html';
         $courtLabel   = strtoupper(str_replace('-', ' ', $slug));
     } else {
         $profileUrl   = ($dir !== '' && preg_match('#^https?://#i', $dir)) ? esc_url_raw($dir, array('http', 'https')) : 'https://putusan3.mahkamahagung.go.id/';
         $directoryUrl = $profileUrl;
+        $pilihanRssUrl = '';
         $autoRssUrl   = '';
         $courtLabel   = '';
     }
 
-    $finalRss  = ($rss !== '' && preg_match('#^https?://#i', $rss)) ? esc_url_raw($rss, array('http', 'https')) : $autoRssUrl;
+    $finalRss  = ($rss !== '' && preg_match('#^https?://#i', $rss)) ? esc_url_raw($rss, array('http', 'https')) : ($pilihanRssUrl !== '' ? $pilihanRssUrl : $autoRssUrl);
     $courtHash = strtolower(trim((string) ($cfg['dirput_court_hash'] ?? '')));
     if (!preg_match('/^[a-f0-9]{32}$/', $courtHash)) {
         $courtHash = '';
@@ -578,6 +580,8 @@ function pa_portal_dirput_resolve_urls(string $rawDirUrl = '', string $rawRssUrl
         'profile_url'       => $profileUrl,
         'directory_url'     => $directoryUrl,
         'rss_url'           => $finalRss,
+        'pilihan_rss_url'   => $pilihanRssUrl,
+        'default_rss_url'   => $autoRssUrl,
         'search_url'        => 'https://putusan3.mahkamahagung.go.id/search.html',
     );
 }
@@ -628,38 +632,56 @@ function pa_portal_refresh_dirput_feed(string $overrideUrl = ''): array {
         $prev = array('source_key' => $cacheKey, 'items' => array(), 'updated_at' => 0, 'status' => 'empty');
     }
 
-    $items  = is_array($prev['items'] ?? null) ? $prev['items'] : array();
-    $status = !empty($items) ? 'ok' : 'unavailable';
+    $items = array();
+    $source = '';
+    $rssError = '';
+    $directoryError = '';
     $allowedSuffixes = array('mahkamahagung.go.id', 'go.id');
 
-    if ($rssUrl !== '') {
-        $resp = pa_portal_ssrf_safe_get($rssUrl, $allowedSuffixes, 7);
+    foreach (array_unique(array_filter(array($rssUrl, (string) ($resolved['pilihan_rss_url'] ?? ''), (string) ($resolved['default_rss_url'] ?? '')))) as $candidate) {
+        $resp = pa_portal_ssrf_safe_get($candidate, $allowedSuffixes, 7);
         if ($resp['ok']) {
-            $parsed = pa_portal_parse_rss_xml($resp['body'], 12);
-            if (!empty($parsed)) {
-                $items  = $parsed;
-                $status = 'ok';
+            $items = pa_portal_parse_rss_xml($resp['body'], 12);
+            if ($items) {
+                $source = 'rss';
+                $rssError = '';
+                break;
             }
         }
+        $rssError = $resp['ok'] ? 'RSS kosong atau format tidak terbaca' : (string) $resp['error'];
     }
 
     if (empty($items) && $dirUrl !== '' && strpos($dirUrl, '/direktori/index/pengadilan/') !== false) {
         $respHtml = pa_portal_ssrf_safe_get($dirUrl, $allowedSuffixes, 7);
         if ($respHtml['ok']) {
-            $parsedHtml = pa_portal_parse_dirput_html_fallback($respHtml['body'], 12);
-            if (!empty($parsedHtml)) {
-                $items  = $parsedHtml;
-                $status = 'ok';
-            }
+            $items = pa_portal_parse_dirput_html_fallback($respHtml['body'], 12);
+        }
+        if ($items) {
+            $source = 'directory';
+        } else {
+            $directoryError = $respHtml['ok'] ? 'Daftar putusan belum ditemukan' : (string) $respHtml['error'];
         }
     }
 
+    $now = time();
+    $status = 'ok';
+    $lastSuccess = $now;
+    if (!$items) {
+        $items = is_array($prev['items'] ?? null) ? $prev['items'] : array();
+        $status = $items ? 'stale' : 'unavailable';
+        $source = (string) ($prev['source'] ?? '');
+        $lastSuccess = $items ? (int) ($prev['updated_at'] ?? 0) : 0;
+    }
     $payload = array(
         'source_key' => $cacheKey,
         'resolved'   => $resolved,
         'items'      => $items,
         'status'     => $status,
-        'updated_at' => time(),
+        'source'     => $source,
+        'updated_at' => $lastSuccess,
+        'checked_at' => $now,
+        'rss_error'  => $rssError,
+        'directory_error' => $directoryError,
     );
     update_option('pa_dirput_feed_cache', $payload, false);
     set_transient('pa_dirput_feed_fresh_' . substr($cacheKey, 0, 12), 1, 3600);
@@ -694,7 +716,7 @@ function pa_portal_get_dirput_feed(bool $allowSyncIfEmpty = false, string $overr
         'source_key' => $cacheKey,
         'resolved'   => $resolved,
         'items'      => $items,
-        'status'     => !empty($items) ? 'ok' : (get_transient($freshKey) ? 'unavailable' : 'pending'),
+        'status'     => !empty($items) ? (string) ($cache['status'] ?? 'ok') : (get_transient($freshKey) ? 'unavailable' : 'pending'),
         'updated_at' => $matched ? (int) ($cache['updated_at'] ?? 0) : 0,
     );
 }
@@ -708,6 +730,7 @@ add_action('rest_api_init', static function () {
             return new WP_REST_Response(array(
                 'ok'         => true,
                 'status'     => (string) ($data['status'] ?? 'empty'),
+                'source_key' => $data['source_key'] ?? '',
                 'resolved'   => $data['resolved'] ?? array(),
                 'items'      => array_slice((array) ($data['items'] ?? array()), 0, 12),
                 'updated_at' => (int) ($data['updated_at'] ?? 0),
@@ -731,9 +754,15 @@ function pa_portal_render_dirput_widget(string $title = '', int $limit = 6, stri
     $needsHyd  = (empty($items) && $rssUrl !== '' && ($data['status'] ?? '') === 'pending');
     $heading   = $title !== '' ? $title : 'Direktori Putusan Terbaru';
 
-    // Jalur Hybrid v2.5: jika RSS putusan3.mahkamahagung.go.id belum terisi/terbatas Cloudflare, tampilkan Putusan Pilihan / Push SIPP lokal
+    // Jalur Hybrid v2.5.4: jika RSS putusan3.mahkamahagung.go.id diblokir Cloudflare 403, tampilkan Putusan Pilihan satker (kecuali data dummy PA.Cth), lalu fallback otomatis ke Live SIPP satker
+    $cfgNow      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $isRealSite  = stripos((string) ($cfgNow['satker_name'] ?? ''), 'contoh') === false;
     if (empty($items) && function_exists('pa_portal_get_records')) {
         foreach (pa_portal_get_records('putusan', $limit) as $pr) {
+            $pTitle = (string) ($pr['title'] ?? '');
+            if ($isRealSite && stripos($pTitle, 'PA.Cth') !== false) {
+                continue;
+            }
             $pm     = json_decode((string) ($pr['meta_json'] ?? ''), true);
             $pm     = is_array($pm) ? $pm : array();
             $pUrl   = esc_url_raw((string) ($pm['doc_url'] ?? ''), array('http', 'https'));
@@ -742,7 +771,7 @@ function pa_portal_render_dirput_widget(string $title = '', int $limit = 6, stri
             $pSub   = trim((string) ($pr['subtitle'] ?? ''));
             $exPart = array_filter(array($pCat, $pSub, $pStat));
             $items[] = array(
-                'title'      => (string) ($pr['title'] ?? ''),
+                'title'      => $pTitle,
                 'link'       => ($pUrl !== '' ? $pUrl : $dirUrl),
                 'date_label' => !empty($pr['event_date']) ? wp_date('d M Y', strtotime((string) $pr['event_date'])) : 'Putusan',
                 'excerpt'    => implode(' · ', $exPart),
@@ -750,10 +779,45 @@ function pa_portal_render_dirput_widget(string $title = '', int $limit = 6, stri
             );
         }
     }
+    if (empty($items) && function_exists('pa_sipp_list_perkara_fetch')) {
+        $sippData = pa_sipp_list_perkara_fetch();
+        $sippRows = is_array($sippData['items'] ?? null) ? $sippData['items'] : array();
+        if (!empty($sippRows)) {
+            $prioritized = array();
+            $others      = array();
+            foreach ($sippRows as $sr) {
+                $st = strtolower((string) ($sr['status'] ?? ''));
+                if (strpos($st, 'putus') !== false || strpos($st, 'minutasi') !== false || strpos($st, 'selesai') !== false || strpos($st, 'bht') !== false) {
+                    $prioritized[] = $sr;
+                } else {
+                    $others[] = $sr;
+                }
+            }
+            $picked = array_slice(array_merge($prioritized, $others), 0, min(6, $limit));
+            foreach ($picked as $sr) {
+                $noPerkara = trim((string) ($sr['nomor'] ?? ''));
+                if ($noPerkara === '') {
+                    continue;
+                }
+                $searchLink = 'https://putusan3.mahkamahagung.go.id/search.html?q=' . rawurlencode($noPerkara);
+                if ($courtHash !== '') {
+                    $searchLink .= '&court=' . rawurlencode($courtHash);
+                }
+                $sippLink = esc_url_raw((string) ($sr['detail_url'] ?? ($sr['link'] ?? '')), array('http', 'https'));
+                $items[] = array(
+                    'title'      => $noPerkara,
+                    'link'       => ($sippLink !== '' ? $sippLink : $searchLink),
+                    'date_label' => (string) ($sr['tanggal'] ?? 'SIPP'),
+                    'excerpt'    => implode(' · ', array_filter(array((string) ($sr['klasifikasi'] ?? ''), (string) ($sr['status'] ?? '')))),
+                    'badge'      => 'LIVE SIPP',
+                );
+            }
+        }
+    }
 
     ob_start();
     ?>
-    <section class="pa-dirput-card pa-hg-fullh" aria-label="<?php echo esc_attr($heading); ?>" data-pa-dirput-hydrate="<?php echo $needsHyd ? '1' : '0'; ?>" data-pa-dirput-limit="<?php echo (int) $limit; ?>">
+    <section class="pa-dirput-card pa-hg-fullh" aria-label="<?php echo esc_attr($heading); ?>" data-pa-dirput-hydrate="<?php echo $needsHyd ? '1' : '0'; ?>" data-pa-dirput-source="<?php echo esc_attr((string) ($data['source_key'] ?? '')); ?>" data-pa-dirput-limit="<?php echo (int) $limit; ?>">
         <header class="pa-dirput-head">
             <div class="pa-dirput-head-title">
                 <span class="pa-dirput-kicker">DIREKTORI PUTUSAN MA RI<?php echo $courtLbl !== '' ? ' · ' . esc_html($courtLbl) : ''; ?></span>
@@ -780,6 +844,9 @@ function pa_portal_render_dirput_widget(string $title = '', int $limit = 6, stri
             <?php endif; ?>
         </form>
 
+        <?php if (($data['status'] ?? '') === 'stale' && !empty($data['updated_at'])) : ?>
+            <p class="pa-dirput-date">Data terakhir diterima <?php echo esc_html(wp_date('d M Y, H:i', (int) $data['updated_at'])); ?></p>
+        <?php endif; ?>
         <div class="pa-dirput-list" data-pa-dirput-list>
             <?php if (!empty($items)) : ?>
                 <?php foreach ($items as $it) :
@@ -809,7 +876,7 @@ function pa_portal_render_dirput_widget(string $title = '', int $limit = 6, stri
                         <strong><?php echo $slug !== '' ? 'Portal Resmi Direktori Putusan ' . esc_html($courtLbl) : 'Portal Direktori Putusan Mahkamah Agung RI'; ?></strong>
                         <p>
                             <?php if ($slug !== '') : ?>
-                                Akses langsung arsip salinan putusan perkara satuan kerja pada Direktori Putusan Mahkamah Agung RI.
+                                Daftar otomatis belum tersedia. Buka Direktori Putusan MA untuk melihat putusan satker.
                             <?php else : ?>
                                 Tempelkan URL profil Direktori Putusan satker Anda (contoh: <code>https://putusan3.mahkamahagung.go.id/pengadilan/profil/pengadilan/pa-sumedang.html</code>) pada <strong>WP Admin → SINOVA Hub → Identitas &amp; Seeder</strong>.
                             <?php endif; ?>
@@ -2491,36 +2558,62 @@ add_shortcode('pa_jadwal_sidang', static function () {
 });
 
 add_shortcode('pa_panggilan_ghaib', static function () {
-    $rows = pa_portal_get_records('ghaib', 100);
+    $rows    = pa_portal_get_records('ghaib', 100);
+    $todayTs = strtotime(wp_date('Y-m-d'));
     ob_start();
     ?>
     <div class="pa-ops-wrap">
         <div class="pa-ops-toolbar">
-            <input type="search" class="pa-ops-search" data-ops-table="pa-table-ghaib" aria-label="Saring panggilan ghaib berdasarkan nomor perkara atau nama pihak" placeholder="Cari nomor perkara atau nama pihak...">
+            <input type="search" class="pa-ops-search" data-ops-table="pa-table-ghaib" aria-label="Saring panggilan ghaib berdasarkan nomor perkara atau nama pihak" placeholder="Cari nomor perkara, nama pihak, atau keterangan...">
             <span class="pa-ops-badge">Pasal 27 PP No. 9 Tahun 1975</span>
         </div>
         <div class="pa-table-scroll">
             <table class="pa-ops-table" id="pa-table-ghaib">
                 <caption class="screen-reader-text">Daftar Pengumuman Panggilan Ghaib</caption>
                 <thead>
-                    <tr><th scope="col">Nomor Perkara</th><th scope="col">Nama Pihak Dipanggil</th><th scope="col">Tanggal Sidang</th><th scope="col">Keterangan</th></tr>
+                    <tr><th scope="col">Nomor Perkara</th><th scope="col">Pihak Dipanggil</th><th scope="col">Tanggal Sidang</th><th scope="col">Keterangan</th><th scope="col">Relaas</th></tr>
                 </thead>
                 <tbody>
                     <?php if (empty($rows)) : ?>
-                        <tr><td colspan="4">Belum ada pengumuman panggilan ghaib aktif.</td></tr>
+                        <tr><td colspan="5">Belum ada pengumuman panggilan ghaib aktif.</td></tr>
                     <?php else : foreach ($rows as $r) :
-                        $meta  = json_decode((string) ($r['meta_json'] ?? ''), true);
-                        $pihak = is_array($meta) ? (string) ($meta['pihak'] ?? $r['subtitle']) : (string) $r['subtitle'];
-                        $doc   = is_array($meta) ? esc_url_raw((string) ($meta['doc_url'] ?? ''), array('http', 'https')) : '';
+                        $meta     = json_decode((string) ($r['meta_json'] ?? ''), true);
+                        $pihak    = is_array($meta) ? trim((string) ($meta['pihak'] ?? '')) : '';
+                        $sub      = trim((string) ($r['subtitle'] ?? ''));
+                        if ($pihak === '') {
+                            $pihak = $sub !== '' ? $sub : '-';
+                        }
+                        $doc      = is_array($meta) ? esc_url_raw((string) ($meta['doc_url'] ?? ''), array('http', 'https')) : '';
+                        $evDate   = trim((string) ($r['event_date'] ?? ''));
+                        $evTs     = $evDate !== '' ? strtotime($evDate) : false;
+                        $dateDisp = $evTs ? wp_date('d M Y', $evTs) : ($evDate !== '' ? $evDate : '-');
+                        $isActive = (!$evTs || $evTs >= $todayTs);
+                        $previewUrl = $doc;
+                        if ($doc !== '' && preg_match('#^https://drive\.google\.com/file/d/([a-zA-Z0-9_-]+)#', $doc, $dm)) {
+                            $previewUrl = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
+                        }
                     ?>
                         <tr>
-                            <td><strong><?php echo esc_html((string) $r['title']); ?></strong></td>
-                            <td><?php echo esc_html($pihak); ?></td>
-                            <td><?php echo esc_html((string) ($r['event_date'] ?: '-')); ?></td>
                             <td>
-                                <?php echo esc_html((string) $r['category']); ?>
+                                <strong><?php echo esc_html((string) $r['title']); ?></strong>
+                                <div style="margin-top:3px;"><span style="display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;<?php echo $isActive ? 'background:#dcfce7;color:#166534;' : 'background:#f1f5f9;color:#64748b;'; ?>"><?php echo $isActive ? '● Aktif' : 'Selesai'; ?></span></div>
+                            </td>
+                            <td>
+                                <strong><?php echo esc_html($pihak); ?></strong>
+                                <?php if ($sub !== '' && strcasecmp($sub, $pihak) !== 0) : ?>
+                                    <div style="font-size:11.5px;color:#64748b;"><?php echo esc_html($sub); ?></div>
+                                <?php endif; ?>
+                            </td>
+                            <td style="white-space:nowrap;"><?php echo esc_html($dateDisp); ?></td>
+                            <td><?php echo esc_html((string) ($r['category'] ?: 'Panggilan Ghaib')); ?></td>
+                            <td style="white-space:nowrap;">
                                 <?php if ($doc !== '') : ?>
-                                    · <a href="<?php echo esc_url($doc); ?>" target="_blank" rel="noopener noreferrer">Relaas ↗</a>
+                                    <div style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                                        <button type="button" class="pa-ghaib-prev-btn" data-url="<?php echo esc_attr($previewUrl); ?>" data-raw="<?php echo esc_attr($doc); ?>" data-title="<?php echo esc_attr('Relaas ' . (string) $r['title']); ?>" style="padding:4px 9px;border-radius:7px;border:1px solid #056e4f;background:#ecfdf5;color:#043927;font-size:11.5px;font-weight:700;cursor:pointer;">👁 Pratinjau</button>
+                                        <a href="<?php echo esc_url($doc); ?>" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;">Unduh ↗</a>
+                                    </div>
+                                <?php else : ?>
+                                    <span style="color:#94a3b8;">&mdash;</span>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -2529,6 +2622,42 @@ add_shortcode('pa_panggilan_ghaib', static function () {
             </table>
         </div>
     </div>
+    <dialog id="pa-ghaib-preview-dlg" style="width:min(900px,95vw);height:min(82vh,760px);padding:0;border:1px solid #056e4f;border-radius:14px;overflow:hidden;box-shadow:0 24px 60px rgba(2,44,34,.38);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:#033022;color:#fff;">
+            <strong id="pa-ghaib-dlg-title" style="font-size:14px;">Pratinjau Relaas Panggilan Ghaib</strong>
+            <div style="display:flex;gap:8px;align-items:center;">
+                <a id="pa-ghaib-dlg-ext" href="#" target="_blank" rel="noopener noreferrer" style="color:#E5C158;font-size:12px;font-weight:700;text-decoration:none;">Buka Tab Baru ↗</a>
+                <button type="button" id="pa-ghaib-dlg-close" style="background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer;">✕ Tutup</button>
+            </div>
+        </div>
+        <iframe id="pa-ghaib-dlg-frame" src="about:blank" title="Pratinjau Relaas" style="width:100%;height:calc(100% - 46px);border:0;display:block;background:#f8fafc;"></iframe>
+    </dialog>
+    <script>
+        (function(){
+            var dlg = document.getElementById('pa-ghaib-preview-dlg');
+            var frm = document.getElementById('pa-ghaib-dlg-frame');
+            var ttl = document.getElementById('pa-ghaib-dlg-title');
+            var ext = document.getElementById('pa-ghaib-dlg-ext');
+            var cls = document.getElementById('pa-ghaib-dlg-close');
+            if (!dlg || !frm || dlg.dataset.bound) return;
+            dlg.dataset.bound = '1';
+            document.addEventListener('click', function(e){
+                var btn = e.target.closest ? e.target.closest('.pa-ghaib-prev-btn') : null;
+                if (!btn) return;
+                var u = btn.getAttribute('data-url') || '';
+                var raw = btn.getAttribute('data-raw') || u;
+                if (!u) return;
+                if (typeof dlg.showModal !== 'function') { window.open(raw, '_blank', 'noopener'); return; }
+                ttl.textContent = btn.getAttribute('data-title') || 'Pratinjau Relaas';
+                ext.href = raw;
+                frm.src = u;
+                dlg.showModal();
+            });
+            function closeDlg(){ frm.src = 'about:blank'; if (dlg.open) dlg.close(); }
+            if (cls) cls.addEventListener('click', closeDlg);
+            dlg.addEventListener('click', function(e){ if (e.target === dlg) closeDlg(); });
+        })();
+    </script>
     <?php
     return (string) ob_get_clean();
 });
