@@ -196,6 +196,12 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
     $nonce  = function_exists('pa_starter_csp_nonce') ? pa_starter_csp_nonce() : null;
 
     if ($age <= PA_HOME_CACHE_FRESH_TTL) {
+        $ifNoneMatch = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        $isNotMod    = ($ifNoneMatch !== '' && strpos($ifNoneMatch, $etag) !== false);
+        $html        = (!$isHead && !$isNotMod) ? @file_get_contents($file) : false;
+        if (is_string($html) && $html !== '') {
+            $GLOBALS['pa_early_cache_html'] = $html;
+        }
         if (!headers_sent()) {
             if (function_exists('pa_starter_emit_security_headers')) {
                 pa_starter_emit_security_headers(true, $nonce);
@@ -207,35 +213,36 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             header('Cache-Control: public, max-age=120, s-maxage=600, stale-while-revalidate=3600');
             header('Content-Type: text/html; charset=UTF-8');
         }
+        unset($GLOBALS['pa_early_cache_html']);
 
-        $ifNoneMatch = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-        if ($ifNoneMatch !== '' && strpos($ifNoneMatch, $etag) !== false) {
+        if ($isNotMod) {
             if (!headers_sent()) {
                 status_header(304);
             }
             exit;
         }
 
-        if (!$isHead) {
-            $html = @file_get_contents($file);
-            if (is_string($html) && $html !== '') {
-                $html = pa_home_page_cache_stamp_render_time($html);
-                if (
-                    $nonce !== null
-                    && function_exists('pa_starter_effective_csp_mode')
-                    && pa_starter_effective_csp_mode() === 'strict'
-                    && function_exists('pa_starter_inject_csp_nonce_into_html')
-                ) {
-                    $html = pa_starter_inject_csp_nonce_into_html($html, $nonce);
-                }
-                pa_home_page_cache_send_body($html, false);
+        if (!$isHead && is_string($html) && $html !== '') {
+            $html = pa_home_page_cache_stamp_render_time($html);
+            if (
+                $nonce !== null
+                && function_exists('pa_starter_effective_csp_mode')
+                && pa_starter_effective_csp_mode() === 'strict'
+                && function_exists('pa_starter_inject_csp_nonce_into_html')
+            ) {
+                $html = pa_starter_inject_csp_nonce_into_html($html, $nonce);
             }
+            pa_home_page_cache_send_body($html, false);
         }
         exit;
     }
 
     if ($age <= PA_HOME_CACHE_STALE_TTL && (function_exists('litespeed_finish_request') || function_exists('fastcgi_finish_request'))) {
         @touch($file, time() - (PA_HOME_CACHE_FRESH_TTL - 45));
+        $html = !$isHead ? @file_get_contents($file) : false;
+        if (is_string($html) && $html !== '') {
+            $GLOBALS['pa_early_cache_html'] = $html;
+        }
         if (!headers_sent()) {
             if (function_exists('pa_starter_emit_security_headers')) {
                 pa_starter_emit_security_headers(true, $nonce);
@@ -247,20 +254,18 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             header('Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
             header('Content-Type: text/html; charset=UTF-8');
         }
-        if (!$isHead) {
-            $html = @file_get_contents($file);
-            if (is_string($html) && $html !== '') {
-                $html = pa_home_page_cache_stamp_render_time($html);
-                if (
-                    $nonce !== null
-                    && function_exists('pa_starter_effective_csp_mode')
-                    && pa_starter_effective_csp_mode() === 'strict'
-                    && function_exists('pa_starter_inject_csp_nonce_into_html')
-                ) {
-                    $html = pa_starter_inject_csp_nonce_into_html($html, $nonce);
-                }
-                pa_home_page_cache_send_body($html, false);
+        unset($GLOBALS['pa_early_cache_html']);
+        if (!$isHead && is_string($html) && $html !== '') {
+            $html = pa_home_page_cache_stamp_render_time($html);
+            if (
+                $nonce !== null
+                && function_exists('pa_starter_effective_csp_mode')
+                && pa_starter_effective_csp_mode() === 'strict'
+                && function_exists('pa_starter_inject_csp_nonce_into_html')
+            ) {
+                $html = pa_starter_inject_csp_nonce_into_html($html, $nonce);
             }
+            pa_home_page_cache_send_body($html, false);
         }
         @ignore_user_abort(true);
         if (function_exists('litespeed_finish_request')) {

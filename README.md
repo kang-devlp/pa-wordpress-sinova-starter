@@ -7,7 +7,7 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 - **Kelola Menu & Sub-Menu + Editor Footer Terpadu di Identitas Satker** — ubah nama menu utama, tambah/edit/urutkan sub-menu langsung dari SINOVA Hub, serta atur judul kolom & seluruh tautan footer di satu tempat (**Identitas Satker & Footer**).
 - **Auto-Sync Jadwal Sidang SIPP Web (`list_jadwal_sidang`), Panggilan Ghaib PDF/Drive & Sinkronisasi Pegawai SIMTEPA/SIKEP** — jadwal sidang ditarik otomatis tiap 30 menit lewat WP-Cron (+ Push API HMAC & *fallback* manual), **Panggilan Ghaib** mendukung unggah PDF Media Library maupun tautan Google Drive + modal pratinjau relaas, serta direktori **Profil Pejabat & Pegawai** terintegrasi **SIMTEPA/SIKEP** (API/JSON + Impor CSV + manual).
 - **Cek Pembaruan & Update 1-Klik Langsung dari Header Dashboard SINOVA** — klik badge versi `PA Plugin · v2.5.4` di pojok kanan atas untuk cek rilis terbaru dan terapkan pembaruan seluruh 11 modul inti dari GitHub secara atomik **tanpa mengubah berita, dokumen, identitas satker, menu, maupun pengaturan**.
-- 👉 **Unduh Plugin Siap Pakai (v2.5.4):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)**
+- 👉 **Unduh Plugin Siap Pakai (v2.5.5):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)**
 
 ---
 
@@ -43,7 +43,7 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 > *Tetap ingin di mode `mu-plugins`?* Cukup timpa isi `wp-content/mu-plugins/` dengan `wordpress-mu-plugins/` terbaru dari GitHub, hapus `wp-content/cache/`, aktifkan Beranda Dinamis, lalu klik **`Perbarui Baseline SHA-256`** di **SINOVA Hub → Keamanan & Update**.
 
 ### 4. Sudah Install Versi 2.2.0 ke Atas → Update 1-Klik dari Header Dashboard SINOVA
-- **Cara Tercepat (v2.5.4+):** Klik badge **`PA Plugin · v2.5.x`** di pojok kanan atas **Dashboard SINOVA** → klik **`🔄 Cek Pembaruan`** → klik **`⬇ Update ke v2.5.4`**. Seluruh 11 modul inti diperbarui otomatis dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun footer**.
+- **Cara Tercepat (v2.5.4+):** Klik badge **`PA Plugin · v2.5.x`** di pojok kanan atas **Dashboard SINOVA** → klik **`🔄 Cek Pembaruan`** → klik **`⬇ Update ke v2.5.5`**. Seluruh 11 modul inti diperbarui otomatis dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun footer**.
 - **Mode Plugin `.zip`:** Bisa juga klik **`Perbarui sekarang`** di **WP Admin → Plugins**, atau lewat **SINOVA Hub → Pengaturan Lanjutan (IT) → Keamanan Akun (MFA), FIM & Update**.
 - **Mode `mu-plugins`:** Klik **`Cek Pembaruan`** → **`Update 1-Klik dari GitHub`** dari badge header Dashboard SINOVA. Cache HTML, OPcache, dan baseline SHA-256 disegarkan otomatis.
 

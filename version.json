@@ -1,10 +1,10 @@
 {
-  "version": "2.5.4",
+  "version": "2.5.5",
   "released_at": "2026-11-29",
   "requires_php": "8.1",
   "requires_wp": "6.2",
   "tested_wp": "7.0",
   "repo": "kang-devlp/pa-wordpress-sinova-starter",
   "download_url": "https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip",
-  "changelog": "v2.5.4: Upgrade Edit with KangDevlp (Drag & Drop widget ke posisi kanvas + Double-Click langsung masuk), Smart Iframe anti-blocked dengan auto-whitelist CSP & fallback elegan untuk portal anti-iframe (seperti putusan3.mahkamahagung.go.id), konsolidasi menu Pengaturan Lanjutan (IT) + Editor Footer terpadu di Identitas Satker, tombol Cek & Update 1-Klik langsung dari badge versi Dashboard SINOVA (mencakup seluruh 11 modul inti), perbaikan pita teks berjalan selalu mulus + kontrol jeda WCAG, perbaikan kartu berita 4 kolom tanpa hover menimpa, optimalisasi Panggilan Ghaib (upload PDF/Drive + modal pratinjau), fallback Live SIPP untuk Direktori Putusan, serta penyempurnaan tombol Pilar 1-4 & URL kriteria hover-only."
+  "changelog": "v2.5.5 (Hotfix): Perbaikan critical error fatal get_queried_object() saat Early Page Cache (HIT-EARLY) aktif sebelum WP_Query terbentuk, sekaligus memastikan auto-whitelist CSP frame-src tetap aktif baik saat cache dingin maupun HIT-EARLY (melengkapi seluruh fitur v2.5.4)."
 }

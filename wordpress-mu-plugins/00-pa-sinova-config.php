@@ -7,7 +7,7 @@
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.5.4');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.5.5');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
 
@@ -309,7 +309,13 @@ function pa_sinova_iframe_origins(): array {
         }
     }
     // Auto-izinkan domain iframe HTTPS yang sengaja dipasang admin pada halaman/postingan yang sedang diakses
-    if (!is_admin() && function_exists('get_queried_object')) {
+    // Penting: saat Early Page Cache (plugins_loaded), $GLOBALS['wp_the_query'] belum diinisialisasi sehingga wajib dijaga
+    if (
+        (!function_exists('is_admin') || !is_admin())
+        && function_exists('did_action') && did_action('wp')
+        && isset($GLOBALS['wp_the_query']) && is_object($GLOBALS['wp_the_query'])
+        && function_exists('get_queried_object')
+    ) {
         $qObj = get_queried_object();
         if ($qObj instanceof WP_Post && is_string($qObj->post_content)) {
             if (stripos($qObj->post_content, '<iframe') !== false && preg_match_all('/<iframe\b[^>]*\bsrc=["\'](https:\/\/[^"\']+)["\']/i', $qObj->post_content, $mIf)) {
@@ -321,6 +327,13 @@ function pa_sinova_iframe_origins(): array {
                 foreach ($mSc[1] as $u) {
                     $targets[] = $u;
                 }
+            }
+        }
+    }
+    if (!empty($GLOBALS['pa_early_cache_html']) && is_string($GLOBALS['pa_early_cache_html']) && stripos($GLOBALS['pa_early_cache_html'], '<iframe') !== false) {
+        if (preg_match_all('/<iframe\b[^>]*\bsrc=["\'](https:\/\/[^"\']+)["\']/i', $GLOBALS['pa_early_cache_html'], $mEc)) {
+            foreach ($mEc[1] as $u) {
+                $targets[] = $u;
             }
         }
     }
