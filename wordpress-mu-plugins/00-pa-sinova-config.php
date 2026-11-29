@@ -2522,6 +2522,16 @@ function pa_sinova_github_apply_update(): array {
             if (strlen($body) < 500 || strpos(ltrim($body), '<?php') !== 0) {
                 return array('ok' => false, 'message' => 'Gagal validasi integritas berkas PHP ' . basename($remoteRel) . '. Pembaruan dibatalkan.');
             }
+            if (stripos($body, '[truncated for diff preview]') !== false) {
+                return array('ok' => false, 'message' => 'Gagal validasi integritas berkas PHP ' . basename($remoteRel) . ' (berkas terpotong). Pembaruan dibatalkan.');
+            }
+            if (function_exists('token_get_all') && defined('TOKEN_PARSE')) {
+                try {
+                    token_get_all($body, TOKEN_PARSE);
+                } catch (\Throwable $parseErr) {
+                    return array('ok' => false, 'message' => 'Gagal validasi sintaks PHP ' . basename($remoteRel) . ' (' . $parseErr->getMessage() . '). Pembaruan dibatalkan agar situs tetap aman.');
+                }
+            }
             // Pada mode plugin standar, hilangkan header "Plugin Name:" di modul dalam agar tidak bentrok dengan pa-sinova-starter.php
             if (defined('PA_SINOVA_RUNTIME_MODE') && PA_SINOVA_RUNTIME_MODE === 'plugin' && strpos($remoteRel, 'wordpress-mu-plugins/') === 0) {
                 $body = (string) preg_replace('/^([ \t]*\*[ \t]*)Plugin Name:/mi', '$1Module Name:', $body, 1);
@@ -7526,4 +7536,35 @@ function pa_sinova_render_admin_page(): void {
                 frame.open();
             };
             document.addEventListener('click', function(e){
-... [truncated for diff preview]
+                var btn = e.target.closest ? e.target.closest('.pa-media-pick-btn') : null;
+                if (!btn) return;
+                e.preventDefault();
+                var tid = btn.getAttribute('data-target');
+                var pid = btn.getAttribute('data-preview');
+                window.paOpenMediaPicker(function(url){
+                    var inp = tid ? document.getElementById(tid) : null;
+                    if (inp) inp.value = url;
+                    var prv = pid ? document.getElementById(pid) : null;
+                    if (prv) prv.src = url;
+                }, btn.getAttribute('data-library-type'));
+            });
+            [
+                { inp: 'pa-set-logo-url', prv: 'pa-set-logo-preview' },
+                { inp: 'pa-set-favicon-url', prv: 'pa-set-favicon-preview' },
+                { inp: 'pa-set-aco-logo', prv: 'pa-set-aco-preview' },
+                { inp: 'pa-set-hero-photo', prv: 'pa-set-hero-preview' },
+                { inp: 'pa-set-leader-photo', prv: 'pa-set-leader-preview' }
+            ].forEach(function(pair){
+                var el = document.getElementById(pair.inp);
+                var pv = document.getElementById(pair.prv);
+                if (el && pv) {
+                    el.addEventListener('input', function(){
+                        var v = (el.value || '').trim();
+                        if (/^(\/(?!\/)|https?:\/\/)/i.test(v)) pv.src = v;
+                    });
+                }
+            });
+        })();
+    </script>
+    <?php
+}
