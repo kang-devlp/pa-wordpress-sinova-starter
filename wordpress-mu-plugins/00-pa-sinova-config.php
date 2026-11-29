@@ -7,7 +7,7 @@
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.5.7');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.5.6');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
 
@@ -414,6 +414,10 @@ function pa_sinova_iframe_origins(?string $extraHtml = null): array {
                 }
             }
             if (function_exists('get_post_meta')) {
+                $pageEmbedUrl = trim((string) get_post_meta($qObj->ID, '_pa_page_embed_url', true));
+                if ($pageEmbedUrl !== '') {
+                    $targets[] = $pageEmbedUrl;
+                }
                 foreach (array('_elementor_data', '_pa_kd_blocks') as $metaKey) {
                     $metaVal = get_post_meta($qObj->ID, $metaKey, true);
                     if (is_array($metaVal)) {
@@ -457,7 +461,7 @@ function pa_sinova_iframe_origin_allowed(string $origin): bool {
  * Deteksi apakah server tujuan melarang tampilan di dalam <iframe> (X-Frame-Options: DENY/SAMEORIGIN atau CSP frame-ancestors).
  * Hasil di-cache 12 jam agar cepat & tidak membebani server tujuan.
  */
-function pa_sinova_check_iframe_blocked_by_target(string $url): array {
+function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache = false): array {
     $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
     if ($host === '') {
         return array('blocked' => false, 'reason' => '');
@@ -473,13 +477,32 @@ function pa_sinova_check_iframe_blocked_by_target(string $url): array {
     if (isset($knownBlocked[$host])) {
         return array('blocked' => true, 'reason' => $knownBlocked[$host], 'is_dirput' => ($host === 'putusan3.mahkamahagung.go.id'));
     }
-    $tKey   = 'pa_if_chk_' . md5($host);
-    $cached = get_transient($tKey);
-    if (is_array($cached)) {
-        return $cached;
+    $tKey = 'pa_if_chk_' . md5($host);
+    if (!$bypassCache) {
+        $cached = get_transient($tKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+    } else {
+        delete_transient($tKey);
     }
-    $res = array('blocked' => false, 'reason' => '', 'is_dirput' => false);
-    $resp = wp_remote_head($url, array('timeout' => 4, 'redirection' => 2, 'sslverify' => true));
+    $res  = array('blocked' => false, 'reason' => '', 'is_dirput' => false);
+    $resp = wp_remote_head($url, array(
+        'timeout'     => 5,
+        'redirection' => 5,
+        'sslverify'   => true,
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.5.6'),
+    ));
+    $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
+    if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
+        $resp = wp_remote_get($url, array(
+            'timeout'             => 5,
+            'redirection'         => 5,
+            'limit_response_size' => 8192,
+            'sslverify'           => true,
+            'user-agent'          => 'Mozilla/5.0 (compatible; PA-SINOVA-Portal/2.5)',
+        ));
+    }
     if (!is_wp_error($resp)) {
         $xfo = strtolower((string) wp_remote_retrieve_header($resp, 'x-frame-options'));
         $csp = strtolower((string) wp_remote_retrieve_header($resp, 'content-security-policy'));
@@ -491,7 +514,9 @@ function pa_sinova_check_iframe_blocked_by_target(string $url): array {
             );
         } elseif (preg_match('/frame-ancestors\s+([^;]+)/', $csp, $faM)) {
             $faVal = trim((string) $faM[1]);
-            if (strpos($faVal, "'none'") !== false || strpos($faVal, "'self'") !== false) {
+            $allowsAll  = ($faVal === '*' || preg_match('/(?:^|\s)\*(?:\s|$)/', $faVal) === 1);
+            $allowsSite = ($siteHost !== '' && stripos($faVal, $siteHost) !== false);
+            if (strpos($faVal, "'none'") !== false || strpos($faVal, "'self'") !== false || (!$allowsAll && !$allowsSite)) {
                 $res = array(
                     'blocked'   => true,
                     'reason'    => 'Situs tujuan (' . $host . ') membatasi penyematan melalui Content-Security-Policy (frame-ancestors).',
@@ -515,7 +540,7 @@ function pa_sinova_render_smart_iframe(string $rawUrl, string $title = 'Konten S
     }
     $title  = sanitize_text_field(html_entity_decode($title, ENT_QUOTES, 'UTF-8')) ?: 'Konten Sematan';
     $url    = $embed['url'];
-    $height = max(220, min(1000, $height));
+    $height = max(220, min(1400, $height));
     if ($embed['origin'] === 'https://drive.google.com' && preg_match('#^/file/d/([a-zA-Z0-9_-]+)(?:/|$)#', (string) wp_parse_url($url, PHP_URL_PATH), $file)) {
         $query = wp_parse_url($url, PHP_URL_QUERY);
         $url = 'https://drive.google.com/file/d/' . $file[1] . '/preview' . ($query ? '?' . $query : '');
@@ -554,30 +579,147 @@ add_shortcode('pa_iframe', static function ($atts): string {
     return pa_sinova_render_smart_iframe((string) $attrs['url'], (string) $attrs['title'], (int) $attrs['height'], true);
 });
 
-add_filter('the_content', static function ($content) {
-    if (!is_string($content) || is_admin() || !is_singular() || stripos($content, '<iframe') === false) {
-        return $content;
+/**
+ * Tingkatkan seluruh tag <iframe> mentah pada konten/blok/Elementor/widget menjadi Smart Iframe Anti-Blokir.
+ */
+function pa_sinova_upgrade_raw_iframes_in_html($content): string {
+    if (!is_string($content) || is_admin() || stripos($content, '<iframe') === false) {
+        return (string) $content;
     }
     $pattern = '~<!--.*?-->(*SKIP)(*F)|<(script|style|textarea|template)\b[^>]*>.*?</\1\s*>(*SKIP)(*F)|<iframe\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>.*?</iframe\s*>~is';
-    return preg_replace_callback($pattern, static function (array $match): string {
+    $out = preg_replace_callback($pattern, static function (array $match): string {
         $tag = new WP_HTML_Tag_Processor($match[0]);
         if (!$tag->next_tag('IFRAME') || $tag->get_attribute('data-pa-iframe') !== null
             || preg_match('/(?:^|\s)pa-sipp-frame(?:\s|$)/', (string) $tag->get_attribute('class'))) {
             return $match[0];
         }
-        $embed = pa_sinova_sanitize_https_embed_url((string) $tag->get_attribute('src'));
+        $rawSrc = trim((string) $tag->get_attribute('src'));
+        if ($rawSrc === '' || strtolower($rawSrc) === 'about:blank') {
+            return $match[0];
+        }
+        $title  = (string) $tag->get_attribute('title') ?: 'Konten Sematan';
+        $hAttr  = (int) preg_replace('/\D/', '', (string) $tag->get_attribute('height'));
+        $height = ($hAttr >= 220 && $hAttr <= 1400) ? $hAttr : 560;
+
+        // Cegah mixed-content browser block jika HTTP disematkan di portal HTTPS
+        if (stripos($rawSrc, 'http://') === 0 && function_exists('pa_starter_is_https_request') && pa_starter_is_https_request()) {
+            $hostHttp = strtolower((string) wp_parse_url($rawSrc, PHP_URL_HOST));
+            if ($hostHttp !== '' && (substr($hostHttp, -6) === '.go.id' || substr($hostHttp, -12) === '.badilag.net')) {
+                $rawSrc = 'https://' . substr($rawSrc, 7);
+            } else {
+                $safeHttp = esc_url($rawSrc, array('http', 'https'));
+                return '<div class="pa-iframe-fallback" style="background:linear-gradient(135deg,#f4faf7 0%,#ffffff 100%);border:1.5px solid #c7e0d4;border-left:5px solid #C9A227;border-radius:14px;padding:18px 20px;margin:14px 0;">'
+                    . '<strong style="display:block;font-size:15.5px;color:#043927;margin-bottom:5px;">' . esc_html($title) . '</strong>'
+                    . '<p style="margin:0 0 10px;font-size:12.5px;color:#475569;">Alamat tujuan belum memakai HTTPS sehingga browser memblokir sematan langsung. Klik tombol di bawah untuk membukanya.</p>'
+                    . '<a href="' . $safeHttp . '" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:6px;padding:10px 16px;border-radius:10px;background:#043927;color:#fff !important;font-weight:800;font-size:13px;text-decoration:none !important;">Buka ' . esc_html($title) . ' ↗</a></div>';
+            }
+        }
+
+        $embed = pa_sinova_sanitize_https_embed_url($rawSrc);
         if ($embed['url'] === '') {
             return $match[0];
         }
-        $title = (string) $tag->get_attribute('title') ?: 'Konten Sematan';
-        $chk   = pa_sinova_check_iframe_blocked_by_target($embed['url']);
+        $chk = pa_sinova_check_iframe_blocked_by_target($embed['url']);
         if (!empty($chk['blocked'])) {
-            return pa_sinova_render_smart_iframe($embed['url'], $title, 480, true);
+            return pa_sinova_render_smart_iframe($embed['url'], $title, $height, true);
         }
-        $link = '<p class="pa-iframe-link"><a href="' . esc_url($embed['url']) . '" target="_blank" rel="noopener noreferrer">Buka ' . esc_html($title) . ' di tab baru ↗</a></p>';
+        $link = '<p class="pa-iframe-link" style="margin:0 0 8px;display:flex;justify-content:flex-end;"><a href="' . esc_url($embed['url']) . '" target="_blank" rel="noopener noreferrer" style="font-size:12.5px;font-weight:700;">Buka ' . esc_html($title) . ' di tab baru ↗</a></p>';
         return $link . $match[0];
-    }, $content) ?? $content;
+    }, $content);
+    return is_string($out) ? $out : (string) $content;
+}
+
+add_filter('the_content', static function ($content) {
+    if (!is_string($content) || is_admin() || !is_singular()) {
+        return $content;
+    }
+    return pa_sinova_upgrade_raw_iframes_in_html($content);
 }, 35);
+
+add_filter('render_block', static function ($blockContent) {
+    if (!is_string($blockContent) || is_admin() || stripos($blockContent, '<iframe') === false) {
+        return $blockContent;
+    }
+    return pa_sinova_upgrade_raw_iframes_in_html($blockContent);
+}, 20);
+
+add_filter('elementor/frontend/the_content', 'pa_sinova_upgrade_raw_iframes_in_html', 20);
+add_filter('elementor/widget/render_content', 'pa_sinova_upgrade_raw_iframes_in_html', 20);
+add_filter('widget_text', 'pa_sinova_upgrade_raw_iframes_in_html', 20);
+add_filter('widget_custom_html_content', 'pa_sinova_upgrade_raw_iframes_in_html', 20);
+
+// Render Mode Sematan Iframe per-Halaman (_pa_page_embed_url / _pa_page_embed_mode) sebelum filter Sidebar (priority 30)
+add_filter('the_content', static function ($content) {
+    if (!is_string($content) || is_admin() || !is_page() || is_front_page() || !is_main_query() || !in_the_loop()) {
+        return $content;
+    }
+    $postId = (int) get_the_ID();
+    if ($postId <= 0) {
+        return $content;
+    }
+    $mode = sanitize_key((string) get_post_meta($postId, '_pa_page_embed_mode', true));
+    $url  = trim((string) get_post_meta($postId, '_pa_page_embed_url', true));
+    if (!in_array($mode, array('iframe_only', 'iframe_top'), true) || $url === '') {
+        return $content;
+    }
+    $height    = (int) get_post_meta($postId, '_pa_page_embed_height', true);
+    $height    = ($height >= 260 && $height <= 1400) ? $height : 740;
+    $frameHtml = pa_sinova_render_smart_iframe($url, get_the_title($postId), $height, true);
+    if ($frameHtml === '') {
+        return $content;
+    }
+    return ($mode === 'iframe_only') ? $frameHtml : ($frameHtml . "\n" . $content);
+}, 5);
+
+// Terapkan mode tautan eksternal / target _blank untuk item menu & sub-menu di tampilan publik
+add_filter('wp_get_nav_menu_items', static function ($items) {
+    if (is_admin() || !is_array($items)) {
+        return $items;
+    }
+    $siteHost = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+    foreach ($items as $it) {
+        if (!is_object($it)) {
+            continue;
+        }
+        $type = (string) ($it->type ?? '');
+        if ($type === 'post_type' && (string) ($it->object ?? '') === 'page' && !empty($it->object_id)) {
+            $pMode = sanitize_key((string) get_post_meta((int) $it->object_id, '_pa_page_embed_mode', true));
+            $pUrl  = trim((string) get_post_meta((int) $it->object_id, '_pa_page_embed_url', true));
+            if ($pMode === 'redirect' && $pUrl !== '') {
+                $safeExt = esc_url_raw($pUrl, array('http', 'https'));
+                if ($safeExt !== '') {
+                    $it->url = $safeExt;
+                    $it->target = '_blank';
+                    $it->xfn = 'noopener noreferrer';
+                    continue;
+                }
+            }
+        }
+        $uHost = strtolower((string) wp_parse_url((string) ($it->url ?? ''), PHP_URL_HOST));
+        if ($uHost !== '' && $siteHost !== '' && $uHost !== $siteHost) {
+            if (empty($it->target)) {
+                $it->target = '_blank';
+            }
+            if (empty($it->xfn)) {
+                $it->xfn = 'noopener noreferrer';
+            }
+        }
+    }
+    return $items;
+}, 20);
+
+add_filter('nav_menu_link_attributes', static function ($atts, $item) {
+    if (is_admin() || !is_array($atts) || !is_object($item)) {
+        return $atts;
+    }
+    $siteHost = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+    $uHost    = strtolower((string) wp_parse_url((string) ($item->url ?? ''), PHP_URL_HOST));
+    if ((!empty($item->target) && $item->target === '_blank') || ($uHost !== '' && $siteHost !== '' && $uHost !== $siteHost)) {
+        $atts['target'] = '_blank';
+        $atts['rel']    = 'noopener noreferrer';
+    }
+    return $atts;
+}, 20, 2);
 
 function pa_starter_security_headers_map(bool $isPublic = true, ?string $nonce = null, ?string $extraHtml = null): array {
     $isHttps = pa_starter_is_https_request();
@@ -749,7 +891,7 @@ function pa_sinova_footer_labels(array $cfg): array {
 
 function pa_sinova_user_allowed_tabs(): array {
     if (current_user_can('manage_options')) {
-        return array('compliance', 'homepage', 'menus', 'footer', 'content_studio', 'settings', 'upload', 'data', 'migration', 'security', 'advanced');
+        return array('compliance', 'homepage', 'menus', 'iframes', 'footer', 'content_studio', 'settings', 'upload', 'data', 'migration', 'security', 'advanced');
     }
     if (current_user_can('pa_manage_kepaniteraan') || current_user_can('pa_manage_kesekretariatan')) {
         return array('compliance', 'upload', 'data', 'security');
@@ -4281,8 +4423,8 @@ function pa_sinova_render_admin_page(): void {
                     $notice = 'Penyembunyian URL login dinonaktifkan; WordPress kembali memakai /wp-login.php standar.';
                 }
             }
-        } elseif (in_array($action, array('mm_save_all', 'mm_add_item', 'mm_delete_item'), true) && $requireAdmin()) {
-            $activeTab = 'menus';
+        } elseif (in_array($action, array('mm_save_all', 'mm_add_item', 'mm_delete_item', 'ifr_create_menu_page', 'ifr_save_mappings', 'ifr_convert_custom', 'ifr_test_url'), true) && $requireAdmin()) {
+            $activeTab = (strpos($action, 'ifr_') === 0) ? 'iframes' : 'menus';
             if (function_exists('pa_sinova_mm_handle_action')) {
                 $mmMsg = pa_sinova_mm_handle_action($action);
                 if ($mmMsg !== null) {
@@ -4330,6 +4472,7 @@ function pa_sinova_render_admin_page(): void {
         'compliance'     => 'Dashboard 3 Pilar &amp; 35 Kriteria (' . $audit['weighted_total'] . ')',
         'homepage'       => 'Tampilan Beranda',
         'menus'          => 'Kelola Menu &amp; Sub-Menu',
+        'iframes'        => 'Sematan Iframe &amp; Tautan Menu',
         'footer'         => 'Identitas Satker &amp; Footer',
         'content_studio' => 'Pengaturan Lanjutan (IT) · Desain Postingan &amp; KangDevlp',
         'settings'       => 'Identitas Satker &amp; Footer',
@@ -4488,6 +4631,7 @@ function pa_sinova_render_admin_page(): void {
                     <div class="pa-adm-grp-lbl">Konten &amp; Beranda</div>
                     <a href="<?php echo esc_url($tabBaseUrl . 'homepage'); ?>" class="<?php echo $activeTab === 'homepage' ? 'is-active' : ''; ?>"><span>Tampilan Beranda</span></a>
                     <a href="<?php echo esc_url($tabBaseUrl . 'menus'); ?>" class="<?php echo $activeTab === 'menus' ? 'is-active' : ''; ?>"><span>Kelola Menu &amp; Sub-Menu</span></a>
+                    <a href="<?php echo esc_url($tabBaseUrl . 'iframes'); ?>" class="<?php echo $activeTab === 'iframes' ? 'is-active' : ''; ?>"><span>Sematan Iframe Menu</span></a>
                     <a href="<?php echo esc_url($tabBaseUrl . 'settings'); ?>" class="<?php echo $activeTab === 'settings' ? 'is-active' : ''; ?>"><span>Identitas Satker &amp; Footer</span></a>
                 <?php endif; ?>
 
@@ -5903,6 +6047,12 @@ function pa_sinova_render_admin_page(): void {
         <?php elseif ($activeTab === 'menus') :
             if (function_exists('pa_sinova_mm_render_tab')) {
                 pa_sinova_mm_render_tab();
+            }
+        ?>
+
+        <?php elseif ($activeTab === 'iframes') :
+            if (function_exists('pa_sinova_mm_render_iframes_tab')) {
+                pa_sinova_mm_render_iframes_tab();
             }
         ?>
 
@@ -7376,35 +7526,4 @@ function pa_sinova_render_admin_page(): void {
                 frame.open();
             };
             document.addEventListener('click', function(e){
-                var btn = e.target.closest ? e.target.closest('.pa-media-pick-btn') : null;
-                if (!btn) return;
-                e.preventDefault();
-                var tid = btn.getAttribute('data-target');
-                var pid = btn.getAttribute('data-preview');
-                window.paOpenMediaPicker(function(url){
-                    var inp = tid ? document.getElementById(tid) : null;
-                    if (inp) inp.value = url;
-                    var prv = pid ? document.getElementById(pid) : null;
-                    if (prv) prv.src = url;
-                }, btn.getAttribute('data-library-type'));
-            });
-            [
-                { inp: 'pa-set-logo-url', prv: 'pa-set-logo-preview' },
-                { inp: 'pa-set-favicon-url', prv: 'pa-set-favicon-preview' },
-                { inp: 'pa-set-aco-logo', prv: 'pa-set-aco-preview' },
-                { inp: 'pa-set-hero-photo', prv: 'pa-set-hero-preview' },
-                { inp: 'pa-set-leader-photo', prv: 'pa-set-leader-preview' }
-            ].forEach(function(pair){
-                var el = document.getElementById(pair.inp);
-                var pv = document.getElementById(pair.prv);
-                if (el && pv) {
-                    el.addEventListener('input', function(){
-                        var v = (el.value || '').trim();
-                        if (/^(\/(?!\/)|https?:\/\/)/i.test(v)) pv.src = v;
-                    });
-                }
-            });
-        })();
-    </script>
-    <?php
-}
+... [truncated for diff preview]

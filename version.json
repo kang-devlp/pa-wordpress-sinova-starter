@@ -1,10 +1,10 @@
 {
-  "version": "2.5.7",
+  "version": "2.5.6",
   "released_at": "2026-11-29",
   "requires_php": "8.1",
   "requires_wp": "6.2",
   "tested_wp": "7.0",
   "repo": "kang-devlp/pa-wordpress-sinova-starter",
   "download_url": "https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip",
-  "changelog": "v2.5.7: Perbaikan CSP frame-src & Smart Iframe agar tautan Statistik Perkara maupun aplikasi satker (*.go.id, *.mahkamahagung.go.id, *.badilag.net, capaian.pa-*.go.id) tidak terblokir saat halaman dibuka admin/pengunjung pertama (uncached), di Elementor (_elementor_data), synced block, widget, maupun blok Beranda Custom HTML/Iframe."
+  "changelog": "v2.5.6: Menu khusus Sematan Iframe Menu + mode Link Eksternal/Iframe Portal pada Kelola Menu & Sub-Menu, perbaikan CSP frame-src & Smart Iframe (*.go.id, Elementor, Gutenberg, Uncached) agar link seperti capaian/statistik tidak terkena 'This content is blocked', serta perbaikan Statistik Perkara 12 bulan kronologis & filter tahun."
 }

@@ -1172,12 +1172,17 @@ add_filter('the_content', static function ($content) {
         <aside class="pa-inner-sidebar" aria-label="Navigasi <?php echo esc_attr($parentTitle); ?>">
             <div class="pa-sidebar-head"><?php echo esc_html($parentTitle); ?></div>
             <ul class="pa-sidebar-list">
-                <?php foreach ($siblings as $sib) :
-                    $isCur = ((int) $sib->object_id === $postId);
+                <?php
+                $siteHostSb = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+                foreach ($siblings as $sib) :
+                    $sibUrl  = (string) ($sib->url ?? '');
+                    $sibHost = strtolower((string) wp_parse_url($sibUrl, PHP_URL_HOST));
+                    $isExtSb = ($sibHost !== '' && $siteHostSb !== '' && $sibHost !== $siteHostSb) || (!empty($sib->target) && $sib->target === '_blank');
+                    $isCur   = (!$isExtSb && (int) ($sib->object_id ?? 0) === $postId);
                 ?>
                     <li>
-                        <a href="<?php echo esc_url((string) $sib->url); ?>" class="<?php echo $isCur ? 'is-current' : ''; ?>" <?php echo $isCur ? 'aria-current="page"' : ''; ?>>
-                            <?php echo esc_html((string) $sib->title); ?>
+                        <a href="<?php echo esc_url($sibUrl); ?>" class="<?php echo $isCur ? 'is-current' : ''; ?>"<?php echo $isCur ? ' aria-current="page"' : ''; ?><?php echo $isExtSb ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
+                            <?php echo esc_html((string) $sib->title); ?><?php echo $isExtSb ? ' ↗' : ''; ?>
                         </a>
                     </li>
                 <?php endforeach; ?>
@@ -4362,16 +4367,26 @@ add_action('wp_body_open', static function () {
     <div class="pa-shell-nav-row">
         <button type="button" class="pa-shell-menu-btn" id="pa-shell-menu-toggle" aria-expanded="false" aria-controls="pa-shell-menu-list">☰ Menu Navigasi</button>
         <ul class="pa-shell-menu" id="pa-shell-menu-list">
-            <?php foreach ($topItems as $top) :
+            <?php
+            $siteHostTop = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+            foreach ($topItems as $top) :
                 $kids = $children[(int) $top->ID] ?? array();
                 $url  = !empty($kids) ? '#' : (string) $top->url;
+                $topHost  = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+                $isExtTop = empty($kids) && (($topHost !== '' && $siteHostTop !== '' && $topHost !== $siteHostTop) || (!empty($top->target) && $top->target === '_blank'));
             ?>
                 <li>
-                    <a href="<?php echo esc_url($url); ?>"><?php echo esc_html($top->title); ?><?php echo !empty($kids) ? ' ▾' : ''; ?></a>
+                    <a href="<?php echo esc_url($url); ?>"<?php echo $isExtTop ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html($top->title); ?><?php echo !empty($kids) ? ' ▾' : ''; ?></a>
                     <?php if (!empty($kids)) : ?>
                         <ul class="pa-shell-submenu">
-                            <?php foreach ($kids as $kid) : ?>
-                                <li><a href="<?php echo esc_url((string) $kid->url); ?>"><?php echo esc_html($kid->title); ?></a></li>
+                            <?php
+                            $siteHostNav = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+                            foreach ($kids as $kid) :
+                                $kidUrl  = (string) ($kid->url ?? '');
+                                $kidHost = strtolower((string) wp_parse_url($kidUrl, PHP_URL_HOST));
+                                $isExtNd = ($kidHost !== '' && $siteHostNav !== '' && $kidHost !== $siteHostNav) || (!empty($kid->target) && $kid->target === '_blank');
+                            ?>
+                                <li><a href="<?php echo esc_url($kidUrl); ?>"<?php echo $isExtNd ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html($kid->title); ?></a></li>
                             <?php endforeach; ?>
                         </ul>
                     <?php endif; ?>

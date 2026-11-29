@@ -6,8 +6,8 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 - **Editor Grid Beranda 12 Kolom (*Drag & Resize*), Statistik Perkara 12 Bulan & Daftar Perkara Live SIPP** — seret kotak, tarik sudut atur lebar (`2–12` kolom), edit isi langsung lewat popup modal (Slider Foto, Jadwal Sidang & Live SIPP, **Daftar Perkara Terbaru Live SIPP otomatis dari `sipp_url` tiap satker**, **Statistik Perkara kronologis terbaru–terlama hingga 12 bulan + filter tahun**, **Direktori Putusan Hybrid** RSS MA RI + Putusan Pilihan + *fallback* Live SIPP, Pengumuman & Panggilan Ghaib PDF/Drive, **4 Berita Terkini**, Galeri Video, Ucapan & Belasungkawa, hingga **Smart Iframe anti-blocked**).
 - **Kelola Menu & Sub-Menu + Editor Footer Terpadu di Identitas Satker** — ubah nama menu utama, tambah/edit/urutkan sub-menu langsung dari SINOVA Hub, serta atur judul kolom & seluruh tautan footer di satu tempat (**Identitas Satker & Footer**).
 - **Auto-Sync Jadwal Sidang SIPP Web (`list_jadwal_sidang`), Panggilan Ghaib PDF/Drive & Sinkronisasi Pegawai SIMTEPA/SIKEP** — jadwal sidang ditarik otomatis tiap 30 menit lewat WP-Cron (+ Push API HMAC & *fallback* manual), **Panggilan Ghaib** mendukung unggah PDF Media Library maupun tautan Google Drive + modal pratinjau relaas, serta direktori **Profil Pejabat & Pegawai** terintegrasi **SIMTEPA/SIKEP** (API/JSON + Impor CSV + manual).
-- **Cek Pembaruan & Update 1-Klik Langsung dari Header Dashboard SINOVA** — klik badge versi `PA Plugin · v2.5.7` di pojok kanan atas untuk cek rilis terbaru dan terapkan pembaruan seluruh 11 modul inti dari GitHub secara atomik **tanpa mengubah berita, dokumen, identitas satker, menu, maupun pengaturan**.
-- 👉 **Unduh Plugin Siap Pakai (v2.5.7):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)**
+- **Cek Pembaruan & Update 1-Klik Langsung dari Header Dashboard SINOVA** — klik badge versi `PA Plugin · v2.5.6` di pojok kanan atas untuk cek rilis terbaru dan terapkan pembaruan seluruh 11 modul inti dari GitHub secara atomik **tanpa mengubah berita, dokumen, identitas satker, menu, maupun pengaturan**.
+- 👉 **Unduh Plugin Siap Pakai (v2.5.6):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)**
 
 ---
 
@@ -43,13 +43,13 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 > *Tetap ingin di mode `mu-plugins`?* Cukup timpa isi `wp-content/mu-plugins/` dengan `wordpress-mu-plugins/` terbaru (**11 file `.php` + folder `assets/`**) dari GitHub, hapus `wp-content/cache/`, aktifkan Beranda Dinamis, lalu klik **`Perbarui Baseline SHA-256`** di **SINOVA Hub → Pengaturan Lanjutan (IT) → Keamanan Akun (MFA), FIM & Update**.
 
 ### 4. Sudah Install Versi 2.2.0 ke Atas → Update 1-Klik dari Header Dashboard SINOVA
-- **Cara Tercepat (v2.5.4+):** Klik badge **`PA Plugin · v2.5.x`** di pojok kanan atas **Dashboard SINOVA** → klik **`🔄 Cek Pembaruan`** → klik **`⬇ Update ke v2.5.7`** (atau **`↻ Sinkronkan dari GitHub`**). Seluruh 11 modul inti diperbarui otomatis dari GitHub secara atomik **tanpa mengubah berita, dokumen, identitas satker, menu, maupun footer**.
+- **Cara Tercepat (v2.5.4+):** Klik badge **`PA Plugin · v2.5.x`** di pojok kanan atas **Dashboard SINOVA** → klik **`🔄 Cek Pembaruan`** → klik **`⬇ Update ke v2.5.6`** (atau **`↻ Sinkronkan dari GitHub`**). Seluruh 11 modul inti diperbarui otomatis dari GitHub secara atomik **tanpa mengubah berita, dokumen, identitas satker, menu, maupun footer**.
 - **Mode Plugin `.zip`:** Bisa juga klik **`Perbarui sekarang`** di **WP Admin → Plugins**, atau lewat **SINOVA Hub → Pengaturan Lanjutan (IT) → Keamanan Akun (MFA), FIM & Update**.
 - **Mode `mu-plugins`:** Klik **`Cek Pembaruan`** → **`Update 1-Klik dari GitHub`** dari badge header Dashboard SINOVA. Cache HTML, OPcache, dan baseline SHA-256 disegarkan otomatis.
 
 ---
 
-## Fitur Unggulan (v2.5.4–v2.5.7): Visual Builder `Edit with KangDevlp`, Statistik 12 Bulan & Anti-Blokir Iframe
+## Fitur Unggulan (v2.5.4–v2.5.6): Visual Builder `Edit with KangDevlp`, Menu Sematan Iframe & Statistik 12 Bulan
 
 Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara visual layaknya *page builder* modern tanpa perlu memasang Elementor yang berat:
 
@@ -59,8 +59,9 @@ Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara
 4. Bebas menambahkan **HTML Custom**, **Grid 2–3 Kolom**, **Kartu Info**, **Accordion FAQ**, **Embed PDF/Google Drive**, **Google Maps**, **Smart Iframe**, **Tabel Responsif**, serta **Arsip Dokumen SINOVA** (`[pa_sinova_docs]`) dan **Widget Data PA** (`[pa_sipp_list_perkara]`, `[pa_panggilan_ghaib]`, dll.).
 5. Klik **Simpan & Terbitkan** — seluruh blok dikompilasi menjadi HTML bersih tanpa beban JavaScript tambahan di halaman publik.
 
-> **Pembaruan Penting Lainnya hingga v2.5.7:**
-> - **Smart Iframe & CSP `frame-src` Anti-Blokir (`*.go.id` + Elementor/Uncached):** Domain peradilan resmi (`https://*.go.id`, `https://*.mahkamahagung.go.id`, `https://*.badilag.net`) serta seluruh URL iframe HTTPS dari konten halaman, `[pa_iframe]`, `_elementor_data`, *synced block*, *widget*, dan blok Beranda otomatis diizinkan **bahkan saat halaman dibuka langsung oleh admin/tanpa cache**.
+> **Pembaruan Penting Lainnya pada v2.5.6:**
+> - **Menu `Sematan Iframe Menu` + Mode Link / Iframe di `Kelola Menu & Sub-Menu`:** Admin dapat mengubah menu atau sub-menu mana pun (termasuk *Statistik Perkara*, *Direktori Putusan*, dll.) menjadi **Link Luar (Tab Baru)** atau **Iframe Portal (Anti-Block)** lengkap dengan sidebar navigasi kiri dan fitur **Uji Status Iframe** sebelum dipasang.
+> - **Anti-Blokir CSP `frame-src` (`*.go.id` + Elementor/Gutenberg/Uncached):** Domain resmi (`https://*.go.id`, `https://*.mahkamahagung.go.id`, `https://*.badilag.net`) serta seluruh URL iframe HTTPS dari konten halaman, `[pa_iframe]`, `_elementor_data`, *synced block*, *widget*, dan blok Beranda otomatis diizinkan **bahkan saat admin login/tanpa cache** — dan bila server tujuan memasang `X-Frame-Options: SAMEORIGIN`, Smart Iframe otomatis menampilkan **Kartu Portal Resmi** agar tidak muncul kotak *"This content is blocked"*.
 > - **Statistik Perkara Kronologis & 12 Bulan Penuh:** Urutan periode otomatis terbaru→terlama (Januari–Desember, Triwulan, Semester) dengan filter tahun di halaman `[pa_statistik_perkara]`, **Sisa Perkara Terkini** selalu membaca bulan terbaru, panel Beranda menampilkan hingga **12 bulan terakhir**, serta tombol *Hapus Data Contoh* hanya menghapus entri contoh asli agar data yang sudah diubah operator tetap aman.
 > - **Identitas Satker & Editor Footer 3 Kolom + Kelola Menu Visual:** Admin dapat mengubah judul kolom, menambah, menggeser, atau menghapus tautan footer langsung di **Identitas Satker & Footer**, serta mengatur menu utama & sub-menu dari **Kelola Menu & Sub-Menu**.
 > - **Pengaturan Lanjutan (IT) Terpadu:** Menu **Desain Postingan & KangDevlp Builder**, **Setup Awal, Seeder & Migrasi**, serta **Keamanan Akun (MFA), FIM & Update** terpusat rapi dalam 1 panel IT.
@@ -97,9 +98,9 @@ Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara
 |---|---|
 | ![Jadwal Sidang & SIPP](docs/screenshots/admin-jadwal-sidang.png) | ![Migrasi & Adopsi Situs Lama](docs/screenshots/admin-migrasi-adopsi.png) |
 
-| Direktori Profil Pejabat & Pegawai + SIMTEPA | |
+| Direktori Profil Pejabat & Pegawai + SIMTEPA | Sematan Iframe & Tautan Menu Portal (v2.5.6) |
 |---|---|
-| ![Profil Pejabat & Pegawai](docs/screenshots/profil-pegawai.png) | |
+| ![Profil Pejabat & Pegawai](docs/screenshots/profil-pegawai.png) | ![Sematan Iframe Menu](docs/screenshots/admin-sematan-iframe.png) |
 
 ---
 

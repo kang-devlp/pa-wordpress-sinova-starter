@@ -141,7 +141,7 @@ function pa_home_page_cache_mark_stale(): void {
 }
 add_action('save_post', 'pa_home_page_cache_mark_stale');
 add_action('updated_post_meta', static function ($metaId, $objectId, $metaKey) {
-    if (in_array((string) $metaKey, array('_elementor_data', '_pa_kd_blocks'), true)) {
+    if (in_array((string) $metaKey, array('_elementor_data', '_pa_kd_blocks', '_pa_page_embed_url', '_pa_page_embed_mode', '_pa_page_embed_height'), true)) {
         pa_home_page_cache_mark_stale();
     }
 }, 10, 3);
