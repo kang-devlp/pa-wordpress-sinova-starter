@@ -7,7 +7,7 @@
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.5.6');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.5.7');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
 
@@ -282,14 +282,74 @@ function pa_sinova_sanitize_https_embed_url(string $rawUrl): array {
     return array('url' => $clean, 'origin' => $origin, 'valid' => true);
 }
 
-function pa_sinova_iframe_origins(): array {
+/**
+ * Konversi tag <iframe> HTTPS menjadi shortcode [pa_iframe] agar aman melewati wp_kses_post.
+ */
+function pa_sinova_convert_https_iframes_to_shortcode(string $raw): string {
+    if ($raw === '' || stripos($raw, '<iframe') === false) {
+        return $raw;
+    }
+    $out = preg_replace_callback('/<iframe\b([^>]*)>.*?<\/iframe\s*>/is', static function ($mIf) {
+        $attrsRaw = (string) $mIf[1];
+        if (preg_match('/\bsrc\s*=\s*(?:"(https:\/\/[^"]+)"|\'(https:\/\/[^\']+)\')/i', $attrsRaw, $mSrc)) {
+            $embed = pa_sinova_sanitize_https_embed_url((string) ($mSrc[1] ?: $mSrc[2]));
+            if ($embed['url'] !== '') {
+                $ifTitle = preg_match('/\btitle\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $attrsRaw, $mT)
+                    ? (string) ($mT[1] ?: $mT[2])
+                    : 'Sematan Konten';
+                $height  = preg_match('/\bheight\s*=\s*(?:"?(\d{2,4})"?)/i', $attrsRaw, $mH)
+                    ? max(220, min(1000, (int) $mH[1]))
+                    : 440;
+                $safeUrl   = str_replace(array('[', ']'), array('&#91;', '&#93;'), esc_attr($embed['url']));
+                $safeTitle = str_replace(array('[', ']'), array('&#91;', '&#93;'), esc_attr($ifTitle));
+                return sprintf('[pa_iframe url="%s" title="%s" height="%d"]', $safeUrl, $safeTitle, $height);
+            }
+        }
+        return $mIf[0];
+    }, $raw);
+    return is_string($out) ? $out : $raw;
+}
+
+function pa_sinova_extract_iframe_urls_from_text(string $raw): array {
+    if ($raw === '' || (stripos($raw, 'iframe') === false && stripos($raw, 'http') === false)) {
+        return array();
+    }
+    $norm = str_replace(array('\\/', '\\"', "\\'"), array('/', '"', "'"), $raw);
+    $norm = html_entity_decode($norm, ENT_QUOTES, 'UTF-8');
+    $norm = str_replace(array("\u{201C}", "\u{201D}", "\u{2033}", "\u{2018}", "\u{2019}"), array('"', '"', '"', "'", "'"), $norm);
+
+    $urls = array();
+    if (stripos($norm, '<iframe') !== false && preg_match_all('/<iframe\b[^>]*\bsrc\s*=\s*(?:"(https:\/\/[^"]+)"|\'(https:\/\/[^\']+)\'|(https:\/\/[^\s>]+))/i', $norm, $mIf, PREG_SET_ORDER)) {
+        foreach ($mIf as $m) {
+            $u = trim((string) ($m[1] ?: ($m[2] ?: ($m[3] ?? ''))));
+            if ($u !== '') {
+                $urls[] = $u;
+            }
+        }
+    }
+    if (stripos($norm, '[pa_iframe') !== false && preg_match_all('/\[pa_iframe\b[^\]]*\burl\s*=\s*(?:"(https:\/\/[^"]+)"|\'(https:\/\/[^\']+)\'|(https:\/\/[^\s\]]+))/i', $norm, $mSc, PREG_SET_ORDER)) {
+        foreach ($mSc as $m) {
+            $u = trim((string) ($m[1] ?: ($m[2] ?: ($m[3] ?? ''))));
+            if ($u !== '') {
+                $urls[] = $u;
+            }
+        }
+    }
+    return array_values(array_unique($urls));
+}
+
+function pa_sinova_iframe_origins(?string $extraHtml = null): array {
     $origins = array(
         "'self'",
+        'https://*.go.id',
+        'https://*.mahkamahagung.go.id',
+        'https://*.badilag.net',
         'https://drive.google.com',
         'https://docs.google.com',
         'https://www.google.com',
         'https://maps.google.com',
         'https://lookerstudio.google.com',
+        'https://datastudio.google.com',
         'https://forms.gle',
         'https://www.canva.com',
         'https://challenges.cloudflare.com',
@@ -304,37 +364,76 @@ function pa_sinova_iframe_origins(): array {
         (array) ($cfg['iframe_origins'] ?? array())
     );
     foreach (pa_sinova_get_home_blocks() as $block) {
-        if (!empty($block['enabled']) && !empty($block['config']['embed_url'])) {
+        if (empty($block['enabled']) || empty($block['config']) || !is_array($block['config'])) {
+            continue;
+        }
+        if (!empty($block['config']['embed_url'])) {
             $targets[] = $block['config']['embed_url'];
         }
+        if (!empty($block['config']['body']) && is_string($block['config']['body'])) {
+            foreach (pa_sinova_extract_iframe_urls_from_text($block['config']['body']) as $u) {
+                $targets[] = $u;
+            }
+        }
     }
-    // Auto-izinkan domain iframe HTTPS yang sengaja dipasang admin pada halaman/postingan yang sedang diakses
-    // Penting: saat Early Page Cache (plugins_loaded), $GLOBALS['wp_the_query'] belum diinisialisasi sehingga wajib dijaga
+    // Pindai juga iframe pada widget aktif (sidebar/footer Custom HTML, Text, Block)
+    if (function_exists('get_option')) {
+        foreach (array('widget_custom_html', 'widget_text', 'widget_block') as $wOpt) {
+            $wData = get_option($wOpt, array());
+            if (is_array($wData)) {
+                $serialized = wp_json_encode($wData);
+                if (is_string($serialized) && $serialized !== '') {
+                    foreach (pa_sinova_extract_iframe_urls_from_text($serialized) as $u) {
+                        $targets[] = $u;
+                    }
+                }
+            }
+        }
+    }
+    // Auto-izinkan domain iframe HTTPS pada halaman/postingan yang sedang diakses (konten, Elementor, KangDevlp Builder, synced pattern)
     if (
         (!function_exists('is_admin') || !is_admin())
-        && function_exists('did_action') && did_action('wp')
         && isset($GLOBALS['wp_the_query']) && is_object($GLOBALS['wp_the_query'])
         && function_exists('get_queried_object')
     ) {
         $qObj = get_queried_object();
-        if ($qObj instanceof WP_Post && is_string($qObj->post_content)) {
-            if (stripos($qObj->post_content, '<iframe') !== false && preg_match_all('/<iframe\b[^>]*\bsrc=["\'](https:\/\/[^"\']+)["\']/i', $qObj->post_content, $mIf)) {
-                foreach ($mIf[1] as $u) {
+        if ($qObj instanceof WP_Post) {
+            if (is_string($qObj->post_content) && $qObj->post_content !== '') {
+                foreach (pa_sinova_extract_iframe_urls_from_text($qObj->post_content) as $u) {
                     $targets[] = $u;
                 }
+                if (strpos($qObj->post_content, 'wp:block') !== false && preg_match_all('/<!--\s*wp:block\s*\{\s*"ref"\s*:\s*(\d+)/', $qObj->post_content, $mRefs)) {
+                    foreach ($mRefs[1] as $refId) {
+                        $refContent = (string) get_post_field('post_content', (int) $refId);
+                        if ($refContent !== '') {
+                            foreach (pa_sinova_extract_iframe_urls_from_text($refContent) as $u) {
+                                $targets[] = $u;
+                            }
+                        }
+                    }
+                }
             }
-            if (stripos($qObj->post_content, '[pa_iframe') !== false && preg_match_all('/\[pa_iframe\b[^\]]*\burl=["\'](https:\/\/[^"\']+)["\']/i', $qObj->post_content, $mSc)) {
-                foreach ($mSc[1] as $u) {
-                    $targets[] = $u;
+            if (function_exists('get_post_meta')) {
+                foreach (array('_elementor_data', '_pa_kd_blocks') as $metaKey) {
+                    $metaVal = get_post_meta($qObj->ID, $metaKey, true);
+                    if (is_array($metaVal)) {
+                        $metaVal = wp_json_encode($metaVal);
+                    }
+                    if (is_string($metaVal) && $metaVal !== '') {
+                        foreach (pa_sinova_extract_iframe_urls_from_text($metaVal) as $u) {
+                            $targets[] = $u;
+                        }
+                    }
                 }
             }
         }
     }
-    if (!empty($GLOBALS['pa_early_cache_html']) && is_string($GLOBALS['pa_early_cache_html']) && stripos($GLOBALS['pa_early_cache_html'], '<iframe') !== false) {
-        if (preg_match_all('/<iframe\b[^>]*\bsrc=["\'](https:\/\/[^"\']+)["\']/i', $GLOBALS['pa_early_cache_html'], $mEc)) {
-            foreach ($mEc[1] as $u) {
-                $targets[] = $u;
-            }
+    $scanHtml = is_string($extraHtml) && $extraHtml !== ''
+        ? $extraHtml
+        : (!empty($GLOBALS['pa_early_cache_html']) && is_string($GLOBALS['pa_early_cache_html']) ? $GLOBALS['pa_early_cache_html'] : '');
+    if ($scanHtml !== '') {
+        foreach (pa_sinova_extract_iframe_urls_from_text($scanHtml) as $u) {
+            $targets[] = $u;
         }
     }
     foreach ($targets as $target) {
@@ -480,7 +579,7 @@ add_filter('the_content', static function ($content) {
     }, $content) ?? $content;
 }, 35);
 
-function pa_starter_security_headers_map(bool $isPublic = true, ?string $nonce = null): array {
+function pa_starter_security_headers_map(bool $isPublic = true, ?string $nonce = null, ?string $extraHtml = null): array {
     $isHttps = pa_starter_is_https_request();
     $headers = array(
         'X-Content-Type-Options'            => 'nosniff',
@@ -508,7 +607,7 @@ function pa_starter_security_headers_map(bool $isPublic = true, ?string $nonce =
     $csp = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self' https://putusan3.mahkamahagung.go.id; "
         . "img-src 'self' data: blob: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; "
         . "connect-src 'self' https://challenges.cloudflare.com; "
-        . 'frame-src ' . implode(' ', pa_sinova_iframe_origins()) . '; ';
+        . 'frame-src ' . implode(' ', pa_sinova_iframe_origins($extraHtml)) . '; ';
 
     if ($mode === 'strict' && is_string($nonce) && $nonce !== '') {
         $csp .= "script-src 'self' 'nonce-{$nonce}' 'strict-dynamic' 'inline-speculation-rules' https://challenges.cloudflare.com; "
@@ -525,7 +624,7 @@ function pa_starter_security_headers_map(bool $isPublic = true, ?string $nonce =
     return $headers;
 }
 
-function pa_starter_emit_security_headers(bool $isPublic = true, ?string $nonce = null): void {
+function pa_starter_emit_security_headers(bool $isPublic = true, ?string $nonce = null, ?string $extraHtml = null): void {
     if (headers_sent()) {
         return;
     }
@@ -533,7 +632,7 @@ function pa_starter_emit_security_headers(bool $isPublic = true, ?string $nonce 
         @header_remove('X-Powered-By');
         @header_remove('X-Pingback');
     }
-    foreach (pa_starter_security_headers_map($isPublic, $nonce) as $name => $val) {
+    foreach (pa_starter_security_headers_map($isPublic, $nonce, $extraHtml) as $name => $val) {
         header($name . ': ' . $val, true);
     }
 }
@@ -1989,7 +2088,7 @@ function pa_sinova_sanitize_home_blocks($rawBlocks): array {
             $bCfg['default_tab'] = (string) $rawCfg['default_tab'];
         }
         if (!empty($rawCfg['body'])) {
-            $bCfg['body'] = wp_kses_post((string) $rawCfg['body']);
+            $bCfg['body'] = wp_kses_post(pa_sinova_convert_https_iframes_to_shortcode((string) $rawCfg['body']));
         }
         if (!empty($rawCfg['cta_label'])) {
             $bCfg['cta_label'] = sanitize_text_field((string) $rawCfg['cta_label']);

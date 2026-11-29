@@ -1,10 +1,10 @@
 {
-  "version": "2.5.6",
+  "version": "2.5.7",
   "released_at": "2026-11-29",
   "requires_php": "8.1",
   "requires_wp": "6.2",
   "tested_wp": "7.0",
   "repo": "kang-devlp/pa-wordpress-sinova-starter",
   "download_url": "https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip",
-  "changelog": "v2.5.6: Perbaikan Statistik Perkara (pengurutan kronologis periode bulan-tahun Indonesia otomatis, Sisa Perkara Terkini selalu mengambil periode terbaru, kartu Beranda menampilkan seluruh 12 bulan lengkap secara scrollable tanpa terpotong 4 bulan, filter tahun pada halaman statistik, serta pengamanan data real dari tombol Hapus Data Contoh), plus pembaruan seluruh screenshot & tutorial panduan v2.5.6 di GitHub."
+  "changelog": "v2.5.7: Perbaikan CSP frame-src & Smart Iframe agar tautan Statistik Perkara maupun aplikasi satker (*.go.id, *.mahkamahagung.go.id, *.badilag.net, capaian.pa-*.go.id) tidak terblokir saat halaman dibuka admin/pengunjung pertama (uncached), di Elementor (_elementor_data), synced block, widget, maupun blok Beranda Custom HTML/Iframe."
 }

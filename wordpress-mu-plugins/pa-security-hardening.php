@@ -62,16 +62,20 @@ add_action('wp_head', static function () {
     }
 }, 99999);
 
+function pa_starter_is_admin_or_login_request(): bool {
+    $scriptBase = strtolower(basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')));
+    return (function_exists('is_admin') && is_admin())
+        || (defined('PA_SERVING_CUSTOM_LOGIN') && PA_SERVING_CUSTOM_LOGIN)
+        || $scriptBase === 'wp-login.php'
+        || (function_exists('is_customize_preview') && is_customize_preview());
+}
+
 add_filter('wp_headers', static function ($headers) {
     if (!is_array($headers)) {
         $headers = array();
     }
     unset($headers['X-Pingback'], $headers['x-pingback'], $headers['X-Powered-By']);
-    $scriptBase = strtolower(basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')));
-    $isAdminOrLogin = (function_exists('is_admin') && is_admin())
-        || (defined('PA_SERVING_CUSTOM_LOGIN') && PA_SERVING_CUSTOM_LOGIN)
-        || $scriptBase === 'wp-login.php'
-        || (function_exists('is_customize_preview') && is_customize_preview());
+    $isAdminOrLogin = pa_starter_is_admin_or_login_request();
     if (function_exists('pa_starter_security_headers_map')) {
         $nonce = (!$isAdminOrLogin && function_exists('pa_starter_csp_nonce')) ? pa_starter_csp_nonce() : null;
         foreach (pa_starter_security_headers_map(!$isAdminOrLogin, $nonce) as $k => $v) {
@@ -80,6 +84,21 @@ add_filter('wp_headers', static function ($headers) {
     }
     return $headers;
 });
+
+// Re-emit CSP header setelah query_posts() selesai (wp_headers berjalan sebelum query_posts di WP::main)
+// sehingga origin iframe pada post_content / Elementor / synced block ikut terizinkan pada hit pertama & saat admin login.
+add_action('template_redirect', static function () {
+    if (headers_sent() || wp_doing_ajax() || (defined('REST_REQUEST') && REST_REQUEST) || is_feed() || is_robots()) {
+        return;
+    }
+    if (pa_starter_is_admin_or_login_request()) {
+        return;
+    }
+    if (function_exists('pa_starter_emit_security_headers')) {
+        $nonce = function_exists('pa_starter_csp_nonce') ? pa_starter_csp_nonce() : null;
+        pa_starter_emit_security_headers(true, $nonce);
+    }
+}, -1000);
 
 function pa_starter_rate_limit(string $bucket, int $maxHits, int $windowSec): bool {
     if (PHP_SAPI === 'cli' || !function_exists('get_transient')) {

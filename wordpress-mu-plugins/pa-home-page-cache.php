@@ -140,6 +140,13 @@ function pa_home_page_cache_mark_stale(): void {
     }
 }
 add_action('save_post', 'pa_home_page_cache_mark_stale');
+add_action('updated_post_meta', static function ($metaId, $objectId, $metaKey) {
+    if (in_array((string) $metaKey, array('_elementor_data', '_pa_kd_blocks'), true)) {
+        pa_home_page_cache_mark_stale();
+    }
+}, 10, 3);
+add_action('update_option_pa_sinova_starter_settings', 'pa_home_page_cache_mark_stale');
+add_action('update_option_pa_sinova_home_blocks', 'pa_home_page_cache_mark_stale');
 add_action('wp_update_nav_menu', 'pa_home_page_cache_mark_stale');
 add_action('customize_save_after', 'pa_home_page_cache_mark_stale');
 
@@ -333,6 +340,11 @@ function pa_home_page_cache_store($html) {
 
     if ($isBg) {
         return '';
+    }
+
+    if (!is_admin() && !headers_sent() && stripos($html, '<iframe') !== false && function_exists('pa_starter_emit_security_headers')) {
+        $finalNonce = function_exists('pa_starter_csp_nonce') ? pa_starter_csp_nonce() : null;
+        pa_starter_emit_security_headers(true, $finalNonce, $html);
     }
 
     if (

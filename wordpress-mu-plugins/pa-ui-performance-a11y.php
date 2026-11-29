@@ -914,13 +914,21 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                     <a class="pa-gp-more" href="<?php echo esc_url($embedUrl); ?>" target="_blank" rel="noopener noreferrer">Layar Penuh ↗</a>
                 <?php endif; ?>
             </div>
-            <?php if ($body !== '') : ?>
-                <div class="pa-custom-body"><?php echo wp_kses_post(wpautop($body)); ?></div>
+            <?php if ($body !== '') :
+                $bodyOut = function_exists('pa_sinova_convert_https_iframes_to_shortcode')
+                    ? pa_sinova_convert_https_iframes_to_shortcode($body)
+                    : $body;
+            ?>
+                <div class="pa-custom-body"><?php echo do_shortcode(wp_kses_post(wpautop($bodyOut))); ?></div>
             <?php endif; ?>
             <?php if ($embedUrl !== '') : ?>
-                <div class="pa-sipp-frame-wrap" style="border-radius:10px;overflow:hidden;border:1px solid #d5e6dc;">
-                    <iframe class="pa-sipp-frame" src="<?php echo esc_url($embedUrl); ?>" title="<?php echo esc_attr($title ?: 'Sematan Konten'); ?>" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen style="height:clamp(280px, 55vh, <?php echo (int) $eHeight; ?>px)"></iframe>
-                </div>
+                <?php if (function_exists('pa_sinova_render_smart_iframe')) : ?>
+                    <?php echo pa_sinova_render_smart_iframe($embedUrl, $title ?: 'Sematan Konten', $eHeight, false); ?>
+                <?php else : ?>
+                    <div class="pa-sipp-frame-wrap" style="border-radius:10px;overflow:hidden;border:1px solid #d5e6dc;">
+                        <iframe class="pa-sipp-frame" src="<?php echo esc_url($embedUrl); ?>" title="<?php echo esc_attr($title ?: 'Sematan Konten'); ?>" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen style="height:clamp(280px, 55vh, <?php echo (int) $eHeight; ?>px)"></iframe>
+                    </div>
+                <?php endif; ?>
             <?php endif; ?>
         </section>
         <?php
