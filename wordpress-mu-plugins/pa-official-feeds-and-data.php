@@ -975,8 +975,8 @@ function pa_portal_delete_sample_records(): int {
     );
     $placeholders = implode(',', array_fill(0, count($sampleTitles), '%s'));
     $deleted = (int) $wpdb->query($wpdb->prepare(
-        "DELETE FROM `{$table}` WHERE title IN ({$placeholders}) OR (record_type = 'statistik' AND subtitle = 'Rekapitulasi Bulanan Perkara' AND title IN ('Oktober 2026','September 2026','Agustus 2026'))",
-        ...$sampleTitles
+        "DELETE FROM `{$table}` WHERE title IN ({$placeholders}) OR (record_type = 'statistik' AND subtitle = 'Rekapitulasi Bulanan Perkara' AND ((title = 'Oktober 2026' AND meta_json LIKE %s) OR (title = 'September 2026' AND meta_json LIKE %s) OR (title = 'Agustus 2026' AND meta_json LIKE %s)))",
+        ...array_merge($sampleTitles, array('%"diterima":145,"diputus":138,"sisa":42%', '%"diterima":152,"diputus":149,"sisa":35%', '%"diterima":134,"diputus":130,"sisa":32%'))
     ));
     if ($deleted > 0 && function_exists('pa_home_page_cache_mark_stale')) {
         pa_home_page_cache_mark_stale();
@@ -1097,6 +1097,99 @@ function pa_portal_get_records(string $type, int $limit = 100): array {
         $type, $limit
     ), ARRAY_A);
     return is_array($rows) ? $rows : array();
+}
+
+/**
+ * Parsing tahun dan bulan dari judul periode statistik (contoh: "November 2026", "Agustus 2026", "Triwulan III 2026")
+ * agar urutan bulan selalu akurat secara kronologis meskipun admin mengisi tidak berurutan atau tanggal default hari ini.
+ */
+function pa_portal_statistik_period_info(array $row): array {
+    $title = strtolower(trim((string) ($row['title'] ?? '')));
+    $cat   = trim((string) ($row['category'] ?? ''));
+    $ev    = trim((string) ($row['event_date'] ?? ''));
+
+    $year = 0;
+    if (preg_match('/\b(19\d{2}|20\d{2})\b/', $title, $ym)) {
+        $year = (int) $ym[1];
+    } elseif (preg_match('/\b(19\d{2}|20\d{2})\b/', $cat, $ym)) {
+        $year = (int) $ym[1];
+    } elseif (preg_match('/^(19\d{2}|20\d{2})-(\d{2})/', $ev, $ym)) {
+        $year = (int) $ym[1];
+    }
+
+    $monthMap = array(
+        'januari' => 1, 'january' => 1, 'jan' => 1,
+        'februari' => 2, 'pebruari' => 2, 'february' => 2, 'feb' => 2, 'peb' => 2,
+        'maret' => 3, 'march' => 3, 'mar' => 3,
+        'april' => 4, 'apr' => 4,
+        'mei' => 5, 'may' => 5,
+        'juni' => 6, 'june' => 6, 'jun' => 6,
+        'juli' => 7, 'july' => 7, 'jul' => 7,
+        'agustus' => 8, 'august' => 8, 'agu' => 8, 'ags' => 8, 'aug' => 8,
+        'september' => 9, 'sept' => 9, 'sep' => 9,
+        'oktober' => 10, 'october' => 10, 'okt' => 10, 'oct' => 10,
+        'november' => 11, 'nopember' => 11, 'nov' => 11, 'nop' => 11,
+        'desember' => 12, 'december' => 12, 'des' => 12, 'dec' => 12,
+    );
+
+    $month = 0;
+    foreach ($monthMap as $name => $num) {
+        if (preg_match('/\b' . preg_quote($name, '/') . '\b/u', $title)) {
+            $month = $num;
+            break;
+        }
+    }
+    if ($month === 0 && preg_match('/\b(?:triwulan|tw|q)\s*(iv|iii|ii|i|[1-4])\b/i', $title, $qm)) {
+        $qMap  = array('i' => 3, '1' => 3, 'ii' => 6, '2' => 6, 'iii' => 9, '3' => 9, 'iv' => 12, '4' => 12);
+        $month = $qMap[strtolower($qm[1])] ?? 0;
+    }
+    if ($month === 0 && preg_match('/\b(?:semester|smt)\s*(ii|i|[1-2])\b/i', $title, $sm)) {
+        $month = in_array(strtolower($sm[1]), array('ii', '2'), true) ? 12 : 6;
+    }
+    if ($month === 0 && preg_match('/\b(1[0-2]|0?[1-9])\s*[-\/]\s*(?:19|20)\d{2}\b/', $title, $mm)) {
+        $month = (int) $mm[1];
+    }
+    if ($month === 0 && preg_match('/^(?:19|20)\d{2}-(\d{2})/', $ev, $em)) {
+        $month = (int) $em[1];
+    }
+
+    return array(
+        'year'     => $year,
+        'month'    => $month,
+        'sort_key' => ($year * 100) + $month,
+    );
+}
+
+function pa_portal_sort_statistik_rows(array $rows, string $direction = 'desc'): array {
+    usort($rows, static function (array $a, array $b) use ($direction): int {
+        $pa = pa_portal_statistik_period_info($a);
+        $pb = pa_portal_statistik_period_info($b);
+        $cmp = ($pa['sort_key'] <=> $pb['sort_key']);
+        if ($cmp === 0) {
+            $cmp = strcmp((string) ($a['event_date'] ?? ''), (string) ($b['event_date'] ?? ''));
+        }
+        if ($cmp === 0) {
+            $cmp = ((int) ($a['id'] ?? 0) <=> (int) ($b['id'] ?? 0));
+        }
+        return ($direction === 'asc') ? $cmp : -$cmp;
+    });
+    return $rows;
+}
+
+function pa_portal_filter_statistik_latest_year(array $sortedDescRows): array {
+    if (empty($sortedDescRows)) {
+        return array('rows' => array(), 'year' => 0);
+    }
+    $topInfo = pa_portal_statistik_period_info($sortedDescRows[0]);
+    $topYear = (int) $topInfo['year'];
+    if ($topYear <= 0) {
+        return array('rows' => $sortedDescRows, 'year' => 0);
+    }
+    $filtered = array_values(array_filter($sortedDescRows, static function (array $r) use ($topYear): bool {
+        $info = pa_portal_statistik_period_info($r);
+        return ((int) $info['year'] === $topYear || (int) $info['year'] === 0);
+    }));
+    return array('rows' => $filtered, 'year' => $topYear);
 }
 
 // ============================================================================
@@ -2663,27 +2756,52 @@ add_shortcode('pa_panggilan_ghaib', static function () {
 });
 
 add_shortcode('pa_statistik_perkara', static function () {
-    $rows = pa_portal_get_records('statistik', 36);
-    $totIn = 0; $totOut = 0; $lastRem = 0;
-    foreach ($rows as $idx => $r) {
+    $rawRows   = pa_portal_get_records('statistik', 120);
+    $rows      = pa_portal_sort_statistik_rows($rawRows, 'desc');
+    $yrData    = pa_portal_filter_statistik_latest_year($rows);
+    $scopeRows = !empty($yrData['rows']) ? $yrData['rows'] : $rows;
+    $totIn = 0; $totOut = 0; $lastRem = 0; $lastLabel = '';
+    foreach ($scopeRows as $idx => $r) {
         $m = json_decode((string) ($r['meta_json'] ?? ''), true);
         if (!is_array($m)) $m = array();
         $totIn  += (int) ($m['diterima'] ?? 0);
         $totOut += (int) ($m['diputus'] ?? 0);
         if ($idx === 0) {
-            $lastRem = (int) ($m['sisa'] ?? 0);
+            $lastRem   = (int) ($m['sisa'] ?? 0);
+            $lastLabel = (string) ($r['title'] ?? '');
         }
     }
     $ratio = $totIn > 0 ? round(($totOut / $totIn) * 100, 1) : 0;
+    $years = array();
+    foreach ($rows as $r) {
+        $yi = (int) pa_portal_statistik_period_info($r)['year'];
+        if ($yi > 0) {
+            $years[$yi] = true;
+        }
+    }
+    $yearList = array_keys($years);
+    rsort($yearList);
+    $uidStat = 'pa-stat-' . substr(md5((string) count($rows) . $lastLabel), 0, 5);
     ob_start();
     ?>
-    <div class="pa-ops-wrap">
+    <div class="pa-ops-wrap" id="<?php echo esc_attr($uidStat); ?>">
         <div class="pa-kpi-grid">
-            <div class="pa-kpi-box"><span>Total Perkara Diterima</span><strong><?php echo esc_html(number_format($totIn, 0, ',', '.')); ?></strong></div>
-            <div class="pa-kpi-box"><span>Total Perkara Diputus</span><strong><?php echo esc_html(number_format($totOut, 0, ',', '.')); ?></strong></div>
-            <div class="pa-kpi-box"><span>Sisa Perkara Terkini</span><strong><?php echo esc_html(number_format($lastRem, 0, ',', '.')); ?></strong></div>
+            <div class="pa-kpi-box"><span>Total Perkara Diterima<?php echo !empty($yrData['year']) ? ' (' . esc_html((string) $yrData['year']) . ')' : ''; ?></span><strong><?php echo esc_html(number_format($totIn, 0, ',', '.')); ?></strong></div>
+            <div class="pa-kpi-box"><span>Total Perkara Diputus<?php echo !empty($yrData['year']) ? ' (' . esc_html((string) $yrData['year']) . ')' : ''; ?></span><strong><?php echo esc_html(number_format($totOut, 0, ',', '.')); ?></strong></div>
+            <div class="pa-kpi-box"><span>Sisa Perkara Terkini<?php echo $lastLabel !== '' ? ' (' . esc_html($lastLabel) . ')' : ''; ?></span><strong><?php echo esc_html(number_format($lastRem, 0, ',', '.')); ?></strong></div>
             <div class="pa-kpi-box"><span>Rasio Penyelesaian</span><strong><?php echo esc_html((string) $ratio); ?>%</strong></div>
         </div>
+        <?php if (count($yearList) > 1) : ?>
+            <div class="pa-ops-toolbar" style="margin:10px 0;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    <span style="font-size:12px;font-weight:700;color:#475569;">Filter Tahun:</span>
+                    <button type="button" class="pa-ann-tab is-active" data-stat-yr="all">Semua (<?php echo count($rows); ?>)</button>
+                    <?php foreach ($yearList as $yv) : ?>
+                        <button type="button" class="pa-ann-tab" data-stat-yr="<?php echo esc_attr((string) $yv); ?>"><?php echo esc_html((string) $yv); ?></button>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        <?php endif; ?>
         <div class="pa-table-scroll">
             <table class="pa-ops-table">
                 <caption class="screen-reader-text">Rekapitulasi Statistik Perkara Bulanan</caption>
@@ -2699,8 +2817,9 @@ add_shortcode('pa_statistik_perkara', static function () {
                         $out = (int) ($m['diputus'] ?? 0);
                         $rem = (int) ($m['sisa'] ?? 0);
                         $pct = $in > 0 ? min(100, round(($out / $in) * 100, 1)) : 0;
+                        $rYr = (int) pa_portal_statistik_period_info($r)['year'];
                     ?>
-                        <tr>
+                        <tr data-stat-row-yr="<?php echo esc_attr((string) $rYr); ?>">
                             <td><strong><?php echo esc_html((string) $r['title']); ?></strong></td>
                             <td><?php echo esc_html((string) $in); ?></td>
                             <td><?php echo esc_html((string) $out); ?></td>
@@ -2717,6 +2836,25 @@ add_shortcode('pa_statistik_perkara', static function () {
             </table>
         </div>
     </div>
+    <?php if (count($yearList) > 1) : ?>
+    <script>
+        (function(){
+            var root = document.getElementById('<?php echo esc_js($uidStat); ?>');
+            if (!root) return;
+            var btns = root.querySelectorAll('[data-stat-yr]');
+            var trs  = root.querySelectorAll('tr[data-stat-row-yr]');
+            btns.forEach(function(b){
+                b.addEventListener('click', function(){
+                    var yr = b.getAttribute('data-stat-yr');
+                    btns.forEach(function(x){ x.classList.toggle('is-active', x === b); });
+                    trs.forEach(function(tr){
+                        tr.style.display = (yr === 'all' || tr.getAttribute('data-stat-row-yr') === yr) ? '' : 'none';
+                    });
+                });
+            });
+        })();
+    </script>
+    <?php endif; ?>
     <?php
     return (string) ob_get_clean();
 });
@@ -2724,7 +2862,9 @@ add_shortcode('pa_statistik_perkara', static function () {
 // Strip Ringkasan Kinerja (KPI Bar) 4 Indikator Utama
 function pa_portal_render_kpi_bar(string $title = ''): string {
     $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
-    $rows     = pa_portal_get_records('statistik', 12);
+    $sorted   = pa_portal_sort_statistik_rows(pa_portal_get_records('statistik', 60), 'desc');
+    $yrData   = pa_portal_filter_statistik_latest_year($sorted);
+    $rows     = !empty($yrData['rows']) ? $yrData['rows'] : $sorted;
     $totIn    = 0;
     $totOut   = 0;
     foreach ($rows as $r) {
@@ -2941,15 +3081,18 @@ add_action('rest_api_init', static function () {
 
 // Helper ringkas Statistik Perkara untuk blok Beranda 12 kolom (5/12 atau 12/12)
 function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara'): string {
-    $rows = pa_portal_get_records('statistik', 12);
-    $totIn = 0; $totOut = 0; $lastRem = 0;
+    $sorted    = pa_portal_sort_statistik_rows(pa_portal_get_records('statistik', 60), 'desc');
+    $yrData    = pa_portal_filter_statistik_latest_year($sorted);
+    $rows      = !empty($yrData['rows']) ? $yrData['rows'] : $sorted;
+    $totIn = 0; $totOut = 0; $lastRem = 0; $lastLabel = '';
     foreach ($rows as $idx => $r) {
         $m = json_decode((string) ($r['meta_json'] ?? ''), true);
         if (!is_array($m)) $m = array();
         $totIn  += (int) ($m['diterima'] ?? 0);
         $totOut += (int) ($m['diputus'] ?? 0);
         if ($idx === 0) {
-            $lastRem = (int) ($m['sisa'] ?? 0);
+            $lastRem   = (int) ($m['sisa'] ?? 0);
+            $lastLabel = (string) ($r['title'] ?? '');
         }
     }
     $ratio    = $totIn > 0 ? round(($totOut / $totIn) * 100, 1) : 0;
@@ -2958,18 +3101,18 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara'): s
     ?>
     <section class="pa-grid-panel pa-stats-panel" aria-label="<?php echo esc_attr($heading); ?>">
         <div class="pa-gp-head">
-            <h2 class="pa-gp-title"><?php echo esc_html($heading); ?></h2>
+            <h2 class="pa-gp-title"><?php echo esc_html($heading); ?><?php echo !empty($yrData['year']) ? ' <small style="font-size:12px;font-weight:700;color:#64748b;">(' . esc_html((string) $yrData['year']) . ')</small>' : ''; ?></h2>
             <a class="pa-gp-more" href="<?php echo esc_url($statUrl); ?>">Detail →</a>
         </div>
         <div class="pa-stats-mini-kpis">
             <div class="pa-smk"><span>Diterima</span><strong><?php echo esc_html(number_format($totIn, 0, ',', '.')); ?></strong></div>
             <div class="pa-smk"><span>Diputus</span><strong><?php echo esc_html(number_format($totOut, 0, ',', '.')); ?></strong></div>
-            <div class="pa-smk"><span>Sisa</span><strong><?php echo esc_html(number_format($lastRem, 0, ',', '.')); ?></strong></div>
+            <div class="pa-smk"><span>Sisa<?php echo $lastLabel !== '' ? ' · ' . esc_html($lastLabel) : ''; ?></span><strong><?php echo esc_html(number_format($lastRem, 0, ',', '.')); ?></strong></div>
             <div class="pa-smk pa-smk-accent"><span>Penyelesaian</span><strong><?php echo esc_html((string) $ratio); ?>%</strong></div>
         </div>
         <?php if (!empty($rows)) : ?>
             <div class="pa-stats-mini-bars">
-                <?php foreach (array_slice($rows, 0, 4) as $r) :
+                <?php foreach (array_slice($rows, 0, 12) as $r) :
                     $m   = json_decode((string) ($r['meta_json'] ?? ''), true);
                     $in  = (int) ($m['diterima'] ?? 0);
                     $out = (int) ($m['diputus'] ?? 0);

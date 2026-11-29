@@ -2238,7 +2238,7 @@ html[data-pa-theme="dark"] .pa-ticker-link { color: #E5C158 !important; }
 .pa-smk-accent { background: linear-gradient(135deg, #043927, #056e4f); border-color: #043927; }
 .pa-smk-accent span { color: #a7f3d0; }
 .pa-smk-accent strong { color: #E5C158; }
-.pa-stats-mini-bars { display: flex; flex-direction: column; gap: 10px; }
+.pa-stats-mini-bars { display: flex; flex-direction: column; gap: 10px; max-height: 295px; overflow-y: auto; padding-right: 4px; scrollbar-width: thin; }
 .pa-smb-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; color: #334155; }
 .pa-ann-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .pa-ann-tab { padding: 5px 12px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; font-size: 12px; font-weight: 700; cursor: pointer; }

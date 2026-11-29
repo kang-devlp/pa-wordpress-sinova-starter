@@ -1,10 +1,10 @@
 {
-  "version": "2.5.5",
+  "version": "2.5.6",
   "released_at": "2026-11-29",
   "requires_php": "8.1",
   "requires_wp": "6.2",
   "tested_wp": "7.0",
   "repo": "kang-devlp/pa-wordpress-sinova-starter",
   "download_url": "https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip",
-  "changelog": "v2.5.5 (Hotfix): Perbaikan critical error fatal get_queried_object() saat Early Page Cache (HIT-EARLY) aktif sebelum WP_Query terbentuk, sekaligus memastikan auto-whitelist CSP frame-src tetap aktif baik saat cache dingin maupun HIT-EARLY (melengkapi seluruh fitur v2.5.4)."
+  "changelog": "v2.5.6: Perbaikan Statistik Perkara (pengurutan kronologis periode bulan-tahun Indonesia otomatis, Sisa Perkara Terkini selalu mengambil periode terbaru, kartu Beranda menampilkan seluruh 12 bulan lengkap secara scrollable tanpa terpotong 4 bulan, filter tahun pada halaman statistik, serta pengamanan data real dari tombol Hapus Data Contoh), plus pembaruan seluruh screenshot & tutorial panduan v2.5.6 di GitHub."
 }

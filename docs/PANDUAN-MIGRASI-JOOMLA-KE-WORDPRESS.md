@@ -34,7 +34,7 @@ Banyak website satuan kerja Pengadilan Agama yang awalnya dibangun di atas CMS J
 flowchart TD
     A["1. Website Joomla / WP Lama"] -->|Backup SQL & Folder images/ atau Ekspor XML| B["2. Lingkungan Staging / Lokal (Laragon/XAMPP)"]
     B -->|Impor via FG Joomla / WP Importer + Media| C["3. WordPress Siap Konten (Pos, Laman & Foto Terbawa)"]
-    C -->|Upload pa-sinova-starter.zip atau salin mu-plugins| D["4. PA SINOVA v2.5.0 Aktif (Pilih Tampilan Baru vs Adopsi)"]
+    C -->|Upload pa-sinova-starter.zip atau salin mu-plugins| D["4. PA SINOVA v2.5.6 Aktif (Pilih Tampilan Baru vs Adopsi)"]
     D -->|Audit 35 Kriteria & Redirect 301| E["5. Cut-Over ke Domain Resmi .go.id"]
 ```
 
@@ -125,7 +125,7 @@ Gulir ke bawah pada bagian **Behavior**:
   * Centang **Import images** / **Import media** agar seluruh file foto di artikel disalin ke Media Library (`wp-content/uploads/`).
   * Pada opsi **Featured image**, pilih **Intro image** atau **First image of the post** agar setiap berita langsung punya thumbnail *Featured Image* WordPress.
   * Centang **Keep original upload dates** (Pertahankan tanggal terbit asli).
-  * *Catatan sinkronisasi otomatis PA SINOVA v2.5.0:* Seandainya ada berita hasil migrasi yang belum memiliki *Featured Image* (hanya berisi `<img src="...">` di isi artikel), fungsi `pa_portal_extract_post_thumb()` otomatis mengambil foto pertama di isi berita tersebut untuk kartu berita Beranda, pengumuman, dan widget portal (termasuk mengubah path relatif `/images/...` melalui `home_url()`).
+  * *Catatan sinkronisasi otomatis PA SINOVA v2.5.6:* Seandainya ada berita hasil migrasi yang belum memiliki *Featured Image* (hanya berisi `<img src="...">` di isi artikel), fungsi `pa_portal_extract_post_thumb()` otomatis mengambil foto pertama di isi berita tersebut untuk kartu berita Beranda, pengumuman, dan widget portal (termasuk mengubah path relatif `/images/...` melalui `home_url()`).
 * **Time out limit:** Ubah ke `120` atau `300` detik bila server Anda memiliki spesifikasi standar.
 * *Catatan Firewall:* Filter Anti-Judol PA SINOVA otomatis nonaktif selama proses impor (`WP_IMPORTING`), sehingga impor ribuan berita/halaman lama tidak akan terblokir *false-positive*.
 
@@ -147,15 +147,15 @@ Setelah konten Joomla berhasil menjadi postingan WordPress, saatnya menerapkan *
 2. Pilih opsi **Post name** (`/%postname%/`).
 3. Klik **Save Changes**. Hal ini memastikan URL berita ramah mesin pencari (SEO) dan sesuai standar SINOVA.
 
-### 3.2. Pasang PA SINOVA Starter Kit v2.5.0
+### 3.2. Pasang PA SINOVA Starter Kit v2.5.6
 Pilih **salah satu** metode pemasangan berikut:
 
 * **Metode A — Upload ZIP 1-Klik (Disarankan):**
   1. Buka **WP Admin → Plugins → Add New Plugin → Upload Plugin**.
   2. Pilih berkas `dist/pa-sinova-starter.zip`, lalu klik **Install Now → Activate Plugin**.
-  3. Seluruh 6 modul inti PHP, `assets/cctv-aco.gif`, dan 5 gambar dummy SVG otomatis terpasang sekaligus mendukung pembaruan 1-klik dari GitHub.
+  3. Seluruh 11 modul inti PHP, `assets/cctv-aco.gif`, dan gambar dummy SVG otomatis terpasang sekaligus mendukung pembaruan 1-klik dari GitHub.
 * **Metode B — Salin Manual ke `wp-content/mu-plugins/`:**
-  Salin seluruh 6 berkas PHP dan folder `assets/` dari folder `wordpress-mu-plugins/` paket rilis:
+  Salin seluruh 11 berkas PHP dan folder `assets/` dari folder `wordpress-mu-plugins/` paket rilis:
   ```text
   wp-content/mu-plugins/
   ├── 00-pa-sinova-config.php
@@ -164,29 +164,34 @@ Pilih **salah satu** metode pemasangan berikut:
   ├── pa-home-page-cache.php
   ├── pa-security-hardening.php
   ├── pa-ui-performance-a11y.php
+  ├── pa-joomla-migration-wizard.php
+  ├── pa-content-studio.php
+  ├── pa-visual-builder.php
+  ├── pa-sipp-list-perkara.php
+  ├── pa-menu-manager.php
   └── assets/                     <-- JANGAN LUPA (isi: cctv-aco.gif + dummy-*.svg)
   ```
 
 ---
 
-### 3.3. ⚠️ Pilih Mode Setelah Aktivasi (Tampilan Baru v2.5.0 vs Adopsi Situs Lama)
+### 3.3. ⚠️ Pilih Mode Setelah Aktivasi (Tampilan Baru v2.5.6 vs Adopsi Situs Lama)
 
 Saat Anda mengaktifkan `pa-sinova-starter.zip` pada WordPress yang sudah berisi konten (> 2 postingan berita, > 3 laman, atau terdeteksi Elementor/Divi/WPBakery), sistem otomatis menyalakan **Mode Adopsi Situs Lama** (`preserve_existing_design` + CSP `compat`) demi keamanan agar menu dan beranda eksisting tidak tertimpa mendadak.
 
 Pilih skenario yang sesuai dengan kondisi satker Anda:
 
-#### Skenario A — Dari Joomla (atau WP Baru) dan Ingin Memakai Tampilan Modern PA SINOVA v2.5.0
+#### Skenario A — Dari Joomla (atau WP Baru) dan Ingin Memakai Tampilan Modern PA SINOVA v2.5.6
 Berita dan halaman yang sudah diimpor **tetap aman** dan **tidak dihapus** oleh seeder SINOVA.
-1. Buka **WP Admin → SINOVA Hub → tab Migrasi & Adopsi**.
-2. **Hapus tanda centang** pada *"Pertahankan header, menu navigasi, dan beranda situs lama (Mode Non-Destruktif)"*, lalu simpan.
-3. Jalankan **Generate Halaman, Beranda & Menu (1-Klik)**.
+1. Buka **WP Admin → SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi**.
+2. Jalankan **Wizard Migrasi Joomla → WordPress (1-Klik + Rollback)** (*Pindai & Pratinjau Migrasi (Dry-Run)* → terapkan bila ada artikel *Uncategorized* / tautan lama Joomla yang perlu dirapikan), lalu **hapus tanda centang** pada *"Pertahankan header, menu navigasi, dan beranda situs lama (Mode Non-Destruktif)"* dan simpan.
+3. Klik **Lengkapi Halaman & Menu (1-Klik)**.
 4. Hasilnya:
    * ✅ Seluruh postingan berita & foto hasil migrasi Joomla tetap utuh dan otomatis tampil di grid Berita Terkini & Pengumuman Beranda.
    * ✅ Halaman statis lama yang sudah ada tetap tersimpan di **Pages** (sistem hanya membuat halaman wajib SINOVA/KMA 2-144/2022 yang belum ada).
-   * ✅ Beranda modern 12-kolom + 6 Menu Utama Standar SK 2722/2026 langsung aktif.
+   * ✅ Beranda modern 12-kolom + 6 Menu Utama Standar SK 2722/2026 langsung aktif (dan bisa disesuaikan di **Kelola Menu & Sub-Menu** serta **Identitas Satker & Footer**).
 
 #### Skenario B — Website WordPress Lama (Elementor / Tema Eksisting) yang Tetap Mempertahankan Desain & Menu Lama
-1. Pastikan di **WP Admin → SINOVA Hub → tab Migrasi & Adopsi**, opsi:
+1. Pastikan di **WP Admin → SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi**, opsi:
    ☑ **"Pertahankan header, menu navigasi, dan beranda situs lama (Mode Non-Destruktif)"** tetap **tercentang**.
 2. Klik tombol **"Simpan Mode & Jalankan Seeder Aman"**.
 3. Hasilnya:
@@ -199,7 +204,7 @@ Berita dan halaman yang sudah diimpor **tetap aman** dan **tidak dihapus** oleh 
 
 ### 3.4. Memindahkan Tautan Dokumen Lama ke Modul SINOVA
 Jika di artikel-artikel Joomla lama terdapat tautan PDF atau Google Drive (misal dokumen LRA atau DIPA tahun 2021-2025):
-1. Masuk ke **WP Admin → SINOVA Hub → tab Migrasi & Adopsi**.
+1. Masuk ke **WP Admin → SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi**.
 2. Pada bagian **"Ekstrak & Impor Tautan Dokumen"**, pilih halaman/artikel lama.
 3. Klik **Pindai Tautan**. Sistem otomatis mendeteksi URL PDF/Drive beserta perkiraan tahun dokumen.
 4. Tentukan modul target (misal: `lra`, `dipa`, atau `renstra`) lalu klik **Impor Terpilih**. Seluruh arsip lama Anda kini tersusun rapi dalam tabel publik terstandarisasi Badilag!
@@ -228,7 +233,7 @@ Agar pengunjung dari Google atau media sosial tidak menemui pesan error **404 No
 
 ---
 
-## Tahap 5: Migrasi dari Website WordPress Lama ke PA SINOVA v2.5.0
+## Tahap 5: Migrasi dari Website WordPress Lama ke PA SINOVA v2.5.6
 
 Jika satker saat ini **sudah menggunakan WordPress**, terdapat dua jalur yang sama-sama menjaga seluruh **berita (Posts), laman (Pages), dan foto (Media Library)**:
 
@@ -236,8 +241,8 @@ Jika satker saat ini **sudah menggunakan WordPress**, terdapat dua jalur yang sa
 1. Backup penuh database & `wp-content/uploads/` sebelum memulai.
 2. Upload dan aktifkan `dist/pa-sinova-starter.zip` melalui **Plugins → Add New Plugin → Upload Plugin**.
 3. Karena sistem mendeteksi postingan/laman lama Anda, **Mode Adopsi Situs Lama** aktif otomatis agar menu dan beranda lama tidak berubah mendadak:
-   * Jika ingin mempertahankan desain lama → cukup klik **Simpan Mode & Jalankan Seeder Aman** di tab **Migrasi & Adopsi**.
-   * Jika ingin beralih ke tampilan Beranda v2.5.0 + 6 Menu Standar → matikan centang **Mode Adopsi** lalu klik **Generate Halaman, Beranda & Menu (1-Klik)**. Seluruh berita, kategori, laman lama, dan foto Media Library tetap utuh.
+   * Jika ingin mempertahankan desain lama → cukup klik **Simpan Mode & Jalankan Seeder Aman** di **SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi**.
+   * Jika ingin beralih ke tampilan Beranda v2.5.6 + 6 Menu Standar → matikan centang **Mode Adopsi** lalu klik **Lengkapi Halaman & Menu (1-Klik)**. Seluruh berita, kategori, laman lama, dan foto Media Library tetap utuh.
 
 ### Jalur 2 — Pindah dari WordPress Lama ke Instalasi WordPress Baru (*Fresh Install*)
 1. **Di WordPress Lama:** Buka **Tools → Export → All content** (atau ekspor terpisah *Posts* dan *Pages*) untuk mengunduh berkas `.xml` (*WXR*). **Pastikan website WordPress lama masih online/dapat diakses** selama proses impor berlangsung agar lampiran foto bisa diunduh otomatis.
@@ -262,7 +267,7 @@ Berikut daftar kendala yang paling sering dikeluhkan operator satker saat migras
 | **3** | Foto dan Gambar Berita Tidak Muncul (*Broken Images*) / Tanda Silang Merah | 1. Opsi *Import media* tidak dicentang.<br>2. Server Joomla memblokir hotlink/unduhan dari luar.<br>3. Masalah sertifikat SSL pada URL asal. | 1. Salin folder `images/` dari Joomla secara manual via FTP ke `wp-content/uploads/imported-joomla/`.<br>2. Pada FG Joomla, aktifkan opsi *Import external media* atau gunakan plugin *Velvet Blues Update URLs* untuk menyesuaikan path gambar. |
 | **4** | Tulisan Arab / Karakter Spesial Berubah Jadi Tanda Tanya (`???`) atau Aneh | Mismatch encoding database antara Joomla lama (biasanya `latin1_swedish_ci`) dengan WordPress (`utf8mb4`). | Buka berkas SQL dump Joomla sebelum diimpor, pastikan header ekspor menggunakan set karakter UTF-8: `SET NAMES utf8mb4;`. |
 | **5** | Layar Putih Polos (*White Screen of Death*) atau Error 500 Setelah Pasang Starter Kit | 1. Versi PHP hosting masih di bawah 8.1 (misal masih PHP 7.4).<br>2. Folder `assets/` tidak ikut disalin ke `wp-content/mu-plugins/`. | 1. Masuk ke cPanel hosting → pilih **Select PHP Version** → ubah ke **PHP 8.2** atau **PHP 8.3**.<br>2. Pastikan file `wp-content/mu-plugins/assets/cctv-aco.gif` dan aset pendukung lainnya berada di posisinya. |
-| **6** | Menu Website Hilang atau Beranda Berubah Jadi Kosong Setelah Klik Seeder | Operator lupa mencentang **Mode Adopsi** sebelum menjalankan Seeder. | 1. Buka **Appearance → Menus**, pilih menu utama lama Anda, lalu centang lokasi *Primary Menu* dan simpan.<br>2. Buka **Settings → Reading**, pastikan *Your homepage displays* mengarah ke halaman Beranda Anda.<br>3. Buka **SINOVA Hub → Migrasi & Adopsi**, pastikan Mode Adopsi kini sudah **dicentang**. |
+| **6** | Menu Website Hilang atau Beranda Berubah Jadi Kosong Setelah Klik Seeder | Operator lupa mencentang **Mode Adopsi** sebelum menjalankan Seeder. | 1. Buka **Appearance → Menus**, pilih menu utama lama Anda, lalu centang lokasi *Primary Menu* dan simpan.<br>2. Buka **Settings → Reading**, pastikan *Your homepage displays* mengarah ke halaman Beranda Anda.<br>3. Buka **SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi**, pastikan Mode Adopsi kini sudah **dicentang**. |
 
 ---
 
@@ -272,7 +277,7 @@ Lakukan verifikasi 5 menit sebelum memindahkan domain resmi ke WordPress baru:
 
 - [ ] Seluruh artikel berita dan laman penting lama dapat dibuka dengan isi dan foto lengkap (termasuk gambar di Media Library).
 - [ ] Permalink WordPress sudah berformat `/%postname%/`.
-- [ ] Mode tampilan telah dipastikan di **WP Admin → SINOVA Hub → tab Migrasi & Adopsi** (Mode Adopsi ON jika pakai tema/menu lama, atau OFF + Seeder 1-Klik jika memakai Beranda modern v2.5.0).
+- [ ] Mode tampilan telah dipastikan di **WP Admin → SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi** (Mode Adopsi ON jika pakai tema/menu lama, atau OFF + Seeder 1-Klik jika memakai Beranda modern v2.5.6).
 - [ ] Nilai kepatuhan pada **Dashboard 3 Pilar & 35 Kriteria** telah diperiksa (skor target &ge; 90 / Predikat Sangat Baik).
 - [ ] URL login admin telah diamankan dan MFA TOTP diaktifkan untuk akun operator.
 - [ ] Aturan Redirect 301 aktif untuk mencegah error 404 dari Google (khususnya URL `/index.php/...` dari Joomla).
