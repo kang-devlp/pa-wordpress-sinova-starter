@@ -1900,7 +1900,7 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
 .pa-breadcrumb a:hover { text-decoration: underline; }
 .pa-inner-layout {
     display: grid;
-    grid-template-columns: 260px 1fr;
+    grid-template-columns: 260px minmax(0, 1fr);
     gap: 22px;
     align-items: start;
 }
@@ -1944,6 +1944,25 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
 }
 .pa-inner-main { min-width: 0; }
 .pa-inner-main .pa-sinova-hub { margin-top: 0 !important; }
+.pa-inner-main iframe,
+.pa-cs-content iframe,
+.pa-grid-panel iframe {
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.pa-inner-main iframe:not([class]):not([style*="width"]):not([width]),
+.pa-cs-content iframe:not([class]):not([style*="width"]):not([width]),
+.pa-grid-panel iframe:not([class]):not([style*="width"]):not([width]) {
+    width: 100%;
+}
+.pa-inner-main iframe:not([class]):not([style*="height"]):not([height]),
+.pa-cs-content iframe:not([class]):not([style*="height"]):not([height]),
+.pa-grid-panel iframe:not([class]):not([style*="height"]):not([height]) {
+    min-height: 540px;
+    border: 0;
+    display: block;
+    border-radius: 10px;
+}
 
 /* Statistik Pengunjung Grid */
 .pa-vstats-grid {

@@ -256,7 +256,7 @@ if (!function_exists('pa_kd_builder_compile_html')) {
         if (empty($out)) {
             return '';
         }
-        return '<div class="pa-kd-canvas-out">' . "\n" . implode("\n", $out) . "\n" . '</div>';
+        return "<!-- wp:html -->\n<div class=\"pa-kd-canvas-out\">\n" . implode("\n", $out) . "\n</div>\n<!-- /wp:html -->";
     }
 }
 
@@ -275,7 +275,14 @@ add_action('wp_head', static function () {
     }
     ?>
     <style id="pa-kd-builder-front-css">
-        .pa-kd-canvas-out{display:block;width:100%}
+        .pa-kd-canvas-out{display:block;width:100%;max-width:100%;box-sizing:border-box}
+        .pa-kd-block{max-width:100%;box-sizing:border-box}
+        .pa-kd-raw-html{max-width:100%;box-sizing:border-box}
+        .pa-kd-raw-html iframe,.pa-kd-canvas-out iframe{max-width:100%;box-sizing:border-box}
+        .pa-kd-raw-html iframe:not([class]):not([style*="width"]):not([width]),.pa-kd-canvas-out iframe:not([class]):not([style*="width"]):not([width]){width:100%}
+        .pa-kd-raw-html iframe:not([class]):not([style*="height"]):not([height]),.pa-kd-canvas-out iframe:not([class]):not([style*="height"]):not([height]){min-height:540px;border:0;display:block;border-radius:10px}
+        .pa-kd-raw-html img,.pa-kd-canvas-out img{max-width:100%;height:auto}
+        .pa-kd-raw-html video,.pa-kd-canvas-out video{max-width:100%}
         .pa-kd-heading{margin:0 0 8px;line-height:1.3;color:#056e4f}
         .pa-kd-text p:last-child{margin-bottom:0}
         .pa-kd-figure{margin:0}
@@ -400,7 +407,7 @@ add_action('wp_ajax_pa_kd_builder_save', static function () {
 
     $updArgs = array(
         'ID'           => $postId,
-        'post_content' => $compiled,
+        'post_content' => wp_slash($compiled),
     );
     if (isset($_POST['post_title'])) {
         $newTitle = sanitize_text_field(wp_unslash((string) $_POST['post_title']));
@@ -413,12 +420,12 @@ add_action('wp_ajax_pa_kd_builder_save', static function () {
         wp_send_json_error(array('message' => $res->get_error_message()), 500);
     }
 
-    update_post_meta($postId, '_pa_kd_builder_json', wp_json_encode($blocks, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    update_post_meta($postId, '_pa_kd_builder_json', wp_slash(wp_json_encode($blocks, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
 
     if (isset($_POST['page_css'])) {
         $css = wp_unslash((string) $_POST['page_css']);
         $cleanCss = function_exists('pa_sinova_cs_sanitize_css') ? pa_sinova_cs_sanitize_css($css) : trim(str_ireplace(array('</style', '<script'), '', $css));
-        update_post_meta($postId, '_pa_cs_custom_css', $cleanCss);
+        update_post_meta($postId, '_pa_cs_custom_css', wp_slash($cleanCss));
     }
 
     if (function_exists('pa_sinova_purge_html_cache_files')) {
@@ -449,6 +456,8 @@ if (!function_exists('pa_kd_builder_render_page')) {
         if (!is_array($blocks)) {
             $existing = trim((string) $post->post_content);
             if ($existing !== '') {
+                $existingClean = preg_replace('/^\s*<!--\s*wp:html\s*-->\s*|\s*<!--\s*\/wp:html\s*-->\s*$/i', '', $existing);
+                $existing      = is_string($existingClean) ? trim($existingClean) : $existing;
                 $blocks = array(
                     array(
                         'id'    => 'blk_init_1',
@@ -1163,3 +1172,113 @@ if (!function_exists('pa_kd_builder_render_page')) {
         <?php
     }
 }
+
+if (!function_exists('pa_sinova_replace_div_class_blocks')) {
+    function pa_sinova_replace_div_class_blocks(string $html, string $classRegex, callable $replacer): string {
+        $offset = 0;
+        $len    = strlen($html);
+        $result = '';
+
+        while ($offset < $len && preg_match('/<div\b[^>]*class=(["\'])[^"\']*(?:' . $classRegex . ')[^"\']*\1[^>]*>/is', $html, $openMatch, PREG_OFFSET_CAPTURE, $offset)) {
+            $startPos = (int) $openMatch[0][1];
+            $result  .= substr($html, $offset, $startPos - $offset);
+
+            $depth  = 0;
+            $scan   = $startPos;
+            $endPos = null;
+            $tokRe  = '~<!--[\s\S]*?-->|<(script|style|textarea)\b[^>]*>[\s\S]*?</\1\s*>|<div\b[^>]*>|</div\s*>~i';
+
+            while ($scan < $len && preg_match($tokRe, $html, $tok, PREG_OFFSET_CAPTURE, $scan)) {
+                $tokStr = $tok[0][0];
+                $tokPos = (int) $tok[0][1];
+                $scan   = $tokPos + strlen($tokStr);
+                if (stripos($tokStr, '<div') === 0) {
+                    $depth++;
+                } elseif (stripos($tokStr, '</div') === 0) {
+                    $depth--;
+                    if ($depth <= 0) {
+                        $endPos = $scan;
+                        break;
+                    }
+                }
+            }
+
+            if ($endPos === null) {
+                $result .= substr($html, $startPos);
+                $offset  = $len;
+                break;
+            }
+
+            $blockHtml = substr($html, $startPos, $endPos - $startPos);
+            $result   .= (string) $replacer($blockHtml);
+            $offset    = $endPos;
+        }
+
+        if ($offset < $len) {
+            $result .= substr($html, $offset);
+        }
+        return $result;
+    }
+}
+
+if (!function_exists('pa_sinova_protect_raw_html_for_autop')) {
+    function pa_sinova_protect_raw_html_for_autop($content) {
+        if (!is_string($content) || is_admin() || $content === '') {
+            return $content;
+        }
+        if (stripos($content, 'pa-kd-canvas-out') === false
+            && stripos($content, 'pa-kd-raw-html') === false
+            && stripos($content, '<style') === false
+            && stripos($content, '<script') === false
+            && stripos($content, '<iframe') === false
+            && stripos($content, '<svg') === false) {
+            return $content;
+        }
+
+        if (!isset($GLOBALS['_pa_raw_html_protect_store']) || !is_array($GLOBALS['_pa_raw_html_protect_store'])) {
+            $GLOBALS['_pa_raw_html_protect_store'] = array();
+        }
+        if (!isset($GLOBALS['_pa_raw_html_protect_seq'])) {
+            $GLOBALS['_pa_raw_html_protect_seq'] = 0;
+        }
+
+        $stash = static function (string $raw): string {
+            $seq = ++$GLOBALS['_pa_raw_html_protect_seq'];
+            $ph  = '<div data-pa-raw-ph="' . $seq . '"></div>';
+            $GLOBALS['_pa_raw_html_protect_store'][$ph] = $raw;
+            return $ph;
+        };
+
+        $protected = pa_sinova_replace_div_class_blocks($content, '\bpa-kd-canvas-out\b|\bpa-kd-raw-html\b', $stash);
+        $tagRe     = '~<(script|style|svg)\b[^>]*>[\s\S]*?</\1\s*>|<iframe\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>[\s\S]*?</iframe\s*>~i';
+        $final     = preg_replace_callback($tagRe, static function (array $m) use ($stash): string {
+            return $stash($m[0]);
+        }, $protected);
+
+        return is_string($final) ? $final : $protected;
+    }
+}
+
+if (!function_exists('pa_sinova_restore_raw_html_after_autop')) {
+    function pa_sinova_restore_raw_html_after_autop($content) {
+        if (!is_string($content) || empty($GLOBALS['_pa_raw_html_protect_store']) || strpos($content, 'data-pa-raw-ph=') === false) {
+            return $content;
+        }
+        $store = &$GLOBALS['_pa_raw_html_protect_store'];
+        $out = preg_replace_callback('~(?:<p>\s*)?(<div data-pa-raw-ph="\d+"></div>)(?:\s*</p>)?~i', static function (array $m) use (&$store): string {
+            $ph = $m[1];
+            if (isset($store[$ph])) {
+                $val = $store[$ph];
+                unset($store[$ph]);
+                return $val;
+            }
+            return $m[0];
+        }, $content);
+        return is_string($out) ? $out : $content;
+    }
+}
+
+add_action('init', static function () {
+    add_filter('the_content', 'pa_sinova_protect_raw_html_for_autop', 9);
+    add_filter('the_content', 'pa_sinova_restore_raw_html_after_autop', 10);
+}, 99);

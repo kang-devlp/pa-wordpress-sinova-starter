@@ -418,7 +418,7 @@ function pa_sinova_iframe_origins(?string $extraHtml = null): array {
                 if ($pageEmbedUrl !== '') {
                     $targets[] = $pageEmbedUrl;
                 }
-                foreach (array('_elementor_data', '_pa_kd_blocks') as $metaKey) {
+                foreach (array('_elementor_data', '_pa_kd_blocks', '_pa_kd_builder_json') as $metaKey) {
                     $metaVal = get_post_meta($qObj->ID, $metaKey, true);
                     if (is_array($metaVal)) {
                         $metaVal = wp_json_encode($metaVal);
@@ -587,7 +587,12 @@ function pa_sinova_upgrade_raw_iframes_in_html($content): string {
         return (string) $content;
     }
     $pattern = '~<!--.*?-->(*SKIP)(*F)|<(script|style|textarea|template)\b[^>]*>.*?</\1\s*>(*SKIP)(*F)|<iframe\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>.*?</iframe\s*>~is';
-    $out = preg_replace_callback($pattern, static function (array $match): string {
+    // Hapus tag <iframe> saat memeriksa apakah kontainer sudah menyediakan tautan eksternal ke URL yang sama
+    $strippedOutside = preg_replace($pattern, '', $content);
+    if (!is_string($strippedOutside)) {
+        $strippedOutside = $content;
+    }
+    $out = preg_replace_callback($pattern, static function (array $match) use ($strippedOutside): string {
         $tag = new WP_HTML_Tag_Processor($match[0]);
         if (!$tag->next_tag('IFRAME') || $tag->get_attribute('data-pa-iframe') !== null
             || preg_match('/(?:^|\s)pa-sipp-frame(?:\s|$)/', (string) $tag->get_attribute('class'))) {
@@ -623,8 +628,28 @@ function pa_sinova_upgrade_raw_iframes_in_html($content): string {
         if (!empty($chk['blocked'])) {
             return pa_sinova_render_smart_iframe($embed['url'], $title, $height, true);
         }
+
+        $customClass = trim((string) $tag->get_attribute('class'));
+        $rawStyle    = (string) $tag->get_attribute('style');
+        $hasHeight   = $tag->get_attribute('height') !== null || stripos($rawStyle, 'height') !== false;
+        $hasWidth    = $tag->get_attribute('width') !== null || stripos($rawStyle, 'width') !== false;
+
+        // Tandai sudah diproses agar filter berurutan (render_block + the_content) tidak menggandakan tautan
+        $tag->set_attribute('data-pa-iframe', '1');
+        if ($customClass === '' && !$hasHeight && !$hasWidth && trim($rawStyle) === '') {
+            $tag->set_attribute('style', 'width:100%;min-height:540px;border:0;display:block;border-radius:10px;');
+        }
+        $updatedTag = $tag->get_updated_html();
+
+        // Jangan timpa kartu HTML custom yang sudah punya class tersendiri atau sudah mencantumkan tautan luar
+        $alreadyHasExternalLink = stripos($strippedOutside, $embed['url']) !== false
+            || stripos($strippedOutside, esc_url($embed['url'])) !== false;
+        if ($customClass !== '' || $alreadyHasExternalLink) {
+            return $updatedTag;
+        }
+
         $link = '<p class="pa-iframe-link" style="margin:0 0 8px;display:flex;justify-content:flex-end;"><a href="' . esc_url($embed['url']) . '" target="_blank" rel="noopener noreferrer" style="font-size:12.5px;font-weight:700;">Buka ' . esc_html($title) . ' di tab baru ↗</a></p>';
-        return $link . $match[0];
+        return $link . $updatedTag;
     }, $content);
     return is_string($out) ? $out : (string) $content;
 }
