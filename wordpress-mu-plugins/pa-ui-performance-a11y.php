@@ -575,6 +575,15 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
     return (string) ob_get_clean();
 }
 
+function pa_ui_safe_shortcode(string $tag, string $shortcode): string {
+    if (function_exists('pa_sinova_safe_shortcode')) {
+        return pa_sinova_safe_shortcode($tag, $shortcode);
+    }
+    return (function_exists('shortcode_exists') && shortcode_exists($tag) && function_exists('do_shortcode'))
+        ? (string) do_shortcode($shortcode)
+        : '';
+}
+
 function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     $type  = (string) ($blk['type'] ?? '');
     $title = trim((string) ($blk['title'] ?? ''));
@@ -685,20 +694,20 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         if ($w <= 6 && function_exists('pa_portal_render_announcements_compact')) {
             return pa_portal_render_announcements_compact($title ?: 'Pengumuman & Panggilan Ghaib', $lim);
         }
-        return do_shortcode('[pa_official_announcements limit="' . $lim . '"]');
+        return pa_ui_safe_shortcode('pa_official_announcements', '[pa_official_announcements limit="' . $lim . '"]');
     }
 
     if ($type === 'news') {
         $cnt = !empty($bCfg['count']) ? (int) $bCfg['count'] : 3;
-        return do_shortcode('[pa_sinova_latest_posts count="' . $cnt . '"]');
+        return pa_ui_safe_shortcode('pa_sinova_latest_posts', '[pa_sinova_latest_posts count="' . $cnt . '"]');
     }
 
     if ($type === 'welcome') {
-        return do_shortcode('[pa_sinova_welcome_section]');
+        return pa_ui_safe_shortcode('pa_sinova_welcome_section', '[pa_sinova_welcome_section]');
     }
 
     if ($type === 'zi') {
-        return do_shortcode('[pa_sinova_zi_grid]');
+        return pa_ui_safe_shortcode('pa_sinova_zi_grid', '[pa_sinova_zi_grid]');
     }
 
     if ($type === 'survey') {
@@ -781,12 +790,12 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
 
     if ($type === 'videos') {
         $cnt = !empty($bCfg['count']) ? (int) $bCfg['count'] : 4;
-        return do_shortcode('[pa_video_gallery limit="' . $cnt . '" title="' . esc_attr($title ?: 'Galeri Video') . '"]');
+        return pa_ui_safe_shortcode('pa_video_gallery', '[pa_video_gallery limit="' . $cnt . '" title="' . esc_attr($title ?: 'Galeri Video') . '"]');
     }
 
     if ($type === 'greetings') {
         $cnt = !empty($bCfg['count']) ? (int) $bCfg['count'] : 4;
-        return do_shortcode('[pa_ucapan_board limit="' . $cnt . '" title="' . esc_attr($title ?: 'Ucapan & Belasungkawa') . '"]');
+        return pa_ui_safe_shortcode('pa_ucapan_board', '[pa_ucapan_board limit="' . $cnt . '" title="' . esc_attr($title ?: 'Ucapan & Belasungkawa') . '"]');
     }
 
     if ($type === 'dirput') {
@@ -799,7 +808,7 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
 
     if ($type === 'sipp_perkara') {
         $cnt = !empty($bCfg['limit']) ? (int) $bCfg['limit'] : (!empty($bCfg['count']) ? (int) $bCfg['count'] : 10);
-        return do_shortcode('[pa_sipp_list_perkara limit="' . $cnt . '" title="' . esc_attr($title ?: 'Daftar Perkara Terbaru (Live SIPP)') . '"]');
+        return pa_ui_safe_shortcode('pa_sipp_list_perkara', '[pa_sipp_list_perkara limit="' . $cnt . '" title="' . esc_attr($title ?: 'Daftar Perkara Terbaru (Live SIPP)') . '"]');
     }
 
     if ($type === 'iframe_embed') {
@@ -1156,7 +1165,7 @@ add_filter('the_content', static function ($content) {
     if ($dir === '' || $norm === 'https://putusan3.mahkamahagung.go.id' || $norm === 'http://putusan3.mahkamahagung.go.id') {
         return $content;
     }
-    return do_shortcode('[pa_direktori_putusan limit="10"]');
+    return pa_ui_safe_shortcode('pa_direktori_putusan', '[pa_direktori_putusan limit="10"]');
 }, 15);
 
 // 4. Shortcode [pa_sinova_latest_posts count="3"]: Berita Terkini Satuan Kerja (Memisahkan Kategori Pengumuman)

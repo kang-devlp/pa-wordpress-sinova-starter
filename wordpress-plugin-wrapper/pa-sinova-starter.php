@@ -87,6 +87,22 @@ add_action('upgrader_process_complete', static function ($upgrader, $options) {
         if (function_exists('pa_sinova_purge_html_cache_files')) {
             pa_sinova_purge_html_cache_files();
         }
+        delete_transient('pa_sinova_remote_manifest_v1');
+        if (function_exists('opcache_reset')) {
+            @opcache_reset();
+        }
+        if (function_exists('pa_sinova_ensure_table')) {
+            pa_sinova_ensure_table();
+        }
+        if (function_exists('pa_portal_records_ensure_table')) {
+            pa_portal_records_ensure_table();
+        }
+        if (function_exists('pa_starter_fim_current_hashes')) {
+            update_option('pa_starter_fim_baseline', array(
+                'recorded_at' => gmdate('Y-m-d H:i:s') . ' UTC',
+                'hashes'      => pa_starter_fim_current_hashes(),
+            ), false);
+        }
     }
 }, 10, 2);
 

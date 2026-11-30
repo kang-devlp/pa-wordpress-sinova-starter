@@ -377,7 +377,8 @@ function pa_home_page_cache_store($html) {
         stripos($html, 'cf-turnstile') !== false
     );
 
-    $canCache = ($code === 200 && !$hasSensitiveForm && pa_home_page_cache_is_eligible());
+    $hasBrokenOutput = (bool) preg_match('/\[pa_[a-z0-9_]+(?:\s+[^\]]*)?\]|<b>(?:Fatal|Parse) error<\/b>:/i', $html);
+    $canCache = ($code === 200 && !$hasSensitiveForm && !$hasBrokenOutput && pa_home_page_cache_is_eligible());
 
     if ($canCache) {
         $optimized = preg_replace_callback('/<style\b([^>]*)>([\s\S]*?)<\/style>/i', static function ($m) {

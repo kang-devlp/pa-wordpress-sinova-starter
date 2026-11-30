@@ -8,9 +8,181 @@
 defined('ABSPATH') || exit;
 
 defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.0');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261130-2');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261130-3');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
+
+/**
+ * Daftar seluruh 11 berkas modul pendamping PA SINOVA (selain 00-pa-sinova-config.php).
+ */
+function pa_sinova_core_module_files(): array {
+    return array(
+        'pa-home-page-cache.php',
+        'pa-sinova-hub.php',
+        'pa-official-feeds-and-data.php',
+        'pa-ui-performance-a11y.php',
+        'pa-security-hardening.php',
+        'pa-joomla-migration-wizard.php',
+        'pa-content-studio.php',
+        'pa-visual-builder.php',
+        'pa-survey-updater.php',
+        'pa-sipp-list-perkara.php',
+        'pa-menu-manager.php',
+    );
+}
+
+/**
+ * Auto-bootstrap seluruh modul PA SINOVA pada mode plugin agar situs lama yang memperbarui
+ * modul inti dari v2.2/v2.3/v2.4 tidak kehilangan modul baru saat wrapper lama belum termuat ulang.
+ */
+add_action('plugins_loaded', static function () {
+    if (!defined('PA_SINOVA_RUNTIME_MODE') || PA_SINOVA_RUNTIME_MODE !== 'plugin') {
+        return;
+    }
+    foreach (pa_sinova_core_module_files() as $paFile) {
+        $fullPath = __DIR__ . '/' . $paFile;
+        if (is_file($fullPath)) {
+            require_once $fullPath;
+        }
+    }
+}, 1);
+
+/**
+ * Jalankan shortcode internal PA SINOVA secara aman: muat modul pemiliknya jika belum termuat,
+ * dan kembalikan string kosong jika modul belum tersedia agar teks [pa_...] mentah tidak bocor ke publik.
+ */
+function pa_sinova_safe_shortcode(string $tag, string $shortcode): string {
+    $ownerMap = array(
+        'pa_sipp_list_perkara'         => 'pa-sipp-list-perkara.php',
+        'pa_official_announcements'    => 'pa-official-feeds-and-data.php',
+        'pa_video_gallery'             => 'pa-official-feeds-and-data.php',
+        'pa_ucapan_board'              => 'pa-official-feeds-and-data.php',
+        'pa_direktori_putusan'         => 'pa-official-feeds-and-data.php',
+        'pa_struktur_organisasi'       => 'pa-official-feeds-and-data.php',
+        'pa_jadwal_sidang'             => 'pa-official-feeds-and-data.php',
+        'pa_panggilan_ghaib'           => 'pa-official-feeds-and-data.php',
+        'pa_statistik_perkara'         => 'pa-official-feeds-and-data.php',
+        'pa_kpi_bar'                   => 'pa-official-feeds-and-data.php',
+        'pa_inovasi_satker'            => 'pa-official-feeds-and-data.php',
+        'pa_penelusuran_perkara'       => 'pa-official-feeds-and-data.php',
+        'pa_pegawai_grid'              => 'pa-official-feeds-and-data.php',
+        'pa_yurisdiksi_grid'           => 'pa-official-feeds-and-data.php',
+        'pa_sinova_docs'               => 'pa-sinova-hub.php',
+        'pa_sinova_zi_grid'            => 'pa-sinova-hub.php',
+        'pa_sinova_latest_posts'       => 'pa-ui-performance-a11y.php',
+        'pa_sinova_welcome_section'    => 'pa-ui-performance-a11y.php',
+        'pa_sinova_aco_card'           => 'pa-ui-performance-a11y.php',
+        'pa_sinova_schedule_dashboard' => 'pa-ui-performance-a11y.php',
+        'pa_sinova_sipp_slide'         => 'pa-ui-performance-a11y.php',
+        'pa_sinova_beranda'            => 'pa-ui-performance-a11y.php',
+        'pa_visitor_stats'             => 'pa-ui-performance-a11y.php',
+        'pa_html_box'                  => 'pa-content-studio.php',
+    );
+    if (function_exists('shortcode_exists') && !shortcode_exists($tag) && isset($ownerMap[$tag])) {
+        $ownerPath = __DIR__ . '/' . $ownerMap[$tag];
+        if (is_file($ownerPath)) {
+            require_once $ownerPath;
+        }
+    }
+    if (!function_exists('shortcode_exists') || !shortcode_exists($tag) || !function_exists('do_shortcode')) {
+        return '';
+    }
+    return (string) do_shortcode($shortcode);
+}
+
+/**
+ * Validasi integritas berkas yang diunduh dari GitHub sebelum dituliskan ke disk.
+ */
+function pa_sinova_validate_remote_asset(string $remoteRel, string $body): array {
+    $ext  = strtolower((string) pathinfo($remoteRel, PATHINFO_EXTENSION));
+    $name = basename($remoteRel);
+    if ($ext === 'php') {
+        if (strlen($body) < 500 || strpos(ltrim($body), '<?php') !== 0) {
+            return array('ok' => false, 'message' => 'Gagal validasi integritas berkas PHP ' . $name . '. Pembaruan dibatalkan.');
+        }
+        if (stripos($body, '[truncated for diff preview]') !== false) {
+            return array('ok' => false, 'message' => 'Gagal validasi integritas berkas PHP ' . $name . ' (berkas terpotong). Pembaruan dibatalkan.');
+        }
+        if (function_exists('token_get_all') && defined('TOKEN_PARSE')) {
+            try {
+                token_get_all($body, TOKEN_PARSE);
+            } catch (\Throwable $parseErr) {
+                return array('ok' => false, 'message' => 'Gagal validasi sintaks PHP ' . $name . ' (' . $parseErr->getMessage() . '). Pembaruan dibatalkan agar situs tetap aman.');
+            }
+        }
+        if (defined('PA_SINOVA_RUNTIME_MODE') && PA_SINOVA_RUNTIME_MODE === 'plugin' && strpos($remoteRel, 'wordpress-mu-plugins/') === 0) {
+            $body = (string) preg_replace('/^([ \t]*\*[ \t]*)Plugin Name:/mi', '$1Module Name:', $body, 1);
+        }
+    } elseif ($ext === 'gif') {
+        if (strlen($body) < 100 || strpos($body, 'GIF8') !== 0) {
+            return array('ok' => false, 'message' => 'Gagal validasi aset GIF ' . $name . '. Pembaruan dibatalkan.');
+        }
+    } elseif ($ext === 'svg') {
+        if (strlen($body) < 100 || stripos($body, '<svg') === false || stripos($body, '<script') !== false) {
+            return array('ok' => false, 'message' => 'Gagal validasi aset SVG ' . $name . '. Pembaruan dibatalkan.');
+        }
+    } elseif ($ext === 'json') {
+        $dec = json_decode($body, true);
+        if (!is_array($dec) || empty($dec['version'])) {
+            return array('ok' => false, 'message' => 'Gagal validasi manifest JSON ' . $name . '. Pembaruan dibatalkan.');
+        }
+    }
+    return array('ok' => true, 'body' => $body);
+}
+
+/**
+ * Tulis berkas secara atomik lewat berkas sementara sebelum rename.
+ */
+function pa_sinova_atomic_write_file(string $destPath, string $bytes, string $suffix = 'pa-upd'): bool {
+    $dir = dirname($destPath);
+    if (!is_dir($dir)) {
+        wp_mkdir_p($dir);
+    }
+    $tmpPath = $destPath . '.' . $suffix . '-' . wp_generate_password(6, false, false) . '.tmp';
+    if (@file_put_contents($tmpPath, $bytes, LOCK_EX) === false) {
+        @unlink($tmpPath);
+        return false;
+    }
+    if (@rename($tmpPath, $destPath)) {
+        return true;
+    }
+    @unlink($tmpPath);
+    return (@file_put_contents($destPath, $bytes, LOCK_EX) !== false);
+}
+
+/**
+ * Pembersihan cache, transient, skema tabel DB, dan baseline FIM otomatis saat versi/build berubah.
+ */
+add_action('init', static function () {
+    if (function_exists('wp_installing') && wp_installing()) {
+        return;
+    }
+    $curStamp = PA_SINOVA_STARTER_VERSION . ':' . PA_SINOVA_STARTER_BUILD;
+    if (get_option('pa_sinova_last_boot_ver', '') === $curStamp) {
+        return;
+    }
+    if (function_exists('pa_sinova_purge_html_cache_files')) {
+        pa_sinova_purge_html_cache_files();
+    }
+    delete_transient('pa_sinova_remote_manifest_v1');
+    if (function_exists('delete_site_transient')) {
+        delete_site_transient('update_plugins');
+    }
+    if (function_exists('pa_sinova_ensure_table')) {
+        pa_sinova_ensure_table();
+    }
+    if (function_exists('pa_portal_records_ensure_table')) {
+        pa_portal_records_ensure_table();
+    }
+    $fimBase = get_option('pa_starter_fim_baseline', array());
+    if (!empty($fimBase) && function_exists('pa_starter_fim_current_hashes')) {
+        update_option('pa_starter_fim_baseline', array(
+            'recorded_at' => gmdate('Y-m-d H:i:s') . ' UTC',
+            'hashes'      => pa_starter_fim_current_hashes(),
+        ), false);
+    }
+    update_option('pa_sinova_last_boot_ver', $curStamp, false);
+}, 99);
 
 function pa_sinova_get_settings(): array {
     $defaults = array(
@@ -1302,77 +1474,116 @@ add_action('admin_post_pa_sinova_quick_update', static function () {
     exit;
 });
 
-// Self-heal otomatis modul/aset tambahan (pa-survey-updater.php & dummy SVG) bila situs update dari v2.5.6 lama
+// Self-heal otomatis seluruh modul, aset, wrapper plugin & version.json bila situs update parsial dari rilis lama (v2.2–v2.6)
 add_action('admin_init', static function () {
     if (!is_admin() || wp_doing_ajax() || !current_user_can('manage_options') || !is_writable(__DIR__)) {
         return;
     }
-    $needSurvey = !is_file(__DIR__ . '/pa-survey-updater.php');
-    $needSvg    = !is_file(__DIR__ . '/assets/dummy-struktur-organisasi.svg');
-    if (!$needSurvey && !$needSvg) {
-        return;
-    }
-    if (get_transient('pa_sinova_selfheal_260_try')) {
-        return;
-    }
-    set_transient('pa_sinova_selfheal_260_try', 1, 10 * MINUTE_IN_SECONDS);
 
-    $repo    = defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter';
-    $rawBase = 'https://raw.githubusercontent.com/' . $repo . '/main/';
+    $needMap = array();
+    foreach (pa_sinova_core_module_files() as $modFile) {
+        $dest = __DIR__ . '/' . $modFile;
+        if (!is_file($dest)) {
+            $needMap['wordpress-mu-plugins/' . $modFile] = $dest;
+        }
+    }
+
+    $assets = array(
+        'cctv-aco.gif',
+        'dummy-gedung-pa.svg',
+        'dummy-pimpinan.svg',
+        'dummy-berita-1.svg',
+        'dummy-berita-2.svg',
+        'dummy-berita-3.svg',
+        'dummy-struktur-organisasi.svg',
+    );
+    foreach ($assets as $assetFile) {
+        $dest = __DIR__ . '/assets/' . $assetFile;
+        if (!is_file($dest)) {
+            $needMap['wordpress-mu-plugins/assets/' . $assetFile] = $dest;
+        }
+    }
+
+    if (defined('PA_SINOVA_RUNTIME_MODE') && PA_SINOVA_RUNTIME_MODE === 'plugin' && defined('PA_SINOVA_PLUGIN_FILE')) {
+        $wrapPath = (string) PA_SINOVA_PLUGIN_FILE;
+        if (is_file($wrapPath) && is_writable($wrapPath)) {
+            $wrapBody = @file_get_contents($wrapPath);
+            if (
+                !is_string($wrapBody)
+                || strpos($wrapBody, 'pa-survey-updater.php') === false
+                || strpos($wrapBody, 'pa-sipp-list-perkara.php') === false
+                || strpos($wrapBody, 'Version: ' . PA_SINOVA_STARTER_VERSION) === false
+            ) {
+                $needMap['wordpress-plugin-wrapper/pa-sinova-starter.php'] = $wrapPath;
+            }
+        }
+        $rootDir = dirname($wrapPath);
+        $verPath = $rootDir . '/version.json';
+        if (is_dir($rootDir) && is_writable($rootDir)) {
+            $verJsonOk = false;
+            if (is_file($verPath)) {
+                $vj = json_decode((string) @file_get_contents($verPath), true);
+                if (is_array($vj) && (string) ($vj['version'] ?? '') === PA_SINOVA_STARTER_VERSION) {
+                    $verJsonOk = true;
+                }
+            }
+            if (!$verJsonOk) {
+                $needMap['version.json'] = $verPath;
+            }
+        }
+    }
+
+    if (empty($needMap)) {
+        return;
+    }
+
+    $shKey = 'pa_sinova_selfheal_' . md5(PA_SINOVA_STARTER_VERSION . ':' . PA_SINOVA_STARTER_BUILD);
+    if (get_transient($shKey)) {
+        return;
+    }
+    set_transient($shKey, 1, 10 * MINUTE_IN_SECONDS);
+
+    $repo     = defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter';
+    $rawBase  = 'https://raw.githubusercontent.com/' . $repo . '/main/';
     $repaired = 0;
 
-    if ($needSurvey) {
-        $resp = wp_remote_get($rawBase . 'wordpress-mu-plugins/pa-survey-updater.php', array('timeout' => 12));
-        if (!is_wp_error($resp) && (int) wp_remote_retrieve_response_code($resp) === 200) {
-            $body = (string) wp_remote_retrieve_body($resp);
-            $okPhp = strlen($body) > 500 && strpos(ltrim($body), '<?php') === 0;
-            if ($okPhp && function_exists('token_get_all') && defined('TOKEN_PARSE')) {
-                try {
-                    token_get_all($body, TOKEN_PARSE);
-                } catch (\Throwable $e) {
-                    $okPhp = false;
-                }
+    foreach ($needMap as $remoteRel => $destPath) {
+        $resp = wp_remote_get($rawBase . $remoteRel, array(
+            'timeout'    => 15,
+            'user-agent' => 'PA-SINOVA-SelfHeal/' . PA_SINOVA_STARTER_VERSION,
+        ));
+        if (is_wp_error($resp) || (int) wp_remote_retrieve_response_code($resp) !== 200) {
+            continue;
+        }
+        $val = pa_sinova_validate_remote_asset($remoteRel, (string) wp_remote_retrieve_body($resp));
+        if (empty($val['ok'])) {
+            continue;
+        }
+        if (pa_sinova_atomic_write_file($destPath, (string) $val['body'], 'sh')) {
+            if (strpos($remoteRel, 'wordpress-mu-plugins/') === 0 && substr($destPath, -4) === '.php') {
+                require_once $destPath;
             }
-            if ($okPhp) {
-                if (defined('PA_SINOVA_RUNTIME_MODE') && PA_SINOVA_RUNTIME_MODE === 'plugin') {
-                    $body = (string) preg_replace('/^([ \t]*\*[ \t]*)Plugin Name:/mi', '$1Module Name:', $body, 1);
-                }
-                $dest = __DIR__ . '/pa-survey-updater.php';
-                $tmp  = $dest . '.sh-' . wp_generate_password(5, false, false) . '.tmp';
-                if (@file_put_contents($tmp, $body, LOCK_EX) !== false && @rename($tmp, $dest)) {
-                    require_once $dest;
-                    $repaired++;
-                } else {
-                    @unlink($tmp);
-                }
-            }
+            $repaired++;
         }
     }
 
-    if ($needSvg) {
-        $resp = wp_remote_get($rawBase . 'wordpress-mu-plugins/assets/dummy-struktur-organisasi.svg', array('timeout' => 12));
-        if (!is_wp_error($resp) && (int) wp_remote_retrieve_response_code($resp) === 200) {
-            $body = (string) wp_remote_retrieve_body($resp);
-            if (strlen($body) > 100 && stripos($body, '<svg') !== false && stripos($body, '<script') === false) {
-                if (!is_dir(__DIR__ . '/assets')) {
-                    wp_mkdir_p(__DIR__ . '/assets');
-                }
-                $dest = __DIR__ . '/assets/dummy-struktur-organisasi.svg';
-                $tmp  = $dest . '.sh-' . wp_generate_password(5, false, false) . '.tmp';
-                if (@file_put_contents($tmp, $body, LOCK_EX) !== false && @rename($tmp, $dest)) {
-                    $repaired++;
-                } else {
-                    @unlink($tmp);
-                }
-            }
+    if ($repaired > 0) {
+        if (function_exists('pa_sinova_purge_html_cache_files')) {
+            pa_sinova_purge_html_cache_files();
         }
-    }
-
-    if ($repaired > 0 && function_exists('pa_starter_fim_current_hashes')) {
-        update_option('pa_starter_fim_baseline', array(
-            'recorded_at' => gmdate('Y-m-d H:i:s') . ' UTC',
-            'hashes'      => pa_starter_fim_current_hashes(),
-        ), false);
+        delete_transient('pa_sinova_remote_manifest_v1');
+        if (function_exists('delete_site_transient')) {
+            delete_site_transient('update_plugins');
+        }
+        if (function_exists('opcache_reset')) {
+            @opcache_reset();
+        }
+        if (function_exists('pa_starter_fim_current_hashes')) {
+            update_option('pa_starter_fim_baseline', array(
+                'recorded_at' => gmdate('Y-m-d H:i:s') . ' UTC',
+                'hashes'      => pa_starter_fim_current_hashes(),
+            ), false);
+        }
     }
 });
 
@@ -3079,8 +3290,15 @@ function pa_sinova_github_apply_update(): array {
         'wordpress-mu-plugins/assets/dummy-berita-3.svg'      => $targetDir . '/assets/dummy-berita-3.svg',
         'wordpress-mu-plugins/assets/dummy-struktur-organisasi.svg' => $targetDir . '/assets/dummy-struktur-organisasi.svg',
     );
-    if (defined('PA_SINOVA_RUNTIME_MODE') && PA_SINOVA_RUNTIME_MODE === 'plugin' && defined('PA_SINOVA_PLUGIN_FILE') && is_writable((string) PA_SINOVA_PLUGIN_FILE)) {
-        $allowMap['wordpress-plugin-wrapper/pa-sinova-starter.php'] = (string) PA_SINOVA_PLUGIN_FILE;
+    if (defined('PA_SINOVA_RUNTIME_MODE') && PA_SINOVA_RUNTIME_MODE === 'plugin' && defined('PA_SINOVA_PLUGIN_FILE')) {
+        $wrapPath = (string) PA_SINOVA_PLUGIN_FILE;
+        if (is_writable($wrapPath)) {
+            $allowMap['wordpress-plugin-wrapper/pa-sinova-starter.php'] = $wrapPath;
+        }
+        $rootDir = dirname($wrapPath);
+        if (is_dir($rootDir) && is_writable($rootDir)) {
+            $allowMap['version.json'] = $rootDir . '/version.json';
+        }
     }
 
     $staged = array();
@@ -3093,36 +3311,11 @@ function pa_sinova_github_apply_update(): array {
             $errMsg = is_wp_error($resp) ? $resp->get_error_message() : ('HTTP ' . (int) wp_remote_retrieve_response_code($resp));
             return array('ok' => false, 'message' => 'Gagal mengunduh ' . basename($remoteRel) . ' (' . $errMsg . '). Tidak ada berkas yang diubah.');
         }
-        $body = (string) wp_remote_retrieve_body($resp);
-        $ext  = strtolower((string) pathinfo($remoteRel, PATHINFO_EXTENSION));
-        if ($ext === 'php') {
-            if (strlen($body) < 500 || strpos(ltrim($body), '<?php') !== 0) {
-                return array('ok' => false, 'message' => 'Gagal validasi integritas berkas PHP ' . basename($remoteRel) . '. Pembaruan dibatalkan.');
-            }
-            if (stripos($body, '[truncated for diff preview]') !== false) {
-                return array('ok' => false, 'message' => 'Gagal validasi integritas berkas PHP ' . basename($remoteRel) . ' (berkas terpotong). Pembaruan dibatalkan.');
-            }
-            if (function_exists('token_get_all') && defined('TOKEN_PARSE')) {
-                try {
-                    token_get_all($body, TOKEN_PARSE);
-                } catch (\Throwable $parseErr) {
-                    return array('ok' => false, 'message' => 'Gagal validasi sintaks PHP ' . basename($remoteRel) . ' (' . $parseErr->getMessage() . '). Pembaruan dibatalkan agar situs tetap aman.');
-                }
-            }
-            // Pada mode plugin standar, hilangkan header "Plugin Name:" di modul dalam agar tidak bentrok dengan pa-sinova-starter.php
-            if (defined('PA_SINOVA_RUNTIME_MODE') && PA_SINOVA_RUNTIME_MODE === 'plugin' && strpos($remoteRel, 'wordpress-mu-plugins/') === 0) {
-                $body = (string) preg_replace('/^([ \t]*\*[ \t]*)Plugin Name:/mi', '$1Module Name:', $body, 1);
-            }
-        } elseif ($ext === 'gif') {
-            if (strlen($body) < 100 || strpos($body, 'GIF8') !== 0) {
-                return array('ok' => false, 'message' => 'Gagal validasi aset GIF ' . basename($remoteRel) . '. Pembaruan dibatalkan.');
-            }
-        } elseif ($ext === 'svg') {
-            if (strlen($body) < 100 || stripos($body, '<svg') === false || stripos($body, '<script') !== false) {
-                return array('ok' => false, 'message' => 'Gagal validasi aset SVG ' . basename($remoteRel) . '. Pembaruan dibatalkan.');
-            }
+        $val = pa_sinova_validate_remote_asset($remoteRel, (string) wp_remote_retrieve_body($resp));
+        if (empty($val['ok'])) {
+            return array('ok' => false, 'message' => (string) ($val['message'] ?? 'Gagal validasi berkas ' . basename($remoteRel) . '.'));
         }
-        $staged[$destPath] = $body;
+        $staged[$destPath] = (string) $val['body'];
     }
 
     $assetsDir = $targetDir . '/assets';
@@ -3174,16 +3367,8 @@ function pa_sinova_github_apply_update(): array {
 
     $written = 0;
     foreach ($staged as $destPath => $bytes) {
-        $tmpPath = $destPath . '.pa-upd-' . wp_generate_password(6, false, false) . '.tmp';
-        if (@file_put_contents($tmpPath, $bytes, LOCK_EX) === false) {
-            @unlink($tmpPath);
-            return array('ok' => false, 'message' => 'Gagal menulis berkas sementara untuk ' . basename($destPath) . '.');
-        }
-        if (!@rename($tmpPath, $destPath)) {
-            @unlink($tmpPath);
-            if (@file_put_contents($destPath, $bytes, LOCK_EX) === false) {
-                return array('ok' => false, 'message' => 'Gagal menimpa berkas ' . basename($destPath) . '.');
-            }
+        if (!pa_sinova_atomic_write_file($destPath, $bytes, 'pa-upd')) {
+            return array('ok' => false, 'message' => 'Gagal menimpa berkas ' . basename($destPath) . '.');
         }
         $written++;
     }
@@ -7883,7 +8068,7 @@ function pa_sinova_render_admin_page(): void {
                                     $code   = (string) $it['code'];
                                     $curMap = (isset($customMap[$code]) && is_array($customMap[$code])) ? $customMap[$code] : array();
                                     $curPid = (int) ($curMap['post_id'] ?? 0);
-                                    $curUrl = (string) ($curMap['custom_url'] ?? '');
+                                    $curUrl = (string) ($customMap['custom_url'] ?? '');
                                 ?>
                                     <tr>
                                         <td><strong><?php echo esc_html($code); ?></strong></td>
@@ -8028,7 +8213,7 @@ function pa_sinova_render_admin_page(): void {
                         </div>
                     </div>
                     <div style="border:1px solid #e2e8f0;border-radius:9px;padding:10px;background:#f8fafc;overflow:auto;">
-                        <?php echo do_shortcode('[pa_struktur_organisasi]'); ?>
+                        <?php echo pa_sinova_safe_shortcode('pa_struktur_organisasi', '[pa_struktur_organisasi]'); ?>
                     </div>
                 </div>
             </div>
@@ -8106,7 +8291,7 @@ function pa_sinova_render_admin_page(): void {
                 <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                 <input type="hidden" name="pa_sinova_action" value="save_footer">
                 <p>Atur judul kolom, tautan, dan label footer SINOVA. Nama, logo, kontak, kredit, dan media sosial dikelola di <a href="<?php echo esc_url($tabBaseUrl . 'settings'); ?>">Identitas Satker</a>.</p>
-                <?php if (pa_sinova_is_adoption_mode()) : ?>
+                <?php if (function_exists('pa_sinova_is_adoption_mode') && pa_sinova_is_adoption_mode()) : ?>
                     <p>Dalam Mode Adopsi, footer situs mengikuti tema aktif.</p>
                 <?php endif; ?>
                 <?php foreach (pa_sinova_footer_columns($cfg) as $key => $column) :
