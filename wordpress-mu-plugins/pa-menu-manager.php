@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA — Pengelola Menu, Sub-Menu & Sematan Iframe Portal
  * Description: Ubah nama menu utama, tambah/edit/hapus sub-menu, arahkan menu ke tautan eksternal atau sematkan sebagai Iframe Portal Anti-Blokir langsung dari SINOVA Hub.
- * Version: 2.5.6.1
+ * Version: 2.6.0
  */
 
 defined('ABSPATH') || exit;

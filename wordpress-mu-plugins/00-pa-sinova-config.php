@@ -7,8 +7,8 @@
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.5.6.1');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261130-1');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.0');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261130-2');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
 
@@ -497,7 +497,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.5.6.1'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.0'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -1312,10 +1312,10 @@ add_action('admin_init', static function () {
     if (!$needSurvey && !$needSvg) {
         return;
     }
-    if (get_transient('pa_sinova_selfheal_2561_try')) {
+    if (get_transient('pa_sinova_selfheal_260_try')) {
         return;
     }
-    set_transient('pa_sinova_selfheal_2561_try', 1, 10 * MINUTE_IN_SECONDS);
+    set_transient('pa_sinova_selfheal_260_try', 1, 10 * MINUTE_IN_SECONDS);
 
     $repo    = defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter';
     $rawBase = 'https://raw.githubusercontent.com/' . $repo . '/main/';
@@ -5301,6 +5301,21 @@ function pa_sinova_render_admin_page(): void {
         .pa-adm-ver.has-upd .pa-adm-ver-dot{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.25)}
         .pa-ver-popover{position:absolute;top:calc(100% + 8px);right:0;width:min(360px,90vw);background:#fff;border:1.5px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:12px;padding:14px 16px;box-shadow:0 18px 42px rgba(2,44,34,.22);z-index:99995;text-align:left}
         .pa-ver-popover[hidden]{display:none !important}
+        .pa-whatsnew-wrap{position:relative;display:inline-flex;align-items:center}
+        .pa-whatsnew-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:linear-gradient(135deg,#fffbeb 0%,#fef3c7 100%);border:1.5px solid #C9A227;color:#78350f;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;transition:background-color .15s,border-color .15s,box-shadow .15s,transform .12s}
+        .pa-whatsnew-pill:hover,.pa-whatsnew-pill:focus-visible,.pa-whatsnew-wrap.is-open .pa-whatsnew-pill{background:linear-gradient(135deg,#043927 0%,#056e4f 100%);border-color:#C9A227;color:#fde68a;box-shadow:0 6px 14px -6px rgba(2,44,34,.4);transform:translateY(-1px);outline:none}
+        .pa-whatsnew-dot{width:7px;height:7px;border-radius:50%;background:#d97706;flex-shrink:0;box-shadow:0 0 0 3px rgba(245,158,11,.25)}
+        .pa-whatsnew-pill:hover .pa-whatsnew-dot,.pa-whatsnew-pill:focus-visible .pa-whatsnew-dot,.pa-whatsnew-wrap.is-open .pa-whatsnew-dot{background:#E5C158}
+        .pa-whatsnew-card{position:absolute;top:calc(100% + 9px);right:0;width:min(335px,calc(100vw - 32px));background:#022c22;color:#ecfdf5;border:1.5px solid #C9A227;border-top:4px solid #E5C158;border-radius:12px;padding:13px 15px;box-shadow:0 20px 44px rgba(2,44,34,.36);z-index:99996;text-align:left;opacity:0;visibility:hidden;transform:translateY(4px);pointer-events:none;transition:opacity .16s ease,transform .16s ease,visibility .16s ease}
+        .pa-whatsnew-card::before{content:"";position:absolute;left:0;right:0;top:-12px;height:12px}
+        .pa-whatsnew-wrap:hover .pa-whatsnew-card,.pa-whatsnew-wrap:focus-within .pa-whatsnew-card,.pa-whatsnew-wrap.is-open .pa-whatsnew-card{opacity:1;visibility:visible;transform:translateY(0);pointer-events:auto}
+        .pa-whatsnew-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid rgba(201,162,39,.3)}
+        .pa-whatsnew-head strong{font-size:12.5px;font-weight:800;color:#fde68a}
+        .pa-whatsnew-tag{padding:2px 7px;border-radius:999px;background:rgba(201,162,39,.2);border:1px solid rgba(229,193,88,.45);color:#fef3c7;font-size:10px;font-weight:800;letter-spacing:.03em;white-space:nowrap}
+        .pa-whatsnew-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px;font-size:11.5px;line-height:1.42;color:#d1fae5}
+        .pa-whatsnew-list li strong{color:#fff}
+        .pa-whatsnew-foot{margin-top:9px;padding-top:7px;border-top:1px solid rgba(167,243,208,.18);font-size:10.8px;color:#a7f3d0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+        @media(max-width:640px){.pa-whatsnew-card{right:auto;left:0}}
         .pa-banner-close{background:transparent;border:1px solid #cbd5e1;border-radius:6px;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;color:#475569;font-size:14px;font-weight:800;cursor:pointer;padding:0;line-height:1}
         .pa-banner-close:hover{background:#e2e8f0;color:#0f172a;border-color:#94a3b8}
         .pa-dash-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:16px;padding:8px;background:#e6eee9;border:1.5px solid #cbd5e1;border-radius:13px}
@@ -5713,6 +5728,30 @@ function pa_sinova_render_admin_page(): void {
                     <span class="pa-adm-tip" tabindex="0" data-tip="Panel operator khusus standar SK Dirjen Badilag 2722/2026. Istilah teknis SINOVA tidak tampil di website publik." aria-label="Info panel">i</span>
                 </h1>
                 <div class="pa-adm-top-actions">
+                    <div class="pa-whatsnew-wrap" id="pa-whatsnew-wrap">
+                        <button type="button" id="pa-whatsnew-btn" class="pa-whatsnew-pill" aria-expanded="false" aria-controls="pa-whatsnew-card">
+                            <span class="pa-whatsnew-dot" aria-hidden="true"></span>
+                            <span>✨ Baru di v<?php echo esc_html(PA_SINOVA_STARTER_VERSION); ?></span>
+                        </button>
+                        <div id="pa-whatsnew-card" class="pa-whatsnew-card" role="region" aria-label="Ringkasan pembaruan versi ini">
+                            <div class="pa-whatsnew-head">
+                                <strong>✨ Yang Baru di v<?php echo esc_html(PA_SINOVA_STARTER_VERSION); ?></strong>
+                                <span class="pa-whatsnew-tag">Keamanan &amp; Fitur</span>
+                            </div>
+                            <ul class="pa-whatsnew-list">
+                                <li>🛡 <strong>Keamanan Anti-AI Bot (IT):</strong> Proteksi 3 lapis (.htaccess, Early PHP, robots.txt) cegah lonjakan CPU/proses.</li>
+                                <li>🗂 <strong>Arsip Slot Visual:</strong> Smart Periode, filter sticky, &amp; perbaikan edit modul lama.</li>
+                                <li>📊 <strong>Survei Cepat Survelag:</strong> Tempel rekap, grafik tren SVG, &amp; PDF SKM/SPAK/SPKP gabungan.</li>
+                                <li>🏛 <strong>Bagan Struktur &amp; Beranda Kustom:</strong> Upload bagan, kartu layanan, &amp; HTML/iframe bebas.</li>
+                                <li>📑 <strong>Laporan Ringkas:</strong> Tab Tahun &amp; Accordion agar halaman laporan tidak memanjang.</li>
+                                <li>⚡ <strong>Update 1-Klik &amp; PHP 8.1–8.4:</strong> Auto-increment urutan data &amp; notifikasi update unik.</li>
+                            </ul>
+                            <div class="pa-whatsnew-foot">
+                                <span>🔒 Aman bagi berita, dokumen &amp; tampilan lama</span>
+                                <span>🤝 Kredit satker PA</span>
+                            </div>
+                        </div>
+                    </div>
                     <?php if ($isAdm) : ?>
                         <div class="pa-adm-ver-wrap">
                             <button type="button" id="pa-ver-toggle" class="pa-adm-ver<?php echo !empty($updInfo['has_update']) ? ' has-upd' : ''; ?>" aria-expanded="false" aria-controls="pa-ver-popover" title="Klik untuk cek pembaruan &amp; update 1-klik dari GitHub">
@@ -9804,7 +9843,7 @@ function pa_sinova_render_admin_page(): void {
                     <span style="font-size:12px;color:#475569;">Peran Operator: <code>pa_kepaniteraan</code> · <code>pa_kesekretariatan</code> · <code>pa_humas</code></span>
                 </div>
                 <div class="pa-sec-pill-grid">
-                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.5.6.1 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
+                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.6.0 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
                     <span class="pa-sec-pill <?php echo ($aiBotPhpOn || $aiBotHtOn) ? 'is-ok' : 'is-warn'; ?>">Anti-AI Crawler Bot <?php echo pa_sinova_info_tip('Memblokir crawler scraper agresif (.htaccess + Early PHP + robots.txt + rate limit /?s=) sambil menjaga whitelist Googlebot, Bingbot, Lighthouse, & JuruWebsite.', 'Info Anti-AI Bot'); ?></span>
                     <span class="pa-sec-pill <?php echo $cspModeNow === 'strict' ? 'is-ok' : ''; ?>">CSP: <?php echo esc_html(strtoupper($cspModeNow)); ?> <?php echo pa_sinova_info_tip('Content Security Policy, Trusted Types, COOP/CORP, XFO, XCTO, HSTS — aktif juga di Early Cache.'); ?></span>
                     <span class="pa-sec-pill is-ok">WAF &amp; Anti-Judol <?php echo pa_sinova_info_tip('Pemblokiran pola webshell, SQLi/XSS, dan kata kunci judi online di URI maupun konten database.'); ?></span>
@@ -9936,12 +9975,18 @@ function pa_sinova_render_admin_page(): void {
             var verBtn = document.getElementById('pa-ver-toggle');
             var verPop = document.getElementById('pa-ver-popover');
             var verCls = document.getElementById('pa-ver-close');
+            var wnWrap = document.getElementById('pa-whatsnew-wrap');
+            var wnBtn  = document.getElementById('pa-whatsnew-btn');
             if (verBtn && verPop) {
                 verBtn.addEventListener('click', function(e){
                     e.stopPropagation();
                     var open = verPop.hidden;
                     verPop.hidden = !open;
                     verBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                    if (open && wnWrap && wnBtn) {
+                        wnWrap.classList.remove('is-open');
+                        wnBtn.setAttribute('aria-expanded', 'false');
+                    }
                 });
                 if (verCls) {
                     verCls.addEventListener('click', function(){
@@ -9959,6 +10004,40 @@ function pa_sinova_render_admin_page(): void {
                     if (e.key === 'Escape' && !verPop.hidden) {
                         verPop.hidden = true;
                         verBtn.setAttribute('aria-expanded', 'false');
+                    }
+                });
+            }
+            if (wnWrap && wnBtn) {
+                wnBtn.addEventListener('click', function(e){
+                    e.stopPropagation();
+                    var open = !wnWrap.classList.contains('is-open');
+                    if (open) {
+                        wnWrap.classList.add('is-open');
+                        wnBtn.setAttribute('aria-expanded', 'true');
+                        if (verPop && verBtn) {
+                            verPop.hidden = true;
+                            verBtn.setAttribute('aria-expanded', 'false');
+                        }
+                    } else {
+                        wnWrap.classList.remove('is-open');
+                        wnBtn.setAttribute('aria-expanded', 'false');
+                    }
+                });
+                document.addEventListener('click', function(e){
+                    if (wnWrap.classList.contains('is-open') && !wnWrap.contains(e.target)) {
+                        wnWrap.classList.remove('is-open');
+                        wnBtn.setAttribute('aria-expanded', 'false');
+                    }
+                });
+                document.addEventListener('keydown', function(e){
+                    if (e.key === 'Escape') {
+                        if (wnWrap.classList.contains('is-open')) {
+                            wnWrap.classList.remove('is-open');
+                            wnBtn.setAttribute('aria-expanded', 'false');
+                        }
+                        if (document.activeElement && wnWrap.contains(document.activeElement) && document.activeElement.blur) {
+                            document.activeElement.blur();
+                        }
                     }
                 });
             }
