@@ -8,8 +8,9 @@
 defined('ABSPATH') || exit;
 
 defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.0');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261130-3');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261130-4');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
+defined('PA_SINOVA_DIRECTORY_ENDPOINT') || define('PA_SINOVA_DIRECTORY_ENDPOINT', 'https://pa-sinova-directory.kangdevlp.workers.dev');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
 
 /**
@@ -181,8 +182,147 @@ add_action('init', static function () {
             'hashes'      => pa_starter_fim_current_hashes(),
         ), false);
     }
+    if (function_exists('pa_sinova_telemetry_is_enabled') && pa_sinova_telemetry_is_enabled() && function_exists('pa_sinova_telemetry_send_ping')) {
+        pa_sinova_telemetry_send_ping(false);
+    }
     update_option('pa_sinova_last_boot_ver', $curStamp, false);
 }, 99);
+
+/**
+ * Status apakah admin satker secara eksplisit menyetujui Opt-In Direktori Komunitas PA SINOVA (default: false).
+ */
+function pa_sinova_telemetry_is_enabled(): bool {
+    $saved = get_option('pa_sinova_starter_settings', array());
+    return is_array($saved) && (string) ($saved['telemetry_opt_in'] ?? '0') === '1';
+}
+
+/**
+ * Deteksi host lokal/pengembangan agar tidak ikut terhitung sebagai satker produksi.
+ */
+function pa_sinova_telemetry_is_local_host(string $host): bool {
+    $h = strtolower(trim($host));
+    $h = (string) preg_replace('/:\d+$/', '', $h);
+    if ($h === '' || $h === 'localhost' || $h === '127.0.0.1' || $h === '::1') {
+        return true;
+    }
+    if (strpos($h, '.') === false) {
+        return true;
+    }
+    if (preg_match('/\.(?:local|localhost|test|invalid|internal)$/i', $h)) {
+        return true;
+    }
+    return (bool) preg_match('/^(?:10\.|192\.168\.|127\.|172\.(?:1[6-9]|2\d|3[01])\.)/', $h);
+}
+
+/**
+ * ID acak non-sensitif milik instalasi satker (hanya dibuat saat admin memilih Opt-In).
+ */
+function pa_sinova_telemetry_site_id(): string {
+    $id = (string) get_option('pa_sinova_telemetry_site_id', '');
+    $id = (string) preg_replace('/[^a-zA-Z0-9_-]/', '', $id);
+    if (strlen($id) < 16) {
+        $id = wp_generate_password(32, false, false);
+        update_option('pa_sinova_telemetry_site_id', $id, false);
+    }
+    return $id;
+}
+
+/**
+ * Kirim ping status publik 1-arah (hanya bila Opt-In aktif dan bukan host lokal).
+ */
+function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
+    if (!pa_sinova_telemetry_is_enabled()) {
+        return array('ok' => false, 'reason' => 'disabled');
+    }
+    $host = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
+    $host = (string) preg_replace('/:\d+$/', '', $host);
+    if (pa_sinova_telemetry_is_local_host($host)) {
+        return array('ok' => false, 'reason' => 'local_dev');
+    }
+    $endpoint = defined('PA_SINOVA_DIRECTORY_ENDPOINT') ? rtrim((string) PA_SINOVA_DIRECTORY_ENDPOINT, '/') : '';
+    if ($endpoint === '') {
+        return array('ok' => false, 'reason' => 'no_endpoint');
+    }
+
+    $cfg = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $payload = array(
+        'site_id'      => pa_sinova_telemetry_site_id(),
+        'domain'       => $host,
+        'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.0',
+        'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
+        'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+        'wp_version'   => get_bloginfo('version') ?: '-',
+        'runtime_mode' => (defined('PA_SINOVA_RUNTIME_MODE') && PA_SINOVA_RUNTIME_MODE === 'plugin') ? 'plugin' : 'mu-plugin',
+    );
+
+    $resp = wp_remote_post($endpoint . '/v1/ping', array(
+        'timeout'    => $blocking ? 6 : 3,
+        'blocking'   => $blocking,
+        'user-agent' => 'PA-SINOVA-Directory/' . $payload['version'],
+        'headers'    => array('Content-Type' => 'application/json'),
+        'body'       => wp_json_encode($payload),
+    ));
+
+    $ok = false;
+    if (!is_wp_error($resp)) {
+        if ($blocking) {
+            $code = (int) wp_remote_retrieve_response_code($resp);
+            $dec  = json_decode((string) wp_remote_retrieve_body($resp), true);
+            $ok   = ($code === 200 && is_array($dec) && !empty($dec['ok']));
+        } else {
+            $ok = true;
+        }
+    }
+
+    update_option('pa_sinova_telemetry_last_ping', array(
+        'at'      => wp_date('d/m/Y H:i') . ' WIB',
+        'ok'      => $ok,
+        'version' => $payload['version'],
+        'domain'  => $host,
+    ), false);
+
+    return array('ok' => $ok, 'reason' => $ok ? 'sent' : 'request_failed', 'domain' => $host);
+}
+
+/**
+ * Hapus pendaftaran satker dari Direktori Komunitas & hentikan jadwal ping (Opt-Out).
+ */
+function pa_sinova_telemetry_unregister(): void {
+    $siteId = (string) get_option('pa_sinova_telemetry_site_id', '');
+    $host   = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
+    $host   = (string) preg_replace('/:\d+$/', '', $host);
+    $endpoint = defined('PA_SINOVA_DIRECTORY_ENDPOINT') ? rtrim((string) PA_SINOVA_DIRECTORY_ENDPOINT, '/') : '';
+    if ($endpoint !== '' && $siteId !== '' && !pa_sinova_telemetry_is_local_host($host)) {
+        wp_remote_post($endpoint . '/v1/unregister', array(
+            'timeout'    => 4,
+            'blocking'   => false,
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.0'),
+            'headers'    => array('Content-Type' => 'application/json'),
+            'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
+        ));
+    }
+    if (function_exists('wp_clear_scheduled_hook')) {
+        wp_clear_scheduled_hook('pa_sinova_weekly_telemetry_ping');
+    }
+}
+
+add_action('pa_sinova_weekly_telemetry_ping', static function () {
+    pa_sinova_telemetry_send_ping(false);
+});
+
+add_action('admin_init', static function () {
+    if (wp_doing_ajax() || (defined('DOING_CRON') && DOING_CRON)) {
+        return;
+    }
+    if (pa_sinova_telemetry_is_enabled()) {
+        if (!wp_next_scheduled('pa_sinova_weekly_telemetry_ping')) {
+            wp_schedule_event(time() + HOUR_IN_SECONDS, 'weekly', 'pa_sinova_weekly_telemetry_ping');
+        }
+    } elseif (wp_next_scheduled('pa_sinova_weekly_telemetry_ping')) {
+        wp_clear_scheduled_hook('pa_sinova_weekly_telemetry_ping');
+    }
+});
 
 function pa_sinova_get_settings(): array {
     $defaults = array(
@@ -275,6 +415,7 @@ function pa_sinova_get_settings(): array {
         'struktur_image_url'        => '',
         'struktur_caption'          => '',
         'struktur_custom_html'      => '',
+        'telemetry_opt_in'          => '0',
     );
     $saved = get_option('pa_sinova_starter_settings', array());
     if (!is_array($saved)) {
@@ -3386,6 +3527,10 @@ function pa_sinova_github_apply_update(): array {
         'hashes'      => pa_starter_fim_current_hashes(),
     ), false);
 
+    if (function_exists('pa_sinova_telemetry_is_enabled') && pa_sinova_telemetry_is_enabled() && function_exists('pa_sinova_telemetry_send_ping')) {
+        pa_sinova_telemetry_send_ping(false);
+    }
+
     return array(
         'ok'      => true,
         'message' => sprintf(
@@ -3435,6 +3580,10 @@ function pa_sinova_github_rollback_update(): array {
         'recorded_at' => gmdate('Y-m-d H:i:s') . ' UTC',
         'hashes'      => pa_starter_fim_current_hashes(),
     ), false);
+
+    if (function_exists('pa_sinova_telemetry_is_enabled') && pa_sinova_telemetry_is_enabled() && function_exists('pa_sinova_telemetry_send_ping')) {
+        pa_sinova_telemetry_send_ping(false);
+    }
 
     return array(
         'ok'      => true,
@@ -5349,6 +5498,58 @@ function pa_sinova_render_admin_page(): void {
             $enableHt  = ($_POST['ht_enable'] ?? '1') === '1';
             $htRes     = pa_starter_htaccess_toggle_ai_bot($enableHt);
             $notice    = (string) ($htRes['message'] ?? 'Operasi .htaccess selesai.');
+        } elseif ($action === 'telemetry_opt_in_enable' && $requireAdmin()) {
+            $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
+            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'security';
+            $stored    = get_option('pa_sinova_starter_settings', array());
+            if (!is_array($stored)) {
+                $stored = array();
+            }
+            $stored['telemetry_opt_in'] = '1';
+            update_option('pa_sinova_starter_settings', $stored, false);
+            update_option('pa_sinova_telemetry_dismissed', true, false);
+            if (!wp_next_scheduled('pa_sinova_weekly_telemetry_ping')) {
+                wp_schedule_event(time() + HOUR_IN_SECONDS, 'weekly', 'pa_sinova_weekly_telemetry_ping');
+            }
+            $pingRes = pa_sinova_telemetry_send_ping(true);
+            if (!empty($pingRes['ok'])) {
+                $notice = 'Terima kasih! Satker Anda berhasil didaftarkan ke Direktori Komunitas PA SINOVA (hanya 4 info publik, bisa dibatalkan kapan saja di tab Keamanan).';
+            } elseif (($pingRes['reason'] ?? '') === 'local_dev') {
+                $notice = 'Opt-In Direktori Komunitas aktif. Ping otomatis akan dikirim saat situs menggunakan domain publik (host lokal/dev dilewati).';
+            } else {
+                $notice = 'Opt-In Direktori Komunitas diaktifkan. Sinkronisasi akan dilanjutkan otomatis tiap minggu.';
+            }
+        } elseif ($action === 'telemetry_opt_in_dismiss' && $requireAdmin()) {
+            $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
+            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'dashboard';
+            update_option('pa_sinova_telemetry_dismissed', true, false);
+            $notice = 'Ajakan Direktori Komunitas ditutup. Anda tetap dapat mendaftar atau membatalkannya kapan saja lewat tab Keamanan Akun (MFA), FIM & Update.';
+        } elseif ($action === 'telemetry_opt_in_disable' && $requireAdmin()) {
+            $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
+            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'security';
+            $stored    = get_option('pa_sinova_starter_settings', array());
+            if (!is_array($stored)) {
+                $stored = array();
+            }
+            $stored['telemetry_opt_in'] = '0';
+            update_option('pa_sinova_starter_settings', $stored, false);
+            update_option('pa_sinova_telemetry_dismissed', true, false);
+            pa_sinova_telemetry_unregister();
+            $notice = 'Pendaftaran Direktori Komunitas PA SINOVA DINONAKTIFKAN dan permintaan penghapusan entri satker telah dikirim.';
+        } elseif ($action === 'telemetry_ping_now' && $requireAdmin()) {
+            $activeTab = 'security';
+            if (!pa_sinova_telemetry_is_enabled()) {
+                $notice = 'Gagal: Direktori Komunitas masih nonaktif. Klik Setuju & Daftarkan terlebih dahulu.';
+            } else {
+                $pingRes = pa_sinova_telemetry_send_ping(true);
+                if (!empty($pingRes['ok'])) {
+                    $notice = 'Status versi satker berhasil disinkronkan ke Direktori Komunitas PA SINOVA.';
+                } elseif (($pingRes['reason'] ?? '') === 'local_dev') {
+                    $notice = 'Host lokal/dev terdeteksi — sinkronisasi dilewati agar tidak mengotori data produksi.';
+                } else {
+                    $notice = 'Gagal menyinkronkan saat ini; jadwal mingguan tetap aktif dan akan mencoba ulang.';
+                }
+            }
         }
     }
 
@@ -6018,6 +6219,28 @@ function pa_sinova_render_admin_page(): void {
                         <input type="hidden" name="return_tab" value="<?php echo esc_attr($activeTab); ?>">
                         <button type="submit" class="pa-banner-close" title="Tutup keterangan pembaruan" aria-label="Tutup keterangan pembaruan">✕</button>
                     </form>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($isAdm && function_exists('pa_sinova_telemetry_is_enabled') && !pa_sinova_telemetry_is_enabled() && !get_option('pa_sinova_telemetry_dismissed', false)) : ?>
+                <div class="pa-adm-banner pa-adm-banner-info" id="pa-telemetry-optin-banner" style="background:linear-gradient(90deg,#f0fdf4 0%,#fffbeb 100%);border:1px solid #cbd5e1;border-left:4px solid #C9A227;">
+                    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1;">
+                        <span>🤝 <strong>Daftarkan satker Anda ke Direktori Komunitas PA SINOVA</strong> — bantu pengembang memantau sebaran versi <?php echo pa_sinova_info_tip('100% sukarela (default nonaktif). Hanya mengirim 4 info publik: nama satker, domain situs, versi PA SINOVA, & versi PHP/WP (1x seminggu). Tanpa alamat IP, password, isi database perkara, maupun akses balik. Dapat dibatalkan kapan saja di tab Keamanan.', 'Info Direktori Komunitas'); ?></span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <form method="post" style="margin:0;">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="telemetry_opt_in_enable">
+                            <input type="hidden" name="return_tab" value="<?php echo esc_attr($activeTab); ?>">
+                            <button type="submit" class="button button-primary button-small">✅ Setuju &amp; Daftarkan</button>
+                        </form>
+                        <form method="post" style="margin:0;">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="telemetry_opt_in_dismiss">
+                            <input type="hidden" name="return_tab" value="<?php echo esc_attr($activeTab); ?>">
+                            <button type="submit" class="button button-secondary button-small">Tutup</button>
+                        </form>
+                    </div>
                 </div>
             <?php endif; ?>
 
@@ -10018,6 +10241,48 @@ function pa_sinova_render_admin_page(): void {
                             <?php echo $aiBotHtOn ? 'Lepas Aturan .htaccess' : 'Pasang Aturan .htaccess (1-Klik)'; ?>
                         </button>
                     </form>
+                </div>
+            </div>
+
+            <?php
+            $telOn   = function_exists('pa_sinova_telemetry_is_enabled') && pa_sinova_telemetry_is_enabled();
+            $telLast = get_option('pa_sinova_telemetry_last_ping', array());
+            ?>
+            <div id="pa-telemetry-security-card" style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #C9A227;border-radius:10px;padding:16px 18px;margin-bottom:16px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+                    <h2 style="margin:0;color:#056e4f;font-size:15.5px;">
+                        Direktori Komunitas PA SINOVA (Opt-In Sukarela)
+                        <?php echo pa_sinova_info_tip('Bersifat 100% sukarela (default nonaktif). Hanya mengirim 4 info publik tiap 7 hari: nama satker, domain situs, versi PA SINOVA, dan versi PHP/WP ke Cloudflare Workers resmi proyek ini. Tidak menyimpan IP, password, data perkara, ataupun akses balik.', 'Info Direktori Komunitas'); ?>
+                    </h2>
+                    <span class="pa-sec-pill <?php echo $telOn ? 'is-ok' : ''; ?>"><?php echo $telOn ? '✔ Terdaftar Aktif' : 'Nonaktif (Privat)'; ?></span>
+                </div>
+                <div style="font-size:12.5px;color:#475569;margin-bottom:12px;">
+                    Data yang dikirim jika aktif: <code>Nama Satker</code>, <code>Domain Situs</code>, <code>Versi PA SINOVA</code>, <code>Versi PHP &amp; WP</code> (host <code>localhost</code> otomatis dilewati).
+                    <?php if ($telOn && is_array($telLast) && !empty($telLast['at'])) : ?>
+                        <div style="margin-top:4px;color:#047857;">Sinkronisasi terakhir: <strong><?php echo esc_html((string) $telLast['at']); ?></strong> (v<?php echo esc_html((string) ($telLast['version'] ?? PA_SINOVA_STARTER_VERSION)); ?>)</div>
+                    <?php endif; ?>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                    <?php if (!$telOn) : ?>
+                        <form method="post" style="margin:0;">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="telemetry_opt_in_enable">
+                            <input type="hidden" name="return_tab" value="security">
+                            <button type="submit" class="button button-primary button-small">✅ Setuju &amp; Daftarkan Satker</button>
+                        </form>
+                    <?php else : ?>
+                        <form method="post" style="margin:0;">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="telemetry_ping_now">
+                            <button type="submit" class="button button-secondary button-small">🔄 Sinkronkan Status Sekarang</button>
+                        </form>
+                        <form method="post" style="margin:0;" onsubmit="return confirm('Batalkan pendaftaran &amp; hapus entri satker ini dari Direktori Komunitas PA SINOVA?');">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="telemetry_opt_in_disable">
+                            <input type="hidden" name="return_tab" value="security">
+                            <button type="submit" class="button button-small" style="color:#b91c1c;border-color:#fca5a5;">🔕 Batalkan &amp; Hapus dari Direktori (Opt-Out)</button>
+                        </form>
+                    <?php endif; ?>
                 </div>
             </div>
             <?php endif; ?>

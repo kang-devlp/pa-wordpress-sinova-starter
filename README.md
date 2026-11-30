@@ -149,8 +149,18 @@ Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara
 ├── scripts/build-plugin-zip.sh            # Skrip pembuat ulang dist/pa-sinova-starter.zip
 ├── scripts/sipp-push-example.php          # Contoh skrip push otomatis jadwal sidang dari SIPP lokal
 ├── docs/                                  # Screenshot & panduan migrasi Joomla
+├── cloudflare-directory-worker/           # Endpoint & dashboard Cloudflare Workers (Opt-In sukarela)
 └── laravel-sinova-panel/                  # Opsional: integrasi panel internal Laravel
 ```
+
+---
+
+## Direktori Komunitas PA SINOVA (Opt-In Sukarela — Default Nonaktif)
+
+Untuk membantu pengembang memantau sebaran versi secara sehat dan transparan tanpa membebani situs satker:
+- **100% Opt-In (Default OFF):** Plugin **tidak pernah** mengirim ping atau data situs sebelum Administrator secara sadar mengklik **`Setuju & Daftarkan`** pada ajakan 1-kali di SINOVA Hub (atau lewat tab **Keamanan**).
+- **Hanya 4 Metadata Publik:** Jika diaktifkan, situs mengirim pembaruan 1x seminggu & saat upgrade berisi `satker_name`, `domain`, `version`/`build`/`runtime_mode`, serta `php_version`/`wp_version` (host `localhost`/`*.local` otomatis dilewati). **Tidak pernah** mencatat alamat IP, kredensial, isi database perkara, maupun akses kendali jarak jauh.
+- **Kode Sumber Terbuka & Opt-Out 1-Klik:** Seluruh logika penerima di Cloudflare Workers tersedia terbuka di [`cloudflare-directory-worker/worker.js`](cloudflare-directory-worker/worker.js), dan admin satker dapat membatalkan serta menghapus entri satker kapan saja dengan 1 klik di tab **Keamanan**.
 
 ---
 
