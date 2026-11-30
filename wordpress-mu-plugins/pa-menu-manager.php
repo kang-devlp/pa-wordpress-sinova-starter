@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA — Pengelola Menu, Sub-Menu & Sematan Iframe Portal
  * Description: Ubah nama menu utama, tambah/edit/hapus sub-menu, arahkan menu ke tautan eksternal atau sematkan sebagai Iframe Portal Anti-Blokir langsung dari SINOVA Hub.
- * Version: 2.5.6
+ * Version: 2.5.6.1
  */
 
 defined('ABSPATH') || exit;
@@ -67,18 +67,35 @@ if (!function_exists('pa_sinova_mm_normalize_iframe_url')) {
 }
 
 if (!function_exists('pa_sinova_mm_save_page_embed')) {
-    function pa_sinova_mm_save_page_embed(int $pageId, string $mode, string $rawUrl, int $height = 740): array {
+    function pa_sinova_mm_save_page_embed(int $pageId, string $mode, string $rawUrl, int $height = 740, string $rawHtml = ''): array {
         if ($pageId <= 0 || get_post_type($pageId) !== 'page') {
             return array('ok' => false, 'error' => 'Laman WP tidak ditemukan.');
         }
-        $mode   = in_array($mode, array('default', 'iframe_only', 'iframe_top', 'redirect'), true) ? $mode : 'default';
-        $height = max(260, min(1400, $height));
+        $mode    = in_array($mode, array('default', 'iframe_only', 'iframe_top', 'redirect', 'custom_html'), true) ? $mode : 'default';
+        $height  = max(260, min(1400, $height));
         $trimmed = trim($rawUrl);
+
+        if ($mode === 'custom_html') {
+            $canRaw = current_user_can('unfiltered_html') || current_user_can('manage_options');
+            $clean  = trim((string) str_ireplace(array('<?php', '<?='), '', $rawHtml));
+            if (!$canRaw) {
+                $clean = wp_kses_post($clean);
+            }
+            if ($clean === '') {
+                return array('ok' => false, 'error' => 'Isi Custom HTML tidak boleh kosong saat mode Custom HTML dipilih.');
+            }
+            update_post_meta($pageId, '_pa_page_embed_mode', 'custom_html');
+            update_post_meta($pageId, '_pa_page_embed_html', $clean);
+            delete_post_meta($pageId, '_pa_page_embed_url');
+            delete_post_meta($pageId, '_pa_page_embed_height');
+            return array('ok' => true);
+        }
 
         if ($mode === 'default' || $trimmed === '') {
             delete_post_meta($pageId, '_pa_page_embed_mode');
             delete_post_meta($pageId, '_pa_page_embed_url');
             delete_post_meta($pageId, '_pa_page_embed_height');
+            delete_post_meta($pageId, '_pa_page_embed_html');
             return array('ok' => true);
         }
 
@@ -90,6 +107,7 @@ if (!function_exists('pa_sinova_mm_save_page_embed')) {
             update_post_meta($pageId, '_pa_page_embed_mode', 'redirect');
             update_post_meta($pageId, '_pa_page_embed_url', $ext);
             delete_post_meta($pageId, '_pa_page_embed_height');
+            delete_post_meta($pageId, '_pa_page_embed_html');
             return array('ok' => true);
         }
 
@@ -100,6 +118,7 @@ if (!function_exists('pa_sinova_mm_save_page_embed')) {
         update_post_meta($pageId, '_pa_page_embed_mode', $mode);
         update_post_meta($pageId, '_pa_page_embed_url', $norm['url']);
         update_post_meta($pageId, '_pa_page_embed_height', $height);
+        delete_post_meta($pageId, '_pa_page_embed_html');
         return array('ok' => true, 'url' => $norm['url']);
     }
 }
@@ -199,7 +218,12 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                     $eMode = sanitize_key(wp_unslash((string) $embModes[$rawId]));
                     $eUrl  = isset($embUrls[$rawId]) ? trim(wp_unslash((string) $embUrls[$rawId])) : '';
                     $eH    = isset($embHs[$rawId]) ? (int) $embHs[$rawId] : 740;
-                    $eRes  = pa_sinova_mm_save_page_embed($objId, $eMode, $eUrl, $eH);
+                    if ($eMode === 'custom_html') {
+                        $existingHtml = (string) get_post_meta($objId, '_pa_page_embed_html', true);
+                        $eRes = pa_sinova_mm_save_page_embed($objId, 'custom_html', '', $eH, $existingHtml);
+                    } else {
+                        $eRes = pa_sinova_mm_save_page_embed($objId, $eMode, $eUrl, $eH);
+                    }
                     if (empty($eRes['ok']) && !empty($eRes['error'])) {
                         $errMsgs[] = $newTitle . ': ' . $eRes['error'];
                     }
@@ -306,6 +330,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
         if ($action === 'ifr_save_mappings') {
             $modes   = isset($_POST['ifr_mode']) && is_array($_POST['ifr_mode']) ? $_POST['ifr_mode'] : array();
             $urls    = isset($_POST['ifr_url']) && is_array($_POST['ifr_url']) ? $_POST['ifr_url'] : array();
+            $htmls   = isset($_POST['ifr_html']) && is_array($_POST['ifr_html']) ? $_POST['ifr_html'] : array();
             $heights = isset($_POST['ifr_height']) && is_array($_POST['ifr_height']) ? $_POST['ifr_height'] : array();
             $saved   = 0;
             $warns   = array();
@@ -317,6 +342,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 }
                 $mode     = sanitize_key(wp_unslash((string) $rawMode));
                 $url      = isset($urls[$rawId]) ? trim(wp_unslash((string) $urls[$rawId])) : '';
+                $htmlBody = isset($htmls[$rawId]) ? wp_unslash((string) $htmls[$rawId]) : '';
                 $height   = isset($heights[$rawId]) ? max(260, min(1400, (int) $heights[$rawId])) : 740;
                 $itemType = (string) get_post_meta($itemId, '_menu_item_type', true);
                 $objType  = (string) get_post_meta($itemId, '_menu_item_object', true);
@@ -324,7 +350,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 $lbl      = (string) get_post_field('post_title', $itemId);
 
                 if ($itemType === 'post_type' && $objType === 'page' && $objId > 0) {
-                    $sv = pa_sinova_mm_save_page_embed($objId, $mode, $url, $height);
+                    $sv = pa_sinova_mm_save_page_embed($objId, $mode, $url, $height, $htmlBody);
                     if (empty($sv['ok']) && !empty($sv['error'])) {
                         $warns[] = ($lbl ?: ('ID ' . $itemId)) . ': ' . $sv['error'];
                     } else {
@@ -433,20 +459,24 @@ if (!function_exists('pa_sinova_mm_item_mode_badge')) {
         $objId = (int) ($item->object_id ?? 0);
         $mode  = $objId > 0 ? sanitize_key((string) get_post_meta($objId, '_pa_page_embed_mode', true)) : 'default';
         $url   = $objId > 0 ? trim((string) get_post_meta($objId, '_pa_page_embed_url', true)) : '';
+        $html  = $objId > 0 ? (string) get_post_meta($objId, '_pa_page_embed_html', true) : '';
         $h     = $objId > 0 ? (int) get_post_meta($objId, '_pa_page_embed_height', true) : 740;
         if ($h < 260 || $h > 1400) {
             $h = 740;
         }
+        if ($mode === 'custom_html' && trim($html) !== '') {
+            return array('mode' => 'custom_html', 'url' => '', 'html' => $html, 'height' => $h, 'label' => '🧩 Custom HTML', 'bg' => '#f3e8ff', 'color' => '#6b21a8');
+        }
         if ($mode === 'iframe_only' && $url !== '') {
-            return array('mode' => 'iframe_only', 'url' => $url, 'height' => $h, 'label' => '🖥 Iframe Penuh', 'bg' => '#dcfce7', 'color' => '#14532d');
+            return array('mode' => 'iframe_only', 'url' => $url, 'html' => '', 'height' => $h, 'label' => '🖥 Iframe Penuh', 'bg' => '#dcfce7', 'color' => '#14532d');
         }
         if ($mode === 'iframe_top' && $url !== '') {
-            return array('mode' => 'iframe_top', 'url' => $url, 'height' => $h, 'label' => '🖥 Iframe + Konten', 'bg' => '#dbeafe', 'color' => '#1e3a8a');
+            return array('mode' => 'iframe_top', 'url' => $url, 'html' => '', 'height' => $h, 'label' => '🖥 Iframe + Konten', 'bg' => '#dbeafe', 'color' => '#1e3a8a');
         }
         if ($mode === 'redirect' && $url !== '') {
-            return array('mode' => 'redirect', 'url' => $url, 'height' => $h, 'label' => '↗ Link Luar', 'bg' => '#fef3c7', 'color' => '#92400e');
+            return array('mode' => 'redirect', 'url' => $url, 'html' => '', 'height' => $h, 'label' => '↗ Link Luar', 'bg' => '#fef3c7', 'color' => '#92400e');
         }
-        return array('mode' => 'default', 'url' => '', 'height' => $h, 'label' => '📄 Laman WP', 'bg' => '#f1f5f9', 'color' => '#475569');
+        return array('mode' => 'default', 'url' => '', 'html' => '', 'height' => $h, 'label' => '📄 Laman WP', 'bg' => '#f1f5f9', 'color' => '#475569');
     }
 }
 
@@ -586,6 +616,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                                                             <option value="default" <?php selected($kMeta['mode'], 'default'); ?>>Laman WP Bawaan</option>
                                                             <option value="iframe_only" <?php selected($kMeta['mode'], 'iframe_only'); ?>>🖥 Iframe Penuh</option>
                                                             <option value="iframe_top" <?php selected($kMeta['mode'], 'iframe_top'); ?>>🖥 Iframe + Konten</option>
+                                                            <option value="custom_html" <?php selected($kMeta['mode'], 'custom_html'); ?>>🧩 Custom HTML (Edit di Sematan Menu)</option>
                                                             <option value="redirect" <?php selected($kMeta['mode'], 'redirect'); ?>>↗ Link Tab Baru</option>
                                                         </select>
                                                         <input type="url" name="mm_embed_url[<?php echo $kid; ?>]" value="<?php echo esc_attr($kMeta['url']); ?>" placeholder="https://capaian.pa-...go.id/..." style="width:100%;font-size:11.5px;">
@@ -734,20 +765,24 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
                                         <td><span class="pa-mm-badge" style="background:<?php echo esc_attr($pMeta['bg']); ?>;color:<?php echo esc_attr($pMeta['color']); ?>;"><?php echo esc_html($pMeta['label']); ?></span></td>
                                         <td>
                                             <?php if ($pMeta['mode'] === 'custom') : ?>
-                                                <select name="ifr_mode[<?php echo $pid; ?>]" style="width:100%;font-size:12px;">
+                                                <select name="ifr_mode[<?php echo $pid; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $pid; ?>" style="width:100%;font-size:12px;">
                                                     <option value="redirect" selected>Tautan Langsung</option>
                                                     <option value="iframe_only">Konversi ke Iframe Portal</option>
                                                 </select>
                                             <?php else : ?>
-                                                <select name="ifr_mode[<?php echo $pid; ?>]" style="width:100%;font-size:12px;">
+                                                <select name="ifr_mode[<?php echo $pid; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $pid; ?>" style="width:100%;font-size:12px;">
                                                     <option value="default" <?php selected($pMeta['mode'], 'default'); ?>>Laman WP Bawaan</option>
                                                     <option value="iframe_only" <?php selected($pMeta['mode'], 'iframe_only'); ?>>🖥 Iframe Penuh</option>
                                                     <option value="iframe_top" <?php selected($pMeta['mode'], 'iframe_top'); ?>>🖥 Iframe + Konten</option>
+                                                    <option value="custom_html" <?php selected($pMeta['mode'], 'custom_html'); ?>>🧩 Custom HTML / Embed</option>
                                                     <option value="redirect" <?php selected($pMeta['mode'], 'redirect'); ?>>↗ Link Tab Baru</option>
                                                 </select>
                                             <?php endif; ?>
                                         </td>
-                                        <td><input type="text" name="ifr_url[<?php echo $pid; ?>]" value="<?php echo esc_attr($pMeta['url']); ?>" placeholder="https://... (kosong = bawaan)" style="width:100%;font-size:12px;"></td>
+                                        <td>
+                                            <input type="text" name="ifr_url[<?php echo $pid; ?>]" id="pa-ifr-url-<?php echo $pid; ?>" value="<?php echo esc_attr($pMeta['url']); ?>" placeholder="https://... (kosong = bawaan)" style="width:100%;font-size:12px;"<?php echo $pMeta['mode'] === 'custom_html' ? ' hidden' : ''; ?>>
+                                            <textarea name="ifr_html[<?php echo $pid; ?>]" id="pa-ifr-html-<?php echo $pid; ?>" rows="3" placeholder="Tempel Custom HTML / <iframe ...> / [shortcode]" style="width:100%;font-family:monospace;font-size:11.5px;"<?php echo $pMeta['mode'] === 'custom_html' ? '' : ' hidden'; ?>><?php echo esc_textarea((string) ($pMeta['html'] ?? '')); ?></textarea>
+                                        </td>
                                         <td>
                                             <div style="display:flex;gap:4px;align-items:center;">
                                                 <input type="number" name="ifr_height[<?php echo $pid; ?>]" value="<?php echo esc_attr((string) $pMeta['height']); ?>" min="260" max="1400" style="width:68px;font-size:12px;">
@@ -766,20 +801,24 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
                                             <td><span class="pa-mm-badge" style="background:<?php echo esc_attr($kMeta['bg']); ?>;color:<?php echo esc_attr($kMeta['color']); ?>;"><?php echo esc_html($kMeta['label']); ?></span></td>
                                             <td>
                                                 <?php if ($kMeta['mode'] === 'custom') : ?>
-                                                    <select name="ifr_mode[<?php echo $kid; ?>]" style="width:100%;font-size:12px;">
+                                                    <select name="ifr_mode[<?php echo $kid; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $kid; ?>" style="width:100%;font-size:12px;">
                                                         <option value="redirect" selected>↗ Tautan Kustom (Link)</option>
                                                         <option value="iframe_only">🖥 Konversi → Halaman Iframe</option>
                                                     </select>
                                                 <?php else : ?>
-                                                    <select name="ifr_mode[<?php echo $kid; ?>]" style="width:100%;font-size:12px;">
+                                                    <select name="ifr_mode[<?php echo $kid; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $kid; ?>" style="width:100%;font-size:12px;">
                                                         <option value="default" <?php selected($kMeta['mode'], 'default'); ?>>📄 Laman WP Bawaan</option>
                                                         <option value="iframe_only" <?php selected($kMeta['mode'], 'iframe_only'); ?>>🖥 Sematkan Iframe Penuh</option>
                                                         <option value="iframe_top" <?php selected($kMeta['mode'], 'iframe_top'); ?>>🖥 Iframe di Atas Konten</option>
+                                                        <option value="custom_html" <?php selected($kMeta['mode'], 'custom_html'); ?>>🧩 Custom HTML / Embed Bebas</option>
                                                         <option value="redirect" <?php selected($kMeta['mode'], 'redirect'); ?>>↗ Link Luar (Tab Baru)</option>
                                                     </select>
                                                 <?php endif; ?>
                                             </td>
-                                            <td><input type="text" name="ifr_url[<?php echo $kid; ?>]" value="<?php echo esc_attr($kMeta['url']); ?>" placeholder="https://capaian.pa-...go.id/..." style="width:100%;font-size:12px;"></td>
+                                            <td>
+                                                <input type="text" name="ifr_url[<?php echo $kid; ?>]" id="pa-ifr-url-<?php echo $kid; ?>" value="<?php echo esc_attr($kMeta['url']); ?>" placeholder="https://capaian.pa-...go.id/..." style="width:100%;font-size:12px;"<?php echo $kMeta['mode'] === 'custom_html' ? ' hidden' : ''; ?>>
+                                                <textarea name="ifr_html[<?php echo $kid; ?>]" id="pa-ifr-html-<?php echo $kid; ?>" rows="3" placeholder="Tempel Custom HTML / <iframe ...> / [shortcode]" style="width:100%;font-family:monospace;font-size:11.5px;"<?php echo $kMeta['mode'] === 'custom_html' ? '' : ' hidden'; ?>><?php echo esc_textarea((string) ($kMeta['html'] ?? '')); ?></textarea>
+                                            </td>
                                             <td>
                                                 <div style="display:flex;gap:4px;align-items:center;">
                                                     <input type="number" name="ifr_height[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kMeta['height']); ?>" min="260" max="1400" title="Tinggi iframe (px)" style="width:68px;font-size:12px;">
@@ -812,6 +851,17 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
                             if (!confirm('Konversi tautan menu ini menjadi Halaman Iframe Portal (dengan sidebar navigasi & perlindungan anti-block)?')) return;
                             document.getElementById('pa-ifr-conv-id').value = btn.getAttribute('data-id') || '0';
                             document.getElementById('pa-ifr-conv-form').submit();
+                        });
+                    });
+                    document.querySelectorAll('.pa-ifr-mode-sel').forEach(function(sel){
+                        sel.addEventListener('change', function(){
+                            var id = sel.getAttribute('data-row');
+                            if (!id) return;
+                            var isHtml = sel.value === 'custom_html';
+                            var u = document.getElementById('pa-ifr-url-' + id);
+                            var h = document.getElementById('pa-ifr-html-' + id);
+                            if (u) u.hidden = isHtml;
+                            if (h) h.hidden = !isHtml;
                         });
                     });
                 })();

@@ -71,13 +71,17 @@ if (!function_exists('pa_sipp_list_perkara_parse_html')) {
                 continue;
             }
             $detailUrl = '';
-            $lastCell = $cells[count($cells) - 1];
+            $lastCell  = $cells[count($cells) - 1];
             if (preg_match('/href=["\']([^"\']+)["\']/i', $lastCell, $hm)) {
-                $href = html_entity_decode($hm[1], ENT_QUOTES, 'UTF-8');
-                if (stripos($href, 'http') === 0) {
+                $href = trim(html_entity_decode($hm[1], ENT_QUOTES, 'UTF-8'));
+                if (preg_match('#^https?://[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:/|\?|$)#i', $href)) {
                     $detailUrl = $href;
+                } elseif (strpos($href, '//') === 0 && preg_match('#^//[a-z0-9.-]+\.[a-z]{2,}#i', $href)) {
+                    $scheme    = (string) (wp_parse_url($baseUrl, PHP_URL_SCHEME) ?: 'https');
+                    $detailUrl = $scheme . ':' . $href;
                 } else {
-                    $detailUrl = rtrim($baseUrl, '/') . '/' . ltrim($href, '/');
+                    $rel       = (string) preg_replace('#^https?:/+#i', '', $href);
+                    $detailUrl = rtrim($baseUrl, '/') . '/' . ltrim($rel, '/');
                 }
             }
             $items[] = array(
@@ -104,7 +108,7 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
         if ($targetUrl === '') {
             return array('ok' => false, 'url' => '', 'items' => array(), 'fetched_at' => '', 'error' => 'URL SIPP belum diatur pada Identitas Satker.');
         }
-        $cacheKey = 'pa_sipp_lp_v1_' . md5($targetUrl . '|' . $limit);
+        $cacheKey = 'pa_sipp_lp_v2_' . md5($targetUrl . '|' . $limit);
         if (!$force) {
             $cached = get_transient($cacheKey);
             if (is_array($cached) && isset($cached['items'])) {
@@ -147,11 +151,19 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
             'url'   => '',
         ), $atts, 'pa_sipp_list_perkara');
 
-        $limit = max(3, min(25, (int) $a['limit']));
-        $data  = pa_sipp_list_perkara_fetch((string) $a['url'], $limit);
-        $items = $data['items'];
-        $sippUrl = (string) $data['url'];
-        $uid   = 'pa-sipp-lp-' . wp_rand(1000, 9999);
+        $defaultLimit = max(3, min(25, (int) $a['limit']));
+        $fetchLimit   = max(25, $defaultLimit);
+        $data         = pa_sipp_list_perkara_fetch((string) $a['url'], $fetchLimit);
+        $items        = $data['items'];
+        $sippUrl      = (string) $data['url'];
+        $uid          = 'pa-sipp-lp-' . wp_rand(1000, 9999);
+
+        $limitChoices = array(5, 10, 15, 20, 25);
+        if (!in_array($defaultLimit, $limitChoices, true)) {
+            $limitChoices[] = $defaultLimit;
+            sort($limitChoices, SORT_NUMERIC);
+        }
+        $shownInit = min($defaultLimit, count($items));
 
         $klasSet = array();
         foreach ($items as $it) {
@@ -176,8 +188,12 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                 .pa-slp-ext{display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border-radius:8px;background:#056e4f;color:#fff !important;font-size:12.5px;font-weight:700;text-decoration:none !important}
                 .pa-slp-ext:hover{background:#04593f}
                 .pa-slp-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
-                .pa-slp-search{flex:1;min-width:220px;max-width:360px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;background:#f8fafc;color:#0f172a}
+                .pa-slp-controls-left{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 260px}
+                .pa-slp-search{flex:1;min-width:200px;max-width:340px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;background:#f8fafc;color:#0f172a}
                 .pa-slp-search:focus{outline:none;border-color:#056e4f;background:#fff}
+                .pa-slp-limit-wrap{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;white-space:nowrap}
+                .pa-slp-limit{border:0;background:transparent;color:#043927;font-size:12.5px;font-weight:800;cursor:pointer;padding:2px 4px}
+                .pa-slp-limit:focus{outline:none}
                 .pa-slp-pills{display:flex;flex-wrap:wrap;gap:6px}
                 .pa-slp-pill{padding:5px 11px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:12px;font-weight:700;cursor:pointer;transition:all .15s}
                 .pa-slp-pill.is-active,.pa-slp-pill:hover{background:#056e4f;border-color:#056e4f;color:#fff}
@@ -198,7 +214,8 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                 .pa-slp-foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:11.5px;color:#64748b}
                 [data-pa-theme="dark"] .pa-slp-wrap{background:#0f1f1a;border-color:#1f3a31}
                 [data-pa-theme="dark"] .pa-slp-title{color:#a7f3d0}
-                [data-pa-theme="dark"] .pa-slp-search,[data-pa-theme="dark"] .pa-slp-pill{background:#132822;border-color:#1f3a31;color:#e2e8f0}
+                [data-pa-theme="dark"] .pa-slp-search,[data-pa-theme="dark"] .pa-slp-pill,[data-pa-theme="dark"] .pa-slp-limit-wrap{background:#132822;border-color:#1f3a31;color:#e2e8f0}
+                [data-pa-theme="dark"] .pa-slp-limit{color:#a7f3d0}
                 [data-pa-theme="dark"] .pa-slp-tbl td{color:#e2e8f0;border-color:#1f3a31}
                 [data-pa-theme="dark"] .pa-slp-tbl tbody tr:nth-child(even){background:#132822}
             </style>
@@ -217,7 +234,17 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
 
             <?php if (!empty($items)) : ?>
                 <div class="pa-slp-bar">
-                    <input type="search" class="pa-slp-search" placeholder="Cari nomor perkara, jenis perkara, atau status..." aria-label="Cari perkara">
+                    <div class="pa-slp-controls-left">
+                        <input type="search" class="pa-slp-search" placeholder="Cari nomor perkara, jenis perkara, atau status..." aria-label="Cari perkara">
+                        <label class="pa-slp-limit-wrap">
+                            <span>Tampilkan</span>
+                            <select class="pa-slp-limit" aria-label="Jumlah perkara terbaru ditampilkan">
+                                <?php foreach ($limitChoices as $lc) : ?>
+                                    <option value="<?php echo (int) $lc; ?>" <?php selected($defaultLimit, $lc); ?>><?php echo (int) $lc; ?> perkara</option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                    </div>
                     <div class="pa-slp-pills">
                         <button type="button" class="pa-slp-pill is-active" data-klas="">Semua (<?php echo count($items); ?>)</button>
                         <?php foreach ($topKlas as $kl) : ?>
@@ -239,11 +266,11 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($items as $it) :
+                            <?php foreach ($items as $rowIdx => $it) :
                                 $isDone = (bool) preg_match('/(minutasi|putus|selesai|cabut)/i', $it['status']);
                                 $searchHay = strtolower($it['nomor'] . ' ' . $it['klasifikasi'] . ' ' . $it['pihak'] . ' ' . $it['status'] . ' ' . $it['tanggal']);
                             ?>
-                                <tr data-search="<?php echo esc_attr($searchHay); ?>" data-klas="<?php echo esc_attr(strtolower($it['klasifikasi'])); ?>">
+                                <tr data-search="<?php echo esc_attr($searchHay); ?>" data-klas="<?php echo esc_attr(strtolower($it['klasifikasi'])); ?>"<?php echo ($rowIdx >= $defaultLimit) ? ' style="display:none;"' : ''; ?>>
                                     <td>
                                         <span class="pa-slp-no"><?php echo esc_html($it['nomor']); ?></span>
                                         <span class="pa-slp-date"><?php echo esc_html($it['tanggal']); ?></span>
@@ -267,7 +294,7 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
 
                 <div class="pa-slp-foot">
                     <span>Sumber: Sistem Informasi Penelusuran Perkara (SIPP) · Diperbarui <?php echo esc_html((string) $data['fetched_at']); ?></span>
-                    <span class="pa-slp-count">Menampilkan <?php echo count($items); ?> perkara terbaru</span>
+                    <span class="pa-slp-count">Menampilkan <?php echo (int) $shownInit; ?> dari <?php echo count($items); ?> perkara terbaru</span>
                 </div>
 
                 <script>
@@ -275,23 +302,37 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                     var root = document.getElementById(<?php echo wp_json_encode($uid); ?>);
                     if (!root) return;
                     var inp = root.querySelector('.pa-slp-search');
+                    var limSel = root.querySelector('.pa-slp-limit');
                     var pills = root.querySelectorAll('.pa-slp-pill');
                     var rows = root.querySelectorAll('tbody tr');
                     var cntEl = root.querySelector('.pa-slp-count');
                     var curKlas = '';
+                    var defaultLim = <?php echo (int) $defaultLimit; ?>;
                     function filter() {
                         var q = (inp ? inp.value : '').trim().toLowerCase();
+                        var curLimit = limSel ? (parseInt(limSel.value, 10) || defaultLim) : defaultLim;
                         var vis = 0;
+                        var matched = 0;
                         rows.forEach(function(tr){
                             var okQ = !q || (tr.getAttribute('data-search') || '').indexOf(q) !== -1;
                             var okK = !curKlas || (tr.getAttribute('data-klas') || '') === curKlas;
-                            var show = okQ && okK;
-                            tr.style.display = show ? '' : 'none';
-                            if (show) vis++;
+                            if (okQ && okK) {
+                                matched++;
+                                var show = vis < curLimit;
+                                tr.style.display = show ? '' : 'none';
+                                if (show) vis++;
+                            } else {
+                                tr.style.display = 'none';
+                            }
                         });
-                        if (cntEl) cntEl.textContent = 'Menampilkan ' + vis + ' perkara';
+                        if (cntEl) {
+                            cntEl.textContent = (q || curKlas)
+                                ? ('Menampilkan ' + vis + ' dari ' + matched + ' perkara cocok')
+                                : ('Menampilkan ' + vis + ' dari ' + rows.length + ' perkara terbaru');
+                        }
                     }
                     if (inp) inp.addEventListener('input', filter);
+                    if (limSel) limSel.addEventListener('change', filter);
                     pills.forEach(function(btn){
                         btn.addEventListener('click', function(){
                             pills.forEach(function(b){ b.classList.remove('is-active'); });

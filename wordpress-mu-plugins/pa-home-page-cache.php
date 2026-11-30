@@ -139,14 +139,50 @@ function pa_home_page_cache_mark_stale(): void {
         }
     }
 }
+function pa_home_page_cache_purge_now(): void {
+    if (function_exists('pa_sinova_purge_html_cache_files')) {
+        pa_sinova_purge_html_cache_files();
+        return;
+    }
+    $home = WP_CONTENT_DIR . '/cache/pa-homepage.html';
+    if (is_file($home)) {
+        @unlink($home);
+    }
+    $pagesDir = pa_home_page_cache_pages_dir();
+    if (is_dir($pagesDir)) {
+        $files = @glob($pagesDir . '/page-*.html');
+        if (is_array($files)) {
+            foreach ($files as $f) {
+                if (is_file($f)) {
+                    @unlink($f);
+                }
+            }
+        }
+    }
+}
+
 add_action('save_post', 'pa_home_page_cache_mark_stale');
-add_action('updated_post_meta', static function ($metaId, $objectId, $metaKey) {
-    if (in_array((string) $metaKey, array('_elementor_data', '_pa_kd_blocks', '_pa_kd_builder_json', '_pa_page_embed_url', '_pa_page_embed_mode', '_pa_page_embed_height'), true)) {
+$pa_meta_cache_purge_cb = static function ($metaId, $objectId, $metaKey) {
+    $key = (string) $metaKey;
+    if (in_array($key, array('_elementor_edit_mode', '_wp_page_template'), true)) {
+        pa_home_page_cache_purge_now();
+    } elseif (in_array($key, array('_elementor_data', '_pa_kd_blocks', '_pa_kd_builder_json', '_pa_page_embed_url', '_pa_page_embed_mode', '_pa_page_embed_height', '_pa_page_embed_html'), true)) {
         pa_home_page_cache_mark_stale();
     }
+};
+add_action('added_post_meta', $pa_meta_cache_purge_cb, 10, 3);
+add_action('updated_post_meta', $pa_meta_cache_purge_cb, 10, 3);
+add_action('deleted_post_meta', static function ($metaIds, $objectId, $metaKey) {
+    if (in_array((string) $metaKey, array('_elementor_edit_mode', '_wp_page_template', '_et_pb_use_builder', '_fl_builder_enabled'), true)) {
+        pa_home_page_cache_purge_now();
+    }
 }, 10, 3);
-add_action('update_option_pa_sinova_starter_settings', 'pa_home_page_cache_mark_stale');
-add_action('update_option_pa_sinova_home_blocks', 'pa_home_page_cache_mark_stale');
+add_action('update_option_pa_sinova_starter_settings', 'pa_home_page_cache_purge_now');
+add_action('add_option_pa_sinova_home_blocks', 'pa_home_page_cache_purge_now');
+add_action('update_option_pa_sinova_home_blocks', 'pa_home_page_cache_purge_now');
+add_action('delete_option_pa_sinova_home_blocks', 'pa_home_page_cache_purge_now');
+add_action('update_option_page_on_front', 'pa_home_page_cache_purge_now');
+add_action('update_option_show_on_front', 'pa_home_page_cache_purge_now');
 add_action('wp_update_nav_menu', 'pa_home_page_cache_mark_stale');
 add_action('customize_save_after', 'pa_home_page_cache_mark_stale');
 
@@ -174,6 +210,32 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
 }
 
 (static function () {
+    // Layer 2 Anti-AI Crawler Bot & Pencarian Flood: hentikan sedini mungkin sebelum query/WordPress berjalan (hemat CPU & EP hosting).
+    if (PHP_SAPI !== 'cli' && !(defined('WP_ADMIN') && WP_ADMIN) && !(defined('DOING_CRON') && DOING_CRON)) {
+        $hasLoggedInCookie = false;
+        if (!empty($_COOKIE) && is_array($_COOKIE)) {
+            foreach (array_keys($_COOKIE) as $cName) {
+                if (strpos((string) $cName, 'wordpress_logged_in_') === 0) {
+                    $hasLoggedInCookie = true;
+                    break;
+                }
+            }
+        }
+        if (!$hasLoggedInCookie && function_exists('pa_starter_ai_bot_enabled') && pa_starter_ai_bot_enabled()
+            && function_exists('pa_starter_is_blocked_ai_bot') && pa_starter_is_blocked_ai_bot()
+        ) {
+            if (!headers_sent()) {
+                status_header(403);
+                header('Content-Type: text/plain; charset=UTF-8');
+                header('Retry-After: 86400');
+                header('X-Robots-Tag: noindex, nofollow');
+                header('X-PA-WAF-Block: ai-crawler-bot');
+            }
+            echo "403 Forbidden - AI/Scraper Crawler Blocked by PA SINOVA Anti-Bot Guard.\n";
+            exit;
+        }
+    }
+
     if (!pa_home_page_cache_is_early_eligible()) {
         return;
     }
@@ -217,7 +279,7 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             header('X-PA-Cache-Age: ' . max(0, $age));
             header('ETag: ' . $etag);
             header('Vary: Accept-Encoding');
-            header('Cache-Control: public, max-age=120, s-maxage=600, stale-while-revalidate=3600');
+            header('Cache-Control: public, max-age=60, s-maxage=120, stale-while-revalidate=300');
             header('Content-Type: text/html; charset=UTF-8');
         }
         unset($GLOBALS['pa_early_cache_html']);
@@ -258,7 +320,7 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             header('X-PA-Cache-Age: ' . max(0, $age));
             header('ETag: ' . $etag);
             header('Vary: Accept-Encoding');
-            header('Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
+            header('Cache-Control: public, max-age=30, s-maxage=60, stale-while-revalidate=120');
             header('Content-Type: text/html; charset=UTF-8');
         }
         unset($GLOBALS['pa_early_cache_html']);
@@ -283,6 +345,15 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
         $GLOBALS['pa_home_bg_revalidate'] = true;
     }
 })();
+
+if (function_exists('add_filter')) {
+    add_filter('redirect_canonical', static function ($redirectUrl) {
+        return !empty($GLOBALS['pa_home_bg_revalidate']) ? false : $redirectUrl;
+    }, 999);
+    add_filter('wp_redirect', static function ($location) {
+        return !empty($GLOBALS['pa_home_bg_revalidate']) ? false : $location;
+    }, 999);
+}
 
 function pa_home_page_cache_start(): void {
     $needStrictCsp = (!is_admin() && function_exists('pa_starter_effective_csp_mode') && pa_starter_effective_csp_mode() === 'strict');

@@ -16,6 +16,13 @@ Options -Indexes
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteRule ^\.git - [F,L]
+  # BEGIN PA SINOVA ANTI-BOT
+  # Blokir bot AI/scraper agresif di level Apache/LiteSpeed sebelum PHP & MySQL menyala (mencegah CPU 100% & Number of Process penuh).
+  # Tetap mengizinkan Googlebot, Bingbot, Lighthouse, Juru Website, WhatsApp, Telegram, Facebook, dan Twitter preview.
+  RewriteCond %{HTTP_USER_AGENT} !(Googlebot|Bingbot|DuckDuckBot|Chrome-Lighthouse|Lighthouse|PageSpeed|GTmetrix|JuruWebsite|WhatsApp|TelegramBot|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|UptimeRobot|PA-SINOVA) [NC]
+  RewriteCond %{HTTP_USER_AGENT} (Bytespider|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-Web|anthropic-ai|Amazonbot|Meta-ExternalAgent|Meta-ExternalFetcher|FacebookBot|CCBot|PerplexityBot|Google-Extended|Applebot-Extended|Diffbot|omgilibot|omgili|PetalBot|SemrushBot|AhrefsBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|Barkrowler|MegaIndex|Scrapy|cohere-ai|Timpibot|ImagesiftBot|YouBot|AI2Bot|PanguBot|VelenPublicWebCrawler|Webzio-Extended|img2dataset|TurnitinBot|YandexBot) [NC]
+  RewriteRule ^ - [F,L]
+  # END PA SINOVA ANTI-BOT
   # Aktifkan paksa HTTPS setelah sertifikat SSL domain .go.id terpasang valid:
   # RewriteCond %{HTTPS} !=on
   # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]

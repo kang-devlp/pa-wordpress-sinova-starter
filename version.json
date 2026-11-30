@@ -1,10 +1,20 @@
 {
-  "version": "2.5.6",
-  "released_at": "2026-11-29",
+  "version": "2.5.6.1",
+  "build": "20261130-1",
+  "released_at": "2026-11-30",
   "requires_php": "8.1",
   "requires_wp": "6.2",
   "tested_wp": "7.0",
   "repo": "kang-devlp/pa-wordpress-sinova-starter",
   "download_url": "https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip",
-  "changelog": "v2.5.6: Menu khusus Sematan Iframe Menu + mode Link Eksternal/Iframe Portal pada Kelola Menu & Sub-Menu, perbaikan CSP frame-src & Smart Iframe (*.go.id, Elementor, Gutenberg, Uncached) agar link seperti capaian/statistik tidak terkena 'This content is blocked', serta perbaikan Statistik Perkara 12 bulan kronologis & filter tahun."
+  "notice_title": "Pembaruan Besar PA SINOVA v2.5.6.1 Tersedia — Cukup 1 Klik, Data & Tampilan Lama Tetap Aman!",
+  "notice_badge": "PEMBARUAN RESMI PA SINOVA",
+  "notice_highlights": [
+    "Slot Visual Arsip & Smart Periode",
+    "Pembaruan Cepat Survei (Survelag)",
+    "Bagan Struktur & Kartu Beranda Kustom",
+    "Tab Tahun & Accordion Laporan Ringkas",
+    "Proteksi Anti-AI Crawler Bot (IT)"
+  ],
+  "changelog": "v2.5.6.1: Arsip Dokumen Slot Visual + Smart Periode + sticky pilihan upload + perbaikan Edit modul lama, SKM/SPAK/SPKP Gabungan + smart-hide kotak kosong, Tahun Tabs & Accordion ringkas halaman laporan, Pembaruan Cepat Survei (tempel Survelag + grafik tren + PDF), Bagan Struktur Organisasi & kustomisasi bebas Kartu Beranda / HTML kustom / Iframe Menu, Auto-Increment Urutan Data Operasional, Proteksi Anti-AI Crawler Bot 3-lapis (.htaccess + Early PHP + robots.txt), notif pembaruan 1-klik unik, & kompatibel PHP 8.1-8.4. Terima kasih kepada PA Mimika, PA Talu, PA Muara Teweh, PA Bintuhan, PA Mojokerto, PA Sumedang, dan satker PA lainnya."
 }

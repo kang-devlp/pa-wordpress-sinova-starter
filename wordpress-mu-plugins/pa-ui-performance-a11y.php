@@ -323,16 +323,25 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
 
     $satker      = function_exists('pa_sinova_satker_name') ? pa_sinova_satker_name() : (get_bloginfo('name') ?: 'Pengadilan Agama');
     $sippPortal  = trim((string) ($cfg['sipp_url'] ?? ''));
-    $tzInfoSched = function_exists('pa_sinova_timezone_info') ? pa_sinova_timezone_info() : array('zone' => 'WIB');
+    $tzInfoSched = function_exists('pa_sinova_timezone_info') ? pa_sinova_timezone_info() : array('zone' => 'WIB', 'tz' => 'Asia/Jakarta');
     $tzZoneSched = $tzInfoSched['zone'] ?? 'WIB';
+    $tzIdSched   = $tzInfoSched['tz'] ?? 'Asia/Jakarta';
     $hearingHrs  = trim((string) ($cfg['hearing_hours'] ?? ('Senin–Kamis 09.00 ' . $tzZoneSched . ' s.d. selesai')));
     $agendaUrl   = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('agenda-jadwal-persidangan') : home_url('/agenda-jadwal-persidangan/');
     $ghaibUrl    = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
     $heading     = trim((string) $cfgAtts['title']) ?: 'Jadwal Persidangan & Monitor SIPP';
     $height      = max(360, min(900, (int) $cfgAtts['height']));
-    $todayLabel  = wp_date('l, j F Y');
-    $uid         = 'pa-sched-' . substr(md5($embedUrl . $heading . (string) $totalH), 0, 6);
-    $isBelowFold = in_array((string) $cfgAtts['position'], array('after_services', 'after_welcome'), true);
+    $daysSched   = array('Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu');
+    $monsSched   = array(1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember');
+    try {
+        $nowSched   = new DateTimeImmutable('now', new DateTimeZone($tzIdSched));
+        $todayLabel = $daysSched[(int) $nowSched->format('w')] . ', ' . $nowSched->format('j') . ' ' . ($monsSched[(int) $nowSched->format('n')] ?? $nowSched->format('F')) . ' ' . $nowSched->format('Y');
+    } catch (\Throwable $e) {
+        $todayLabel = wp_date('j F Y');
+    }
+    $showAgendaTab = (!$hasSipp || $defTabReq === 'agenda');
+    $uid           = 'pa-sched-' . substr(md5($embedUrl . $heading . (string) $totalH), 0, 6);
+    $isBelowFold   = in_array((string) $cfgAtts['position'], array('after_services', 'after_welcome'), true);
 
     ob_start();
     ?>
@@ -348,10 +357,12 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
                 </div>
                 <div class="pa-sched-head-right">
                     <?php if ($hasSipp) : ?>
-                        <div class="pa-sched-tabs" role="tablist" aria-label="Mode Tampilan Jadwal Sidang">
-                            <button type="button" role="tab" id="<?php echo esc_attr($uid . '-tab-sipp'); ?>" aria-controls="<?php echo esc_attr($uid . '-panel-sipp'); ?>" aria-selected="<?php echo $activeTab === 'sipp' ? 'true' : 'false'; ?>" tabindex="<?php echo $activeTab === 'sipp' ? '0' : '-1'; ?>" class="pa-sched-tab<?php echo $activeTab === 'sipp' ? ' is-active' : ''; ?>" data-sched-tab="sipp">Layar Live SIPP</button>
-                            <button type="button" role="tab" id="<?php echo esc_attr($uid . '-tab-agenda'); ?>" aria-controls="<?php echo esc_attr($uid . '-panel-agenda'); ?>" aria-selected="<?php echo $activeTab === 'agenda' ? 'true' : 'false'; ?>" tabindex="<?php echo $activeTab === 'agenda' ? '0' : '-1'; ?>" class="pa-sched-tab<?php echo $activeTab === 'agenda' ? ' is-active' : ''; ?>" data-sched-tab="agenda">Agenda Terstruktur (<?php echo (int) $totalH; ?>)</button>
-                        </div>
+                        <?php if ($showAgendaTab) : ?>
+                            <div class="pa-sched-tabs" role="tablist" aria-label="Mode Tampilan Jadwal Sidang">
+                                <button type="button" role="tab" id="<?php echo esc_attr($uid . '-tab-sipp'); ?>" aria-controls="<?php echo esc_attr($uid . '-panel-sipp'); ?>" aria-selected="<?php echo $activeTab === 'sipp' ? 'true' : 'false'; ?>" tabindex="<?php echo $activeTab === 'sipp' ? '0' : '-1'; ?>" class="pa-sched-tab<?php echo $activeTab === 'sipp' ? ' is-active' : ''; ?>" data-sched-tab="sipp">Layar Live SIPP</button>
+                                <button type="button" role="tab" id="<?php echo esc_attr($uid . '-tab-agenda'); ?>" aria-controls="<?php echo esc_attr($uid . '-panel-agenda'); ?>" aria-selected="<?php echo $activeTab === 'agenda' ? 'true' : 'false'; ?>" tabindex="<?php echo $activeTab === 'agenda' ? '0' : '-1'; ?>" class="pa-sched-tab<?php echo $activeTab === 'agenda' ? ' is-active' : ''; ?>" data-sched-tab="agenda">Agenda Terstruktur (<?php echo (int) $totalH; ?>)</button>
+                            </div>
+                        <?php endif; ?>
                         <a class="pa-sipp-btn-open" href="<?php echo esc_url($embedUrl); ?>" target="_blank" rel="noopener noreferrer">Layar Penuh &#8599;</a>
                     <?php else : ?>
                         <a class="pa-sipp-btn-sec" href="<?php echo esc_url($ghaibUrl); ?>">Panggilan Ghaib</a>
@@ -361,7 +372,7 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
             </div>
 
             <?php if ($hasSipp) : ?>
-            <div class="pa-sched-panel" role="tabpanel" id="<?php echo esc_attr($uid . '-panel-sipp'); ?>" aria-labelledby="<?php echo esc_attr($uid . '-tab-sipp'); ?>" data-sched-panel="sipp" <?php echo $activeTab !== 'sipp' ? 'hidden' : ''; ?>>
+            <div class="pa-sched-panel" role="tabpanel" id="<?php echo esc_attr($uid . '-panel-sipp'); ?>" aria-labelledby="<?php echo esc_attr($uid . '-tab-sipp'); ?>" data-sched-panel="sipp" <?php echo ($showAgendaTab && $activeTab !== 'sipp') ? 'hidden' : ''; ?>>
                 <div class="pa-sipp-frame-wrap">
                     <iframe
                         class="pa-sipp-frame"
@@ -376,6 +387,7 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
             </div>
             <?php endif; ?>
 
+            <?php if ($showAgendaTab) : ?>
             <div class="pa-sched-panel pa-sched-agenda-panel" role="tabpanel" id="<?php echo esc_attr($uid . '-panel-agenda'); ?>" aria-labelledby="<?php echo esc_attr($hasSipp ? ($uid . '-tab-agenda') : $uid); ?>" data-sched-panel="agenda" <?php echo ($hasSipp && $activeTab !== 'agenda') ? 'hidden' : ''; ?>>
                 <div class="pa-sched-kpi-strip">
                     <div class="pa-sched-kpi">
@@ -415,6 +427,7 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
                     <p class="pa-sched-empty">Belum ada jadwal persidangan terjadwal pada hari ini. Cek agenda lengkap melalui halaman Jadwal Sidang atau portal SIPP.</p>
                 <?php endif; ?>
             </div>
+            <?php endif; ?>
 
             <div class="pa-sipp-card-foot">
                 <span>Sumber resmi: <strong><?php echo esc_html($satker); ?></strong> · Persidangan terbuka untuk umum sesuai ketentuan peradilan.</span>
@@ -590,44 +603,60 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     }
 
     if ($type === 'services') {
+        $svcSub   = trim((string) ($bCfg['subtitle'] ?? 'Akses langsung layanan elektronik, informasi berperkara, dan transparansi')) ?: 'Akses langsung layanan elektronik, informasi berperkara, dan transparansi';
+        $svgIcons = array(
+            'calendar' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+            'monitor'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+            'book'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+            'check'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2.5 2.5 0 0 1 2-2h11"/></svg>',
+            'coin'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M8 10h8M8 14h8"/></svg>',
+            'bell'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+            'users'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>',
+            'message'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+            'star'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+        );
+        $svcItems = (!empty($bCfg['items']) && is_array($bCfg['items'])) ? $bCfg['items'] : array();
+        if (empty($svcItems)) {
+            $svcItems = function_exists('pa_sinova_default_service_items') ? pa_sinova_default_service_items() : array(
+                array('slug' => 'agenda-jadwal-persidangan', 'badge' => 'Persidangan', 'title' => 'Jadwal Sidang & SIPP', 'tip' => 'Status perkara & jadwal sidang harian', 'icon_key' => 'calendar'),
+                array('slug' => 'e-court', 'badge' => 'Perkara Online', 'title' => 'Pendaftaran e-Court', 'tip' => 'Pendaftaran, panjar, & sidang elektronik', 'icon_key' => 'monitor'),
+                array('slug' => 'direktori-putusan', 'badge' => 'Putusan Resmi', 'title' => 'Direktori Putusan', 'tip' => 'Salinan putusan resmi MA RI', 'icon_key' => 'book'),
+                array('slug' => 'prosedur-berperkara', 'badge' => 'Panduan', 'title' => 'Prosedur Berperkara', 'tip' => 'Syarat & alur gugatan/permohonan', 'icon_key' => 'check'),
+                array('slug' => 'biaya-proses-berperkara', 'badge' => 'Biaya Perkara', 'title' => 'Panjar & Radius Biaya', 'tip' => 'SK panjar biaya & radius panggilan', 'icon_key' => 'coin'),
+                array('slug' => 'panggilan-ghaib', 'badge' => 'Pengumuman', 'title' => 'Panggilan Ghaib', 'tip' => 'Panggilan pihak tidak diketahui alamatnya', 'icon_key' => 'bell'),
+                array('slug' => 'biaya-prodeo', 'badge' => 'Bantuan Hukum', 'title' => 'Prodeo & Posbakum', 'tip' => 'Pembebasan biaya & bantuan hukum', 'icon_key' => 'users'),
+                array('slug' => 'akses-informasi', 'badge' => 'Layanan Publik', 'title' => 'PPID & Pengaduan', 'tip' => 'Layanan informasi publik & pengaduan', 'icon_key' => 'message'),
+            );
+        }
         ob_start();
         ?>
         <section class="pa-section-block pa-hg-flush" aria-label="<?php echo esc_attr($title ?: 'Layanan Utama'); ?>">
             <h2 class="pa-starter-heading"><?php echo esc_html(strtoupper($title ?: 'LAYANAN PERADILAN & INFORMASI PERKARA')); ?> <span class="pa-hint-i" aria-hidden="true">i</span></h2>
-            <p class="pa-starter-sub">Akses langsung layanan elektronik, informasi berperkara, dan transparansi</p>
+            <p class="pa-starter-sub"><?php echo esc_html($svcSub); ?></p>
             <div class="pa-services-grid <?php echo $w <= 8 ? 'pa-services-grid-compact' : 'pa-services-grid-8'; ?>">
-                <a class="pa-service-card" href="<?php echo esc_url($u('agenda-jadwal-persidangan')); ?>" data-pa-tip="Status perkara &amp; jadwal sidang harian">
-                    <div class="pa-svc-top"><span class="pa-svc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span><span class="pa-svc-badge">Persidangan</span></div>
-                    <strong>Jadwal Sidang &amp; SIPP</strong>
-                </a>
-                <a class="pa-service-card" href="<?php echo esc_url($u('e-court')); ?>" data-pa-tip="Pendaftaran, panjar, &amp; sidang elektronik">
-                    <div class="pa-svc-top"><span class="pa-svc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><span class="pa-svc-badge">Perkara Online</span></div>
-                    <strong>Pendaftaran e-Court</strong>
-                </a>
-                <a class="pa-service-card" href="<?php echo esc_url($u('direktori-putusan')); ?>" data-pa-tip="Salinan putusan resmi MA RI">
-                    <div class="pa-svc-top"><span class="pa-svc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span><span class="pa-svc-badge">Putusan Resmi</span></div>
-                    <strong>Direktori Putusan</strong>
-                </a>
-                <a class="pa-service-card" href="<?php echo esc_url($u('prosedur-berperkara')); ?>" data-pa-tip="Syarat &amp; alur gugatan/permohonan">
-                    <div class="pa-svc-top"><span class="pa-svc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span><span class="pa-svc-badge">Panduan</span></div>
-                    <strong>Prosedur Berperkara</strong>
-                </a>
-                <a class="pa-service-card" href="<?php echo esc_url($u('biaya-proses-berperkara')); ?>" data-pa-tip="SK panjar biaya &amp; radius panggilan">
-                    <div class="pa-svc-top"><span class="pa-svc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M8 10h8M8 14h8"/></svg></span><span class="pa-svc-badge">Biaya Perkara</span></div>
-                    <strong>Panjar &amp; Radius Biaya</strong>
-                </a>
-                <a class="pa-service-card" href="<?php echo esc_url($u('panggilan-ghaib')); ?>" data-pa-tip="Panggilan pihak tidak diketahui alamatnya">
-                    <div class="pa-svc-top"><span class="pa-svc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span><span class="pa-svc-badge">Pengumuman</span></div>
-                    <strong>Panggilan Ghaib</strong>
-                </a>
-                <a class="pa-service-card" href="<?php echo esc_url($u('biaya-prodeo')); ?>" data-pa-tip="Pembebasan biaya &amp; bantuan hukum">
-                    <div class="pa-svc-top"><span class="pa-svc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg></span><span class="pa-svc-badge">Bantuan Hukum</span></div>
-                    <strong>Prodeo &amp; Posbakum</strong>
-                </a>
-                <a class="pa-service-card" href="<?php echo esc_url($u('akses-informasi')); ?>" data-pa-tip="Layanan informasi publik &amp; pengaduan">
-                    <div class="pa-svc-top"><span class="pa-svc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="pa-svc-badge">Layanan Publik</span></div>
-                    <strong>PPID &amp; Pengaduan</strong>
-                </a>
+                <?php foreach ($svcItems as $it) :
+                    $itUrlRaw = trim((string) ($it['url'] ?? ''));
+                    $itSlug   = sanitize_key((string) ($it['slug'] ?? ''));
+                    $itHref   = $itUrlRaw !== '' ? $itUrlRaw : ($itSlug !== '' ? $u($itSlug) : '#');
+                    $itTitle  = trim((string) ($it['title'] ?? 'Layanan'));
+                    $itBadge  = trim((string) ($it['badge'] ?? 'Layanan'));
+                    $itTip    = trim((string) ($it['tip'] ?? ''));
+                    $itImg    = esc_url_raw(trim((string) ($it['image_url'] ?? '')), array('http', 'https'));
+                    $itIcon   = (string) ($svgIcons[$it['icon_key'] ?? 'star'] ?? $svgIcons['star']);
+                    $itBlank  = !empty($it['new_tab']);
+                ?>
+                    <a class="pa-service-card" href="<?php echo esc_url($itHref); ?>"<?php echo $itTip !== '' ? ' data-pa-tip="' . esc_attr($itTip) . '"' : ''; ?><?php echo $itBlank ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
+                        <div class="pa-svc-top">
+                            <?php if ($itImg !== '') : ?>
+                                <span class="pa-svc-icon has-img" aria-hidden="true"><img src="<?php echo esc_url($itImg); ?>" alt="" loading="lazy" decoding="async"></span>
+                            <?php else : ?>
+                                <span class="pa-svc-icon" aria-hidden="true"><?php echo $itIcon; ?></span>
+                            <?php endif; ?>
+                            <?php if ($itBadge !== '') : ?><span class="pa-svc-badge"><?php echo esc_html($itBadge); ?></span><?php endif; ?>
+                        </div>
+                        <strong><?php echo esc_html($itTitle); ?></strong>
+                    </a>
+                <?php endforeach; ?>
             </div>
         </section>
         <?php
@@ -704,20 +733,46 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     }
 
     if ($type === 'directory') {
+        $dirSub   = trim((string) ($bCfg['subtitle'] ?? 'Laporan keuangan, kinerja, biaya perkara, dan survei pelayanan.')) ?: 'Laporan keuangan, kinerja, biaya perkara, dan survei pelayanan.';
+        $dirItems = (!empty($bCfg['items']) && is_array($bCfg['items'])) ? $bCfg['items'] : array();
+        if (empty($dirItems)) {
+            $dirItems = function_exists('pa_sinova_default_directory_items') ? pa_sinova_default_directory_items() : array(
+                array('slug' => 'lra', 'badge' => 'Keuangan', 'title' => 'Realisasi Anggaran (LRA)', 'tip' => 'Realisasi anggaran bulanan DIPA 01 & 04'),
+                array('slug' => 'dipa', 'badge' => 'Anggaran', 'title' => 'Dokumen DIPA 01 & 04', 'tip' => 'Dokumen DIPA & realisasi tahunan'),
+                array('slug' => 'biaya-perkara', 'badge' => 'Kepaniteraan', 'title' => 'Biaya Perkara (LIPA 7)', 'tip' => 'LIPA 7A, 7B, & 7C'),
+                array('slug' => 'lkjip', 'badge' => 'Kinerja', 'title' => 'Laporan Kinerja (LKJiP)', 'tip' => 'Akuntabilitas kinerja instansi'),
+                array('slug' => 'lhkpn', 'badge' => 'Kepatuhan', 'title' => 'Pelaporan LHKPN & ASN', 'tip' => 'Kepatuhan LHKPN pejabat'),
+                array('slug' => 'survei-pelayanan', 'badge' => 'Survei', 'title' => 'Survei SKM/SPAK/SPKP', 'tip' => 'SKM, SPAK, & SPKP per triwulan'),
+            );
+        }
         ob_start();
         ?>
         <div class="pa-hub-shortcuts pa-hg-fullh">
             <div class="pa-hub-shortcuts-head">
                 <h3><?php echo esc_html($title ?: 'Direktori Transparansi & Dokumen Publik'); ?> <span class="pa-hint-i" aria-hidden="true">i</span></h3>
-                <p>Laporan keuangan, kinerja, biaya perkara, dan survei pelayanan.</p>
+                <p><?php echo esc_html($dirSub); ?></p>
             </div>
             <div class="pa-shortcut-grid">
-                <a class="pa-shortcut-item" href="<?php echo esc_url($u('lra')); ?>" data-pa-tip="Realisasi anggaran bulanan DIPA 01 &amp; 04"><span>Keuangan</span><strong>Realisasi Anggaran (LRA)</strong></a>
-                <a class="pa-shortcut-item" href="<?php echo esc_url($u('dipa')); ?>" data-pa-tip="Dokumen DIPA &amp; realisasi tahunan"><span>Anggaran</span><strong>Dokumen DIPA 01 &amp; 04</strong></a>
-                <a class="pa-shortcut-item" href="<?php echo esc_url($u('biaya-perkara')); ?>" data-pa-tip="LIPA 7A, 7B, &amp; 7C"><span>Kepaniteraan</span><strong>Biaya Perkara (LIPA 7)</strong></a>
-                <a class="pa-shortcut-item" href="<?php echo esc_url($u('lkjip')); ?>" data-pa-tip="Akuntabilitas kinerja instansi"><span>Kinerja</span><strong>Laporan Kinerja (LKJiP)</strong></a>
-                <a class="pa-shortcut-item" href="<?php echo esc_url($u('lhkpn')); ?>" data-pa-tip="Kepatuhan LHKPN pejabat"><span>Kepatuhan</span><strong>Pelaporan LHKPN &amp; ASN</strong></a>
-                <a class="pa-shortcut-item" href="<?php echo esc_url($u('survei-pelayanan')); ?>" data-pa-tip="SKM, SPAK, &amp; SPKP per triwulan"><span>Survei</span><strong>Survei SKM/SPAK/SPKP</strong></a>
+                <?php foreach ($dirItems as $di) :
+                    $diUrlRaw = trim((string) ($di['url'] ?? ''));
+                    $diSlug   = sanitize_key((string) ($di['slug'] ?? ''));
+                    $diHref   = $diUrlRaw !== '' ? $diUrlRaw : ($diSlug !== '' ? $u($diSlug) : '#');
+                    $diTitle  = trim((string) ($di['title'] ?? 'Dokumen'));
+                    $diBadge  = trim((string) ($di['badge'] ?? 'Dokumen'));
+                    $diTip    = trim((string) ($di['tip'] ?? ''));
+                    $diImg    = esc_url_raw(trim((string) ($di['image_url'] ?? '')), array('http', 'https'));
+                    $diBlank  = !empty($di['new_tab']);
+                ?>
+                    <a class="pa-shortcut-item<?php echo $diImg !== '' ? ' has-thumb' : ''; ?>" href="<?php echo esc_url($diHref); ?>"<?php echo $diTip !== '' ? ' data-pa-tip="' . esc_attr($diTip) . '"' : ''; ?><?php echo $diBlank ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
+                        <?php if ($diImg !== '') : ?>
+                            <img class="pa-sc-thumb" src="<?php echo esc_url($diImg); ?>" alt="" loading="lazy" decoding="async">
+                        <?php endif; ?>
+                        <div class="pa-sc-txt">
+                            <?php if ($diBadge !== '') : ?><span><?php echo esc_html($diBadge); ?></span><?php endif; ?>
+                            <strong><?php echo esc_html($diTitle); ?></strong>
+                        </div>
+                    </a>
+                <?php endforeach; ?>
             </div>
         </div>
         <?php
@@ -918,8 +973,9 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                 $bodyOut = function_exists('pa_sinova_convert_https_iframes_to_shortcode')
                     ? pa_sinova_convert_https_iframes_to_shortcode($body)
                     : $body;
+                $isRawHtml = !empty($bCfg['raw_html']);
             ?>
-                <div class="pa-custom-body"><?php echo do_shortcode(wp_kses_post(wpautop($bodyOut))); ?></div>
+                <div class="pa-custom-body"><?php echo $isRawHtml ? do_shortcode($bodyOut) : do_shortcode(wp_kses_post(wpautop($bodyOut))); ?></div>
             <?php endif; ?>
             <?php if ($embedUrl !== '') : ?>
                 <?php if (function_exists('pa_sinova_render_smart_iframe')) : ?>
@@ -938,6 +994,65 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     return '';
 }
 
+function pa_sinova_normalize_home_grid_slots(array $items): array {
+    if (empty($items)) {
+        return array();
+    }
+    usort($items, static function (array $a, array $b): int {
+        return ($a['y'] !== $b['y']) ? ($a['y'] <=> $b['y']) : ($a['x'] <=> $b['x']);
+    });
+
+    $overlaps = static function (array $a, array $b): bool {
+        return $a['x'] < ($b['x'] + $b['w'])
+            && ($a['x'] + $a['w']) > $b['x']
+            && $a['y'] < ($b['y'] + $b['h'])
+            && ($a['y'] + $a['h']) > $b['y'];
+    };
+
+    $placed = array();
+    foreach ($items as $item) {
+        $safety = 0;
+        while ($safety++ < 100) {
+            $blocker = null;
+            foreach ($placed as $p) {
+                if ($overlaps($item, $p)) {
+                    $blocker = $p;
+                    break;
+                }
+            }
+            if ($blocker === null) {
+                break;
+            }
+            $item['y'] = $blocker['y'] + $blocker['h'];
+        }
+        $placed[] = $item;
+    }
+
+    $maxRow = 1;
+    foreach ($placed as $p) {
+        $maxRow = max($maxRow, $p['y'] + $p['h'] - 1);
+    }
+    for ($r = $maxRow; $r >= 1; $r--) {
+        $covered = false;
+        foreach ($placed as $p) {
+            if ($p['y'] <= $r && $r < ($p['y'] + $p['h'])) {
+                $covered = true;
+                break;
+            }
+        }
+        if (!$covered) {
+            foreach ($placed as &$pRef) {
+                if ($pRef['y'] > $r) {
+                    $pRef['y']--;
+                }
+            }
+            unset($pRef);
+        }
+    }
+
+    return $placed;
+}
+
 function pa_sinova_render_beranda(): string {
     $cfg       = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $blocks    = function_exists('pa_sinova_get_home_blocks') ? pa_sinova_get_home_blocks() : array();
@@ -947,6 +1062,30 @@ function pa_sinova_render_beranda(): string {
     $tickLen   = function_exists('mb_strlen') ? mb_strlen($tickerTxt, 'UTF-8') : strlen($tickerTxt);
     $tickDur   = max(18, min(65, (int) round(max(40, $tickLen) * 0.24)));
     $ghaibUrl  = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
+
+    $slots = array();
+    foreach ($blocks as $blk) {
+        if (empty($blk['enabled'])) {
+            continue;
+        }
+        $html = pa_sinova_render_home_block_item($blk, $cfg);
+        if ($html === '') {
+            continue;
+        }
+        $w = max(2, min(12, (int) ($blk['w'] ?? 12)));
+        $x = max(1, min(13 - $w, (int) ($blk['x'] ?? 1)));
+        $y = max(1, min(40, (int) ($blk['y'] ?? 1)));
+        $h = max(1, min(4, (int) ($blk['h'] ?? 1)));
+        $slots[] = array(
+            'x'          => $x,
+            'y'          => $y,
+            'w'          => $w,
+            'h'          => $h,
+            'html'       => $html,
+            'narrow_cls' => ($w <= 6) ? ' pa-hg-narrow' : (($w <= 8) ? ' pa-hg-medium' : ' pa-hg-wide'),
+        );
+    }
+    $slots = pa_sinova_normalize_home_grid_slots($slots);
 
     ob_start();
     ?>
@@ -966,22 +1105,9 @@ function pa_sinova_render_beranda(): string {
         <?php endif; ?>
 
         <div class="pa-home-grid-12">
-            <?php foreach ($blocks as $blk) :
-                if (empty($blk['enabled'])) {
-                    continue;
-                }
-                $html = pa_sinova_render_home_block_item($blk, $cfg);
-                if ($html === '') {
-                    continue;
-                }
-                $x = max(1, min(12, (int) ($blk['x'] ?? 1)));
-                $y = max(1, min(40, (int) ($blk['y'] ?? 1)));
-                $w = max(2, min(12, (int) ($blk['w'] ?? 12)));
-                $h = max(1, min(4, (int) ($blk['h'] ?? 1)));
-                $narrowCls = ($w <= 6) ? ' pa-hg-narrow' : (($w <= 8) ? ' pa-hg-medium' : ' pa-hg-wide');
-            ?>
-                <div class="pa-hg-slot<?php echo esc_attr($narrowCls); ?>" style="--pa-gx:<?php echo (int) $x; ?>;--pa-gy:<?php echo (int) $y; ?>;--pa-gw:<?php echo (int) $w; ?>;--pa-gh:<?php echo (int) $h; ?>;">
-                    <?php echo $html; ?>
+            <?php foreach ($slots as $slot) : ?>
+                <div class="pa-hg-slot<?php echo esc_attr($slot['narrow_cls']); ?>" style="--pa-gx:<?php echo (int) $slot['x']; ?>;--pa-gy:<?php echo (int) $slot['y']; ?>;--pa-gw:<?php echo (int) $slot['w']; ?>;--pa-gh:<?php echo (int) $slot['h']; ?>;">
+                    <?php echo $slot['html']; ?>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -2196,9 +2322,14 @@ html[data-pa-theme="dark"] .pa-ticker-link { color: #E5C158 !important; }
 .pa-service-card:hover,
 .pa-service-card:focus-visible { transform: translateY(-4px); border-color: #C9A227; box-shadow: 0 12px 26px rgba(4, 57, 39, 0.14); z-index: 40; }
 .pa-svc-top { display: flex; align-items: center; justify-content: space-between; }
-.pa-svc-icon { width: 34px; height: 34px; border-radius: 9px; background: #ecfdf5; color: #056e4f; display: inline-flex; align-items: center; justify-content: center; transition: background-color 0.18s ease, color 0.18s ease; }
+.pa-svc-icon { width: 34px; height: 34px; border-radius: 9px; background: #ecfdf5; color: #056e4f; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; transition: background-color 0.18s ease, color 0.18s ease; }
 .pa-service-card:hover .pa-svc-icon { background: #056e4f; color: #E5C158; }
 .pa-svc-icon svg { width: 18px; height: 18px; }
+.pa-svc-icon.has-img { background: #f8fafc; border: 1px solid #cbd5e1; padding: 2px; box-sizing: border-box; }
+.pa-svc-icon.has-img img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; display: block; }
+.pa-shortcut-item.has-thumb { flex-direction: row; align-items: center; gap: 10px; }
+.pa-sc-thumb { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; border: 1px solid #cbd5e1; flex-shrink: 0; }
+.pa-sc-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pa-svc-badge { padding: 2px 8px; border-radius: 999px; background: #f8fafc; border: 1px solid #cbd5e1; color: #043927; font-size: 10.5px; font-weight: 800; }
 .pa-service-card strong { font-size: 14.5px; color: #043927; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .pa-service-card strong::after { content: "→"; font-size: 13px; color: #C9A227; opacity: 0.5; transition: transform 0.18s ease, opacity 0.18s ease; }
@@ -3756,7 +3887,81 @@ html[data-pa-theme="dark"] .pa-cmdk-foot kbd { background: #182a20; border-color
 }
 .pa-feed-item > a:hover .pa-feed-title { color: #056e4f; text-decoration: underline; }
 .pa-feed-ext { font-size: 12px; font-weight: 800; color: #C9A227; flex-shrink: 0; align-self: center; margin-left: auto; }
+.pa-ann-compact { display: flex; flex-direction: column; }
 .pa-ann-compact .pa-feed-list { max-height: none; overflow-y: visible; padding: 4px 2px; }
+.pa-ann-spotlight {
+    margin: 10px 11px 6px;
+    border: 1px solid #d5e6dc;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #f8fcfa;
+    transition: border-color .16s ease, box-shadow .16s ease;
+}
+.pa-ann-compact .pa-ann-spotlight { margin: 8px 0 6px; }
+.pa-ann-spotlight:hover { border-color: #056e4f; box-shadow: 0 6px 16px rgba(5, 110, 79, 0.1); }
+.pa-ann-spotlight > a { display: block; text-decoration: none !important; color: inherit; }
+.pa-ann-spot-media {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    max-height: 185px;
+    width: 100%;
+    overflow: hidden;
+    background: linear-gradient(135deg, #033022 0%, #056e4f 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.pa-ann-spot-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pa-ann-spot-ph {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    color: #ecfdf5;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 12px;
+    text-align: center;
+}
+.pa-ann-spot-ph-ico { font-size: 28px; line-height: 1; }
+.pa-ann-spot-badge {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(2, 44, 34, 0.88);
+    border: 1px solid rgba(229, 193, 88, 0.65);
+    color: #E5C158;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+}
+.pa-ann-spot-body { padding: 10px 12px 12px; text-align: left; }
+.pa-ann-spot-title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 13.5px;
+    font-weight: 800;
+    line-height: 1.38;
+    color: var(--pa-text, #0f172a);
+}
+.pa-ann-spotlight:hover .pa-ann-spot-title { color: #056e4f; }
+.pa-ann-spot-ex {
+    margin: 5px 0 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--pa-muted, #475569);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
 .pa-feed-empty { padding: 12px 4px; font-size: 12.5px; color: var(--pa-muted, #64748b); }
 
 /* Modul Data Operasional Terstruktur (Pegawai, Sidang, Ghaib, Statistik) */
@@ -4061,7 +4266,11 @@ html[data-pa-theme="dark"] .pa-cmdk-item small,
 html[data-pa-theme="dark"] .pa-kpi-box span { color: #cbd5e1; }
 html[data-pa-theme="dark"] .pa-kpi-box strong,
 html[data-pa-theme="dark"] .pa-cmdk-item strong { color: #E5C158; }
-html[data-pa-theme="dark"] .pa-feed-item > a:hover .pa-feed-title { color: #6ee7b7; }
+html[data-pa-theme="dark"] .pa-feed-item > a:hover .pa-feed-title,
+html[data-pa-theme="dark"] .pa-ann-spotlight:hover .pa-ann-spot-title { color: #6ee7b7; }
+html[data-pa-theme="dark"] .pa-ann-spotlight { background: #182a20; border-color: #2c4c3b; }
+html[data-pa-theme="dark"] .pa-ann-spot-title { color: #f0fdf4; }
+html[data-pa-theme="dark"] .pa-ann-spot-ex { color: #cbd5e1; }
 html[data-pa-theme="dark"] .pa-ops-badge { background: rgba(110, 231, 183, 0.14); color: #6ee7b7; }
 html[data-pa-theme="dark"] .pa-cmdk-badge { background: rgba(229, 193, 88, 0.2); color: #fcd34d; }
 
@@ -4164,71 +4373,89 @@ html[data-pa-theme="dark"] .pa-cmdk-badge { background: rgba(229, 193, 88, 0.2);
 }
 .pa-dirput-search button:hover { filter: brightness(0.95); }
 .pa-dirput-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-    gap: 12px;
-}
-.pa-hg-narrow .pa-dirput-list { grid-template-columns: 1fr; }
-.pa-dirput-item {
-    border: 1px solid #e2ece6;
-    border-radius: 12px;
-    background: #f8fcfa;
-    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
-}
-.pa-dirput-item:hover {
-    border-color: var(--pa-green, #056e4f);
-    box-shadow: 0 6px 16px rgba(5, 110, 79, 0.10);
-    transform: translateY(-2px);
-}
-.pa-dirput-item > a {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 14px;
-    height: 100%;
-    text-decoration: none;
-    color: inherit;
+    border: 1px solid #e2ece6;
+    border-radius: 12px;
+    background: #ffffff;
+    overflow: hidden;
 }
-.pa-dirput-item-top {
+.pa-dirput-item {
+    border-bottom: 1px solid #e6efe9;
+    background: transparent;
+    transition: background-color .15s ease;
+}
+.pa-dirput-item:last-child { border-bottom: 0; }
+.pa-dirput-item:hover { background: #f4faf7; }
+.pa-dirput-item > a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px 14px;
+    text-decoration: none !important;
+    color: inherit;
+    text-align: left;
+}
+.pa-dirput-row-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.pa-dirput-row-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
 }
 .pa-dirput-badge {
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 800;
-    letter-spacing: 0.06em;
-    padding: 2px 8px;
+    letter-spacing: 0.05em;
+    padding: 2px 7px;
     border-radius: 999px;
     background: #043927;
     color: #E5C158;
+    white-space: nowrap;
 }
 .pa-dirput-date {
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
     color: #64748b;
+    white-space: nowrap;
 }
 .pa-dirput-title {
-    font-size: 14px;
-    line-height: 1.4;
+    font-size: 13.5px;
+    line-height: 1.38;
     color: #0f172a;
     font-weight: 700;
     overflow-wrap: anywhere;
 }
+.pa-dirput-item:hover .pa-dirput-title { color: #056e4f; text-decoration: underline; }
 .pa-dirput-ex {
     margin: 0;
-    font-size: 12.5px;
-    line-height: 1.5;
+    font-size: 12px;
+    line-height: 1.4;
     color: #475569;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .pa-dirput-cta {
-    margin-top: auto;
-    padding-top: 6px;
+    flex-shrink: 0;
     font-size: 12px;
     font-weight: 700;
     color: var(--pa-green, #056e4f);
+    white-space: nowrap;
+}
+@media(max-width:600px){
+    .pa-dirput-item > a { flex-direction: column; align-items: flex-start; gap: 6px; }
+    .pa-dirput-ex { white-space: normal; }
 }
 .pa-dirput-fallback {
     grid-column: 1 / -1;
@@ -4273,7 +4500,9 @@ html[data-pa-theme="dark"] .pa-dirput-head h3,
 html[data-pa-theme="dark"] .pa-dirput-title,
 html[data-pa-theme="dark"] .pa-dirput-fb-body strong { color: #f0fdf4; }
 html[data-pa-theme="dark"] .pa-dirput-kicker { background: rgba(110, 231, 183, 0.14); border-color: #2e5b47; color: #6ee7b7; }
-html[data-pa-theme="dark"] .pa-dirput-item { background: #182a20; border-color: #2c4c3b; }
+html[data-pa-theme="dark"] .pa-dirput-list { background: #182a20; border-color: #2c4c3b; }
+html[data-pa-theme="dark"] .pa-dirput-item { background: transparent; border-color: #254032; }
+html[data-pa-theme="dark"] .pa-dirput-item:hover { background: #1e3529; }
 html[data-pa-theme="dark"] .pa-dirput-ex,
 html[data-pa-theme="dark"] .pa-dirput-date,
 html[data-pa-theme="dark"] .pa-dirput-fb-body p { color: #cbd5e1; }
@@ -5257,50 +5486,144 @@ add_action('wp_footer', static function () {
     }
 
     // Hydrate Official RSS Feeds via DOM API (Trusted Types Safe)
+    function makeFeedLi(it, phIco){
+        var li = document.createElement('li');
+        li.className = 'pa-feed-item';
+        var a = document.createElement('a');
+        a.setAttribute('href', safeHref(it.link || it.url));
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+        if(it.title) a.setAttribute('title', it.title);
+        var th = document.createElement('span');
+        if(it.thumb && safeHref(it.thumb) !== '#'){
+            th.className = 'pa-feed-thumb';
+            var im = document.createElement('img');
+            im.setAttribute('src', safeHref(it.thumb));
+            im.setAttribute('alt', '');
+            im.setAttribute('loading', 'lazy');
+            im.setAttribute('decoding', 'async');
+            th.appendChild(im);
+        } else {
+            th.className = 'pa-feed-thumb pa-feed-thumb-ph';
+            th.setAttribute('aria-hidden', 'true');
+            th.textContent = phIco || '📰';
+        }
+        a.appendChild(th);
+        var contentSpan = document.createElement('span');
+        contentSpan.className = 'pa-feed-content';
+        var dtTxt = it.date_label || it.date || '';
+        if(dtTxt){
+            var dt = document.createElement('span');
+            dt.className = 'pa-feed-date';
+            dt.textContent = String(dtTxt).replace(/\s+\d{4}$/, '').trim();
+            contentSpan.appendChild(dt);
+        }
+        var ttl = document.createElement('span');
+        ttl.className = 'pa-feed-title';
+        ttl.textContent = it.title || '';
+        contentSpan.appendChild(ttl);
+        a.appendChild(contentSpan);
+        var ext = document.createElement('span');
+        ext.className = 'pa-feed-ext';
+        ext.setAttribute('aria-hidden', 'true');
+        ext.textContent = '↗';
+        a.appendChild(ext);
+        li.appendChild(a);
+        return li;
+    }
+    function makeSpotEl(it, phIco, phLbl){
+        var art = document.createElement('article');
+        art.className = 'pa-ann-spotlight';
+        var a = document.createElement('a');
+        a.setAttribute('href', safeHref(it.link || it.url));
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+        if(it.title) a.setAttribute('title', it.title);
+        var med = document.createElement('div');
+        var hasTh = it.thumb && safeHref(it.thumb) !== '#';
+        med.className = 'pa-ann-spot-media' + (hasTh ? '' : ' is-placeholder');
+        if(hasTh){
+            var im = document.createElement('img');
+            im.setAttribute('src', safeHref(it.thumb));
+            im.setAttribute('alt', '');
+            im.setAttribute('loading', 'lazy');
+            im.setAttribute('decoding', 'async');
+            med.appendChild(im);
+        } else {
+            var ph = document.createElement('div');
+            ph.className = 'pa-ann-spot-ph';
+            ph.setAttribute('aria-hidden', 'true');
+            var ico = document.createElement('span');
+            ico.className = 'pa-ann-spot-ph-ico';
+            ico.textContent = phIco;
+            var lbl = document.createElement('span');
+            lbl.textContent = phLbl;
+            ph.appendChild(ico);
+            ph.appendChild(lbl);
+            med.appendChild(ph);
+        }
+        var bdg = document.createElement('span');
+        bdg.className = 'pa-ann-spot-badge';
+        var dtTxt = it.date_label || it.date || '';
+        bdg.textContent = 'TERBARU' + (dtTxt ? ' · ' + dtTxt : '');
+        med.appendChild(bdg);
+        var body = document.createElement('div');
+        body.className = 'pa-ann-spot-body';
+        var ttl = document.createElement('strong');
+        ttl.className = 'pa-ann-spot-title';
+        ttl.textContent = it.title || '';
+        body.appendChild(ttl);
+        if(it.excerpt){
+            var ex = document.createElement('p');
+            ex.className = 'pa-ann-spot-ex';
+            ex.textContent = it.excerpt;
+            body.appendChild(ex);
+        }
+        a.appendChild(med);
+        a.appendChild(body);
+        art.appendChild(a);
+        return art;
+    }
+
     var feedSec = document.querySelector('.pa-feeds-section[data-pa-feeds-hydrate="1"]');
-    if(feedSec && window.fetch){
-        var fLimit = parseInt(feedSec.getAttribute('data-pa-feeds-limit') || '4', 10) || 4;
+    var annSec = document.querySelector('.pa-ann-compact[data-pa-ann-hydrate="1"]');
+    if((feedSec || annSec) && window.fetch){
         fetch(<?php echo wp_json_encode(rest_url('pa-portal/v1/official-feeds')); ?>, { credentials: 'same-origin' })
             .then(function(r){ return r.ok ? r.json() : null; })
             .then(function(d){
                 if(!d) return;
-                function paintList(elId, arr){
-                    var ul = document.getElementById(elId);
-                    if(!ul || !Array.isArray(arr) || !arr.length) return;
-                    var frag = document.createDocumentFragment();
-                    arr.slice(0, fLimit).forEach(function(it){
-                        var li = document.createElement('li');
-                        li.className = 'pa-feed-item';
-                        var a = document.createElement('a');
-                        a.setAttribute('href', safeHref(it.link));
-                        a.setAttribute('target', '_blank');
-                        a.setAttribute('rel', 'noopener noreferrer');
-                        if(it.title) a.setAttribute('title', it.title);
-                        var contentSpan = document.createElement('span');
-                        contentSpan.className = 'pa-feed-content';
-                        if(it.date_label){
-                            var dt = document.createElement('span');
-                            dt.className = 'pa-feed-date';
-                            dt.textContent = String(it.date_label).replace(/\s+\d{4}$/, '').trim();
-                            contentSpan.appendChild(dt);
+                if(feedSec){
+                    var fLimit = parseInt(feedSec.getAttribute('data-pa-feeds-limit') || '4', 10) || 4;
+                    function paintFull(spotId, listId, arr, phIco, phLbl){
+                        if(!Array.isArray(arr) || !arr.length) return;
+                        var sp = document.getElementById(spotId);
+                        if(sp) sp.replaceChildren(makeSpotEl(arr[0], phIco, phLbl));
+                        var ul = document.getElementById(listId);
+                        if(ul){
+                            var frag = document.createDocumentFragment();
+                            arr.slice(1, fLimit).forEach(function(it){ frag.appendChild(makeFeedLi(it, phIco)); });
+                            ul.replaceChildren(frag);
                         }
-                        var ttl = document.createElement('span');
-                        ttl.className = 'pa-feed-title';
-                        ttl.textContent = it.title || '';
-                        contentSpan.appendChild(ttl);
-                        a.appendChild(contentSpan);
-                        var ext = document.createElement('span');
-                        ext.className = 'pa-feed-ext';
-                        ext.setAttribute('aria-hidden', 'true');
-                        ext.textContent = '↗';
-                        a.appendChild(ext);
-                        li.appendChild(a);
-                        frag.appendChild(li);
-                    });
-                    ul.replaceChildren(frag);
+                    }
+                    paintFull('pa-feed-spot-ma', 'pa-feed-list-ma', d.ma, '⚖', 'Mahkamah Agung RI');
+                    paintFull('pa-feed-spot-badilag', 'pa-feed-list-badilag', d.badilag, '🏛', 'Ditjen Badilag MA RI');
                 }
-                paintList('pa-feed-list-ma', d.ma);
-                paintList('pa-feed-list-badilag', d.badilag);
+                if(annSec){
+                    var aLimit = parseInt(annSec.getAttribute('data-pa-feeds-limit') || '5', 10) || 5;
+                    function paintCompact(key, arr, phIco, phLbl){
+                        if(!Array.isArray(arr) || !arr.length) return;
+                        var sp = annSec.querySelector('[data-pa-ann-spot="' + key + '"]');
+                        if(sp) sp.replaceChildren(makeSpotEl(arr[0], phIco, phLbl));
+                        var ul = annSec.querySelector('[data-pa-ann-list="' + key + '"]');
+                        if(ul){
+                            var frag = document.createDocumentFragment();
+                            arr.slice(1, aLimit).forEach(function(it){ frag.appendChild(makeFeedLi(it, phIco)); });
+                            ul.replaceChildren(frag);
+                        }
+                    }
+                    paintCompact('ma', d.ma, '⚖', 'Mahkamah Agung RI');
+                    paintCompact('badilag', d.badilag, '🏛', 'Ditjen Badilag MA RI');
+                }
             }).catch(function(){});
     }
 
@@ -5318,39 +5641,42 @@ add_action('wp_footer', static function () {
                     var lim = parseInt(sec.getAttribute('data-pa-dirput-limit') || '6', 10) || 6;
                     var frag = document.createDocumentFragment();
                     d.items.slice(0, lim).forEach(function(it){
-                        var art = document.createElement('article');
-                        art.className = 'pa-dirput-item';
+                        var li = document.createElement('li');
+                        li.className = 'pa-dirput-item';
                         var a = document.createElement('a');
                         a.setAttribute('href', safeHref(it.link));
                         a.setAttribute('target', '_blank');
                         a.setAttribute('rel', 'noopener noreferrer');
-                        var top = document.createElement('div');
-                        top.className = 'pa-dirput-item-top';
+                        var main = document.createElement('div');
+                        main.className = 'pa-dirput-row-main';
+                        var meta = document.createElement('div');
+                        meta.className = 'pa-dirput-row-meta';
                         var bdg = document.createElement('span');
                         bdg.className = 'pa-dirput-badge';
-                        bdg.textContent = 'PUTUSAN';
+                        bdg.textContent = it.badge || 'PUTUSAN';
                         var dt = document.createElement('span');
                         dt.className = 'pa-dirput-date';
                         dt.textContent = it.date_label || 'Putusan';
-                        top.appendChild(bdg);
-                        top.appendChild(dt);
+                        meta.appendChild(bdg);
+                        meta.appendChild(dt);
                         var ttl = document.createElement('strong');
                         ttl.className = 'pa-dirput-title';
                         ttl.textContent = it.title || '';
-                        a.appendChild(top);
-                        a.appendChild(ttl);
+                        main.appendChild(meta);
+                        main.appendChild(ttl);
                         if(it.excerpt){
                             var ex = document.createElement('p');
                             ex.className = 'pa-dirput-ex';
                             ex.textContent = it.excerpt;
-                            a.appendChild(ex);
+                            main.appendChild(ex);
                         }
                         var cta = document.createElement('span');
                         cta.className = 'pa-dirput-cta';
-                        cta.textContent = 'Lihat Salinan & Detail ↗';
+                        cta.textContent = it.cta || 'Buka Salinan ↗';
+                        a.appendChild(main);
                         a.appendChild(cta);
-                        art.appendChild(a);
-                        frag.appendChild(art);
+                        li.appendChild(a);
+                        frag.appendChild(li);
                     });
                     box.replaceChildren(frag);
                 });

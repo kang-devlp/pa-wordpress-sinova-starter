@@ -135,6 +135,22 @@ add_filter('robots_txt', static function ($output, $public) {
     if (stripos($out, 'Sitemap:') === false) {
         $out .= "\nSitemap: " . esc_url_raw(home_url('/wp-sitemap.xml')) . "\n";
     }
+    if (!function_exists('pa_starter_ai_bot_enabled') || pa_starter_ai_bot_enabled()) {
+        $aiAgents = array(
+            'GPTBot', 'OAI-SearchBot', 'ChatGPT-User',
+            'ClaudeBot', 'Claude-Web', 'anthropic-ai',
+            'Google-Extended', 'Applebot-Extended',
+            'Bytespider', 'Amazonbot', 'Meta-ExternalAgent', 'FacebookBot',
+            'CCBot', 'PerplexityBot', 'PetalBot',
+            'SemrushBot', 'AhrefsBot', 'MJ12bot', 'DotBot', 'BLEXBot', 'DataForSeoBot',
+        );
+        $out .= "\n# PA SINOVA Anti-AI Crawler & Scraper Guard\n";
+        foreach ($aiAgents as $ag) {
+            if (stripos($out, 'User-agent: ' . $ag) === false) {
+                $out .= "User-agent: {$ag}\nDisallow: /\n\n";
+            }
+        }
+    }
     return $out;
 }, 20, 2);
 
@@ -236,6 +252,7 @@ add_action('wp_loaded', static function () {
             'dummy-berita-1.svg',
             'dummy-berita-2.svg',
             'dummy-berita-3.svg',
+            'dummy-struktur-organisasi.svg',
         );
         if (in_array($reqAsset, $allowedAssets, true)) {
             $assetName = $reqAsset;
@@ -379,7 +396,42 @@ add_action('admin_init', static function () {
     if ($ua !== '' && preg_match('#\b(sqlmap|nikto|acunetix|havij|wpscan|masscan)\b#i', $ua)) {
         $block('scanner-ua');
     }
+    if ($ua !== '' && !(defined('DOING_CRON') && DOING_CRON)
+        && strpos($rawUri, '/wp-admin/') === false
+        && function_exists('pa_starter_ai_bot_enabled') && pa_starter_ai_bot_enabled()
+        && function_exists('pa_starter_is_blocked_ai_bot') && pa_starter_is_blocked_ai_bot($ua)
+    ) {
+        if (!headers_sent()) {
+            status_header(403);
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('Retry-After: 86400');
+            header('X-Robots-Tag: noindex, nofollow');
+            header('X-PA-WAF-Block: ai-crawler-bot');
+        }
+        echo "403 Forbidden - AI/Scraper Crawler Blocked by PA SINOVA Anti-Bot Guard.\n";
+        exit;
+    }
 })();
+
+// Rate-limiter ringan untuk kueri pencarian publik (/?s=...) agar bot search flood tidak membebani database
+add_action('init', static function () {
+    if (PHP_SAPI === 'cli' || is_admin() || is_user_logged_in() || wp_doing_cron()) {
+        return;
+    }
+    if (!isset($_GET['s']) || trim((string) $_GET['s']) === '') {
+        return;
+    }
+    if (!pa_starter_rate_limit('pub_search', 20, 60)) {
+        if (!headers_sent()) {
+            status_header(429);
+            header('Retry-After: 60');
+            header('X-Robots-Tag: noindex, nofollow');
+            header('Content-Type: text/plain; charset=UTF-8');
+        }
+        echo "429 Too Many Requests - Terlalu banyak permintaan pencarian beruntun. Silakan coba 1 menit lagi.\n";
+        exit;
+    }
+}, 1);
 
 // Layer 2: Database Content Guard (dinamis memakai domain site saat ini)
 add_filter('wp_insert_post_data', static function ($data) {

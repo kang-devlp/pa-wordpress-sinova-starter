@@ -260,7 +260,12 @@ function pa_sinova_module_catalog(): array {
             'category'   => 'Layanan Publik, PPID & Kepatuhan',
             'title'      => 'Hasil Survei Pelayanan Publik (SKM, SPAK & SPKP)',
             'subtitle'   => 'Laporan Triwulanan Indeks Kepuasan Masyarakat (SKM), Persepsi Anti Korupsi (SPAK), & Kualitas Pelayanan (SPKP)',
-            'sub_groups' => array('SKM (Indeks Kepuasan Masyarakat)', 'SPAK (Survei Persepsi Anti Korupsi)', 'SPKP (Survei Persepsi Kualitas Pelayanan)'),
+            'sub_groups' => array(
+                'LAPORAN SURVEI GABUNGAN (SKM, SPAK & SPKP)',
+                'SKM (Indeks Kepuasan Masyarakat)',
+                'SPAK (Survei Persepsi Anti Korupsi)',
+                'SPKP (Survei Persepsi Kualitas Pelayanan)',
+            ),
             'periods'    => array('TW1', 'TW2', 'TW3', 'TW4'),
             'start'      => 2024,
             'end'        => 2027,
@@ -832,21 +837,35 @@ add_action('rest_api_init', static function () {
 
 function pa_sinova_render_year_card(int $year, array $subGroups, array $grid, string $modTitle, array $periods, bool $featured = false): string {
     $filledCount = 0;
-    $totalSlots  = count($subGroups) * count($periods);
+    $totalSlots  = 0;
     $isMonthly   = isset($periods['JAN']);
     $unitWord    = $isMonthly ? 'Bulan' : 'Dokumen';
 
+    $subGroups = array_values(array_unique(array_filter(array_map('strval', $subGroups), static fn (string $sg): bool => trim($sg) !== '')));
     foreach ($subGroups as $sg) {
+        $sgHasCustom = false;
         foreach ($periods as $pKey => $_pInfo) {
             if (!empty($grid[$year][$sg][$pKey])) {
                 $filledCount++;
             }
+            $totalSlots++;
+        }
+        // Sertakan periode ekstra/non-standar dari DB bila ada agar tidak ada dokumen lama yang terlewat
+        if (!empty($grid[$year][$sg]) && is_array($grid[$year][$sg])) {
+            foreach ($grid[$year][$sg] as $epKey => $_epDoc) {
+                if (!isset($periods[$epKey])) {
+                    $filledCount++;
+                    $totalSlots++;
+                }
+            }
         }
     }
 
-    $curY      = (int) wp_date('Y');
-    $cardClass = $featured ? 'pa-sinova-year-card is-featured' : 'pa-sinova-year-card';
-    $badgeText = $year > $curY ? 'Arsip Terjadwal ' . $year : ($year === $curY ? 'Tahun Berjalan' : 'Arsip Tahun ' . $year);
+    $curY         = (int) wp_date('Y');
+    $cardClass    = $featured ? 'pa-sinova-year-card is-featured' : 'pa-sinova-year-card';
+    $badgeText    = $year > $curY ? 'Arsip Terjadwal ' . $year : ($year === $curY ? 'Tahun Berjalan' : 'Arsip Tahun ' . $year);
+    $useAccordion = count($subGroups) > 1;
+    $allPeriods   = function_exists('pa_sinova_all_periods_map') ? pa_sinova_all_periods_map() : array();
 
     ob_start();
     ?>
@@ -856,45 +875,84 @@ function pa_sinova_render_year_card(int $year, array $subGroups, array $grid, st
                 <span class="pa-sinova-year-num"><?php echo esc_html((string) $year); ?></span>
                 <span class="pa-sinova-year-pill"><?php echo esc_html($badgeText); ?></span>
             </div>
-            <span class="pa-sinova-year-stat"><?php echo esc_html("{$filledCount} / {$totalSlots} {$unitWord} Terpublikasi"); ?></span>
+            <div class="pa-sinova-year-tools">
+                <span class="pa-sinova-year-stat"><?php echo esc_html("{$filledCount} / {$totalSlots} {$unitWord} Terpublikasi"); ?></span>
+                <?php if ($useAccordion) : ?>
+                    <button type="button" class="pa-sinova-acc-toggleall" data-acc-toggle="expand" title="Buka semua sub-kelompok tahun <?php echo esc_attr((string) $year); ?>">Bentangkan Semua</button>
+                <?php endif; ?>
+            </div>
         </header>
         <div class="pa-sinova-year-body">
-            <?php foreach ($subGroups as $sg) : ?>
+            <?php foreach ($subGroups as $sgIdx => $sg) :
+                $sgFilled = 0;
+                $sgPeriods = $periods;
+                if (!empty($grid[$year][$sg]) && is_array($grid[$year][$sg])) {
+                    foreach ($grid[$year][$sg] as $epKey => $_epDoc) {
+                        if (!isset($sgPeriods[$epKey])) {
+                            $sgPeriods[$epKey] = $allPeriods[$epKey] ?? array('label' => $epKey, 'order' => 99);
+                        }
+                    }
+                }
+                foreach ($sgPeriods as $pKey => $_pInfo) {
+                    if (!empty($grid[$year][$sg][$pKey])) {
+                        $sgFilled++;
+                    }
+                }
+                $sgTotal   = count($sgPeriods);
+                $isOpenAcc = ($sgIdx === 0) || ($sgFilled > 0 && $totalSlots <= 16);
+                ob_start();
+            ?>
+                <div class="pa-sinova-month-grid">
+                    <?php foreach ($sgPeriods as $pKey => $pInfo) :
+                        $doc = $grid[$year][$sg][$pKey] ?? null;
+                        if ($doc && !empty($doc['doc_url'])) :
+                            $url   = (string) $doc['doc_url'];
+                            $isPdf = (($doc['source_type'] ?? '') === 'wp_pdf');
+                            $badge = $isPdf ? 'PDF Resmi' : (stripos($url, 'drive.google.com') !== false ? 'Drive' : 'Tautan');
+                            $displayTitle = !empty($doc['title']) && !$isMonthly ? (string) $doc['title'] : $pInfo['label'];
+                            $previewUrl   = '';
+                            if (preg_match('/\.pdf(?:$|\?)/i', $url) || $isPdf) {
+                                $previewUrl = $url;
+                            } elseif (preg_match('#drive\.google\.com/file/d/([A-Za-z0-9_-]+)#i', $url, $dm) || preg_match('#drive\.google\.com/open\?id=([A-Za-z0-9_-]+)#i', $url, $dm)) {
+                                $previewUrl = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
+                            }
+                    ?>
+                        <div class="pa-sinova-slot-wrap">
+                            <a href="<?php echo esc_url($url); ?>" target="_blank" rel="noopener noreferrer" class="pa-sinova-btn is-filled">
+                                <span class="pa-sinova-btn-month"><?php echo esc_html($isMonthly ? $pInfo['label'] : $displayTitle); ?></span>
+                                <span class="pa-sinova-btn-meta"><?php echo esc_html(($isMonthly ? '' : $pInfo['label'] . ' · ') . $badge); ?> ↗</span>
+                            </a>
+                            <?php if ($previewUrl !== '') : ?>
+                                <button type="button" class="pa-doc-preview-trigger" data-preview-url="<?php echo esc_url($previewUrl); ?>" data-open-url="<?php echo esc_url($url); ?>" data-preview-title="<?php echo esc_attr($modTitle . ' — ' . ($isMonthly ? $pInfo['label'] : $displayTitle) . ' ' . $year); ?>" aria-label="<?php echo esc_attr('Pratinjau ' . ($isMonthly ? $pInfo['label'] : $displayTitle) . ' ' . $year); ?>">Pratinjau</button>
+                            <?php endif; ?>
+                        </div>
+                    <?php else : ?>
+                        <span class="pa-sinova-btn is-empty" aria-disabled="true">
+                            <span class="pa-sinova-btn-month"><?php echo esc_html($pInfo['label']); ?></span>
+                            <span class="pa-sinova-btn-meta">Menunggu Publikasi</span>
+                        </span>
+                    <?php endif; endforeach; ?>
+                </div>
+            <?php
+                $gridHtml = (string) ob_get_clean();
+                if ($useAccordion) :
+            ?>
+                <details class="pa-sinova-acc"<?php echo $isOpenAcc ? ' open' : ''; ?>>
+                    <summary class="pa-sinova-acc-sum">
+                        <span class="pa-sinova-acc-left">
+                            <span class="pa-sinova-acc-chev" aria-hidden="true">▾</span>
+                            <span class="pa-sinova-acc-name"><?php echo esc_html($sg); ?></span>
+                        </span>
+                        <span class="pa-sinova-acc-cnt<?php echo $sgFilled > 0 ? ' has-docs' : ''; ?>"><?php echo esc_html("{$sgFilled} / {$sgTotal}"); ?></span>
+                    </summary>
+                    <div class="pa-sinova-acc-body"><?php echo $gridHtml; ?></div>
+                </details>
+            <?php else : ?>
                 <div class="pa-sinova-subgroup">
                     <h3 class="pa-sinova-subgroup-title"><?php echo esc_html($sg); ?></h3>
-                    <div class="pa-sinova-month-grid">
-                        <?php foreach ($periods as $pKey => $pInfo) :
-                            $doc = $grid[$year][$sg][$pKey] ?? null;
-                            if ($doc && !empty($doc['doc_url'])) :
-                                $url   = (string) $doc['doc_url'];
-                                $isPdf = (($doc['source_type'] ?? '') === 'wp_pdf');
-                                $badge = $isPdf ? 'PDF Resmi' : (stripos($url, 'drive.google.com') !== false ? 'Drive' : 'Tautan');
-                                $displayTitle = !empty($doc['title']) && !$isMonthly ? (string) $doc['title'] : $pInfo['label'];
-                                $previewUrl   = '';
-                                if (preg_match('/\.pdf(?:$|\?)/i', $url) || $isPdf) {
-                                    $previewUrl = $url;
-                                } elseif (preg_match('#drive\.google\.com/file/d/([A-Za-z0-9_-]+)#i', $url, $dm) || preg_match('#drive\.google\.com/open\?id=([A-Za-z0-9_-]+)#i', $url, $dm)) {
-                                    $previewUrl = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
-                                }
-                        ?>
-                            <div class="pa-sinova-slot-wrap">
-                                <a href="<?php echo esc_url($url); ?>" target="_blank" rel="noopener noreferrer" class="pa-sinova-btn is-filled">
-                                    <span class="pa-sinova-btn-month"><?php echo esc_html($isMonthly ? $pInfo['label'] : $displayTitle); ?></span>
-                                    <span class="pa-sinova-btn-meta"><?php echo esc_html(($isMonthly ? '' : $pInfo['label'] . ' · ') . $badge); ?> ↗</span>
-                                </a>
-                                <?php if ($previewUrl !== '') : ?>
-                                    <button type="button" class="pa-doc-preview-trigger" data-preview-url="<?php echo esc_url($previewUrl); ?>" data-open-url="<?php echo esc_url($url); ?>" data-preview-title="<?php echo esc_attr($modTitle . ' — ' . ($isMonthly ? $pInfo['label'] : $displayTitle) . ' ' . $year); ?>" aria-label="<?php echo esc_attr('Pratinjau ' . ($isMonthly ? $pInfo['label'] : $displayTitle) . ' ' . $year); ?>">Pratinjau</button>
-                                <?php endif; ?>
-                            </div>
-                        <?php else : ?>
-                            <span class="pa-sinova-btn is-empty" aria-disabled="true">
-                                <span class="pa-sinova-btn-month"><?php echo esc_html($pInfo['label']); ?></span>
-                                <span class="pa-sinova-btn-meta">Menunggu Publikasi</span>
-                            </span>
-                        <?php endif; endforeach; ?>
-                    </div>
+                    <?php echo $gridHtml; ?>
                 </div>
-            <?php endforeach; ?>
+            <?php endif; endforeach; ?>
         </div>
     </section>
     <?php
@@ -917,29 +975,84 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
         $slug
     ), ARRAY_A);
 
-    $grid = array();
+    $grid           = array();
+    $yearDocCounts  = array();
     $totalPublished = 0;
     foreach ((array) $rows as $r) {
-        $grid[(int) $r['year']][(string) $r['sub_group']][strtoupper((string) $r['period_key'])] = $r;
+        $ry = (int) $r['year'];
+        $grid[$ry][(string) $r['sub_group']][strtoupper((string) $r['period_key'])] = $r;
+        $yearDocCounts[$ry] = ($yearDocCounts[$ry] ?? 0) + 1;
         $totalPublished++;
     }
 
-    $featuredYears = array();
-    $archiveYears  = array();
-    $curY = (int) wp_date('Y');
-    for ($y = $end; $y >= $start; $y--) {
-        if ($y >= $curY) $featuredYears[] = $y;
-        else $archiveYears[] = $y;
+    $curY      = (int) wp_date('Y');
+    $allYears  = range($end, $start);
+    foreach (array_keys($yearDocCounts) as $dbY) {
+        if ($dbY > 0 && !in_array($dbY, $allYears, true)) {
+            $allYears[] = $dbY;
+        }
+    }
+    rsort($allYears);
+    $allYears = array_values(array_unique($allYears));
+
+    // Pisahkan tahun mendatang yang masih kosong (mis. 2027 saat 2026) ke ujung tab agar 2026 langsung terbuka paling atas
+    $mainYears        = array();
+    $emptyFutureYears = array();
+    foreach ($allYears as $y) {
+        $cntY = (int) ($yearDocCounts[$y] ?? 0);
+        if ($y > $curY && $cntY === 0) {
+            $emptyFutureYears[] = $y;
+        } else {
+            $mainYears[] = $y;
+        }
+    }
+    sort($emptyFutureYears);
+    $tabYears = array_merge($mainYears, $emptyFutureYears);
+    if (empty($tabYears)) {
+        $tabYears = array($curY);
     }
 
-    $resolveSubGroups = static function (int $year) use ($cfg, $grid, $curY): array {
+    $defaultYear = in_array($curY, $mainYears, true) ? $curY : (int) $tabYears[0];
+
+    $resolveSubGroups = static function (int $year) use ($cfg, $grid, $curY, $slug): array {
         $configured = (array) $cfg['sub_groups'];
-        if ($year >= $curY) return $configured;
-        $active = array_values(array_filter($configured, static fn ($sg) => !empty($grid[$year][$sg])));
-        return !empty($active) ? $active : $configured;
+        $dbSubs     = !empty($grid[$year]) && is_array($grid[$year]) ? array_keys($grid[$year]) : array();
+
+        if ($slug === 'survei-pelayanan') {
+            if (!empty($dbSubs)) {
+                $ordered = array();
+                foreach ($configured as $csg) {
+                    if (isset($grid[$year][$csg])) {
+                        $ordered[] = $csg;
+                    }
+                }
+                foreach ($dbSubs as $dbs) {
+                    if (!in_array($dbs, $ordered, true)) {
+                        $ordered[] = $dbs;
+                    }
+                }
+                return $ordered;
+            }
+            return array('LAPORAN SURVEI GABUNGAN (SKM, SPAK & SPKP)');
+        }
+
+        // Gabungkan sub_groups katalog + sub_groups aktual dari DB agar data migrasi/kustom TIDAK pernah hilang
+        $mergedAll = $configured;
+        foreach ($dbSubs as $dbs) {
+            if (!in_array($dbs, $mergedAll, true)) {
+                $mergedAll[] = $dbs;
+            }
+        }
+        if ($year < $curY && !empty($dbSubs)) {
+            $active = array_values(array_filter($mergedAll, static fn ($sg) => !empty($grid[$year][$sg])));
+            return !empty($active) ? $active : $mergedAll;
+        }
+        return $mergedAll;
     };
 
-    $uid = 'pa-sinova-' . esc_attr($slug);
+    $dispStart = min($tabYears);
+    $dispEnd   = max($tabYears);
+    $uid       = 'pa-sinova-' . esc_attr($slug);
     ob_start();
     ?>
     <div id="pa-sinova-hub" class="pa-sinova-hub" data-slug="<?php echo esc_attr($slug); ?>">
@@ -949,61 +1062,91 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
             <p class="pa-sinova-sub"><?php echo esc_html($cfg['subtitle']); ?></p>
             <div class="pa-sinova-summary">
                 <span>Total Terpublikasi: <strong><?php echo esc_html((string) $totalPublished); ?></strong> Dokumen</span>
-                <span>Cakupan Slot: <strong><?php echo esc_html("{$start} – {$end}"); ?></strong></span>
+                <span>Cakupan Arsip: <strong><?php echo esc_html("{$dispStart} – {$dispEnd}"); ?></strong></span>
             </div>
         </header>
 
-        <div class="pa-sinova-featured-stack">
-            <?php foreach ($featuredYears as $fy) : ?>
-                <?php echo pa_sinova_render_year_card($fy, $resolveSubGroups($fy), $grid, $cfg['title'], $periods, true); ?>
-            <?php endforeach; ?>
-        </div>
-
-        <?php if (!empty($archiveYears)) : ?>
-            <div class="pa-sinova-archive-wrap" id="<?php echo $uid; ?>-archive">
-                <h3 class="pa-sinova-archive-heading">Arsip Tahun Sebelumnya (<?php echo esc_html(min($archiveYears) . ' – ' . max($archiveYears)); ?>)</h3>
-                <div class="pa-sinova-tabs" role="tablist" aria-label="Pilih Tahun Arsip">
-                    <?php foreach ($archiveYears as $idx => $ay) :
-                        $tabId  = $uid . '-tab-' . (int) $ay;
-                        $paneId = $uid . '-pane-' . (int) $ay;
-                    ?>
-                        <button type="button" role="tab" id="<?php echo esc_attr($tabId); ?>" aria-selected="<?php echo $idx === 0 ? 'true' : 'false'; ?>" aria-controls="<?php echo esc_attr($paneId); ?>" tabindex="<?php echo $idx === 0 ? '0' : '-1'; ?>" class="pa-sinova-tab-btn<?php echo $idx === 0 ? ' is-active' : ''; ?>" data-pa-year-tab="<?php echo esc_attr((string) $ay); ?>">
-                            Tahun <?php echo esc_html((string) $ay); ?>
-                        </button>
-                    <?php endforeach; ?>
-                </div>
-                <div class="pa-sinova-tab-panels">
-                    <?php foreach ($archiveYears as $idx => $ay) :
-                        $tabId  = $uid . '-tab-' . (int) $ay;
-                        $paneId = $uid . '-pane-' . (int) $ay;
-                    ?>
-                        <div id="<?php echo esc_attr($paneId); ?>" class="pa-sinova-tab-pane<?php echo $idx === 0 ? ' is-active' : ''; ?>" role="tabpanel" aria-labelledby="<?php echo esc_attr($tabId); ?>" data-pa-year-pane="<?php echo esc_attr((string) $ay); ?>"<?php echo $idx === 0 ? '' : ' hidden'; ?>>
-                            <?php echo pa_sinova_render_year_card($ay, $resolveSubGroups($ay), $grid, $cfg['title'], $periods, false); ?>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
+        <div class="pa-sinova-archive-wrap pa-sinova-unified-wrap" id="<?php echo $uid; ?>-years">
+            <div class="pa-sinova-tabs" role="tablist" aria-label="Pilih Tahun Dokumen">
+                <?php foreach ($tabYears as $ty) :
+                    $tabId    = $uid . '-tab-' . (int) $ty;
+                    $paneId   = $uid . '-pane-' . (int) $ty;
+                    $isActive = ((int) $ty === $defaultYear);
+                    $cntY     = (int) ($yearDocCounts[$ty] ?? 0);
+                    $isFutureEmpty = ($ty > $curY && $cntY === 0);
+                ?>
+                    <button type="button" role="tab" id="<?php echo esc_attr($tabId); ?>"
+                        aria-selected="<?php echo $isActive ? 'true' : 'false'; ?>"
+                        aria-controls="<?php echo esc_attr($paneId); ?>"
+                        tabindex="<?php echo $isActive ? '0' : '-1'; ?>"
+                        class="pa-sinova-tab-btn<?php echo $isActive ? ' is-active' : ''; ?><?php echo $isFutureEmpty ? ' is-future' : ''; ?>"
+                        data-pa-year-tab="<?php echo esc_attr((string) $ty); ?>">
+                        <span><?php echo esc_html($ty === $curY ? ("Tahun {$ty}") : ($isFutureEmpty ? ("{$ty} · Terjadwal") : (string) $ty)); ?></span>
+                        <?php if ($cntY > 0) : ?>
+                            <span class="pa-sinova-tab-cnt"><?php echo esc_html((string) $cntY); ?></span>
+                        <?php endif; ?>
+                    </button>
+                <?php endforeach; ?>
             </div>
-        <?php endif; ?>
+
+            <div class="pa-sinova-tab-panels">
+                <?php foreach ($tabYears as $ty) :
+                    $tabId    = $uid . '-tab-' . (int) $ty;
+                    $paneId   = $uid . '-pane-' . (int) $ty;
+                    $isActive = ((int) $ty === $defaultYear);
+                ?>
+                    <div id="<?php echo esc_attr($paneId); ?>"
+                        class="pa-sinova-tab-pane<?php echo $isActive ? ' is-active' : ''; ?>"
+                        role="tabpanel"
+                        aria-labelledby="<?php echo esc_attr($tabId); ?>"
+                        data-pa-year-pane="<?php echo esc_attr((string) $ty); ?>"<?php echo $isActive ? '' : ' hidden'; ?>>
+                        <?php echo pa_sinova_render_year_card((int) $ty, $resolveSubGroups((int) $ty), $grid, $cfg['title'], $periods, ((int) $ty === $curY)); ?>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
     </div>
     <style id="pa-sinova-hub-css">
         .pa-sinova-hub{max-width:1080px;margin:16px auto 28px;font-family:'Inter',system-ui,sans-serif;color:#111827}
-        .pa-sinova-hero{padding:28px 24px;border-radius:16px;background:linear-gradient(135deg,#043927 0%,#056e4f 100%);color:#fff;border-bottom:5px solid #C9A227;box-shadow:0 12px 28px rgba(4,57,39,.18);text-align:center;margin-bottom:22px}
+        .pa-sinova-hero{padding:26px 22px;border-radius:16px;background:linear-gradient(135deg,#043927 0%,#056e4f 100%);color:#fff;border-bottom:5px solid #C9A227;box-shadow:0 12px 28px rgba(4,57,39,.18);text-align:center;margin-bottom:18px}
         .pa-sinova-kicker{display:inline-block;padding:4px 12px;border-radius:999px;background:rgba(201,162,39,.18);border:1px solid #C9A227;color:#E5C158;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;margin-bottom:10px}
         .pa-sinova-hero h2{margin:0 0 8px;color:#fff;font-size:clamp(1.35rem,2.6vw,1.95rem);font-weight:800}
         .pa-sinova-sub{margin:0 0 14px;color:#e6f4ee;font-size:.95rem}
         .pa-sinova-summary{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 18px;font-size:12.5px;color:#e6f4ee}
         .pa-sinova-summary strong{color:#E5C158}
-        .pa-sinova-year-card{background:#fff;border:1px solid #d5e6dc;border-radius:14px;overflow:hidden;box-shadow:0 6px 20px rgba(5,110,79,.06);margin-bottom:20px}
+        .pa-sinova-archive-wrap{margin-top:0;padding:16px 18px;border-radius:16px;background:#f7fbf8;border:1px solid #d5e6dc}
+        .pa-sinova-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+        .pa-sinova-tab-btn{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:7px 14px;border-radius:10px;border:1.5px solid #cbd5e1;background:#fff;color:#056e4f;font-weight:800;font-size:13px;cursor:pointer;transition:all .15s ease}
+        .pa-sinova-tab-btn:hover{border-color:#056e4f;background:#f0fdf4}
+        .pa-sinova-tab-btn.is-active{background:linear-gradient(135deg,#043927,#056e4f);border-color:#C9A227;color:#fff;box-shadow:0 6px 14px rgba(4,57,39,.18)}
+        .pa-sinova-tab-btn.is-future{color:#64748b;border-style:dashed;font-weight:700}
+        .pa-sinova-tab-cnt{padding:1px 7px;border-radius:999px;background:#ecfdf5;color:#056e4f;font-size:11px;font-weight:800}
+        .pa-sinova-tab-btn.is-active .pa-sinova-tab-cnt{background:#C9A227;color:#022c22}
+        .pa-sinova-tab-pane{display:none}
+        .pa-sinova-tab-pane.is-active{display:block}
+        .pa-sinova-year-card{background:#fff;border:1px solid #d5e6dc;border-radius:14px;overflow:hidden;box-shadow:0 6px 20px rgba(5,110,79,.06);margin-bottom:0}
         .pa-sinova-year-card.is-featured{border-color:#C9A227}
-        .pa-sinova-year-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:14px 20px;background:linear-gradient(135deg,#056e4f 0%,#044a35 100%);border-bottom:3px solid #C9A227;color:#fff}
-        .pa-sinova-year-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+        .pa-sinova-year-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:13px 18px;background:linear-gradient(135deg,#056e4f 0%,#044a35 100%);border-bottom:3px solid #C9A227;color:#fff}
+        .pa-sinova-year-title,.pa-sinova-year-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
         .pa-sinova-year-num{font-size:1.35rem;font-weight:800;color:#E5C158}
         .pa-sinova-year-pill{padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(229,193,88,.45);color:#fff;font-size:11.5px;font-weight:700}
         .pa-sinova-year-stat{font-size:12.5px;font-weight:600;color:#e6f4ee}
-        .pa-sinova-year-body{padding:18px 20px}
-        .pa-sinova-subgroup{margin-bottom:18px}
-        .pa-sinova-subgroup:last-child{margin-bottom:0}
+        .pa-sinova-acc-toggleall{padding:4px 11px;border-radius:8px;border:1px solid rgba(229,193,88,.55);background:rgba(255,255,255,.12);color:#fff;font-size:11.5px;font-weight:700;cursor:pointer}
+        .pa-sinova-acc-toggleall:hover{background:#C9A227;color:#022c22}
+        .pa-sinova-year-body{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+        .pa-sinova-subgroup{margin-bottom:0}
         .pa-sinova-subgroup-title{margin:0 0 10px;padding-bottom:6px;border-bottom:2px solid #edf5f0;color:#056e4f;font-size:.95rem;font-weight:800;text-transform:uppercase}
+        .pa-sinova-acc{border:1px solid #d5e6dc;border-radius:12px;background:#fcfefd;overflow:hidden}
+        .pa-sinova-acc-sum{list-style:none;cursor:pointer;padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f3faf6;border-bottom:1px solid transparent;transition:background-color .15s}
+        .pa-sinova-acc[open] .pa-sinova-acc-sum{border-bottom-color:#d5e6dc}
+        .pa-sinova-acc-sum::-webkit-details-marker{display:none}
+        .pa-sinova-acc-left{display:flex;align-items:center;gap:8px;min-width:0}
+        .pa-sinova-acc-chev{display:inline-block;color:#056e4f;font-size:13px;font-weight:900;transition:transform .16s ease}
+        .pa-sinova-acc:not([open]) .pa-sinova-acc-chev{transform:rotate(-90deg)}
+        .pa-sinova-acc-name{font-size:.9rem;font-weight:800;color:#043927;text-transform:uppercase;overflow-wrap:anywhere}
+        .pa-sinova-acc-cnt{padding:2px 9px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:11.5px;font-weight:800;flex-shrink:0}
+        .pa-sinova-acc-cnt.has-docs{background:#dcfce7;color:#043927;border:1px solid #86efac}
+        .pa-sinova-acc-body{padding:13px 14px}
         .pa-sinova-month-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
         .pa-sinova-btn{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:56px;padding:9px 12px;border-radius:10px;text-decoration:none!important;transition:.16s ease}
         .pa-sinova-slot-wrap:has(.pa-doc-preview-trigger) .pa-sinova-btn{padding-right:84px}
@@ -1015,16 +1158,14 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
         .pa-sinova-btn.is-empty{background:#f8fafc;border:1px dashed #cbd5e1;color:#475569}
         .pa-sinova-btn.is-empty .pa-sinova-btn-month{font-weight:700;font-size:13px;overflow-wrap:anywhere;max-width:100%}
         .pa-sinova-btn.is-empty .pa-sinova-btn-meta{font-size:10.5px;color:#475569;margin-top:2px;overflow-wrap:anywhere;max-width:100%}
-        .pa-sinova-archive-wrap{margin-top:24px;padding:18px 20px;border-radius:14px;background:#f7fbf8;border:1px solid #d5e6dc}
-        .pa-sinova-archive-heading{margin:0 0 12px;color:#056e4f;font-size:1.05rem;font-weight:800}
-        .pa-sinova-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
-        .pa-sinova-tab-btn{min-height:40px;padding:7px 14px;border-radius:9px;border:1.5px solid #056e4f;background:#fff;color:#056e4f;font-weight:700;font-size:13px;cursor:pointer}
-        .pa-sinova-tab-btn.is-active{background:#056e4f;border-color:#C9A227;color:#fff}
-        .pa-sinova-tab-pane{display:none}
-        .pa-sinova-tab-pane.is-active{display:block}
         html[data-pa-theme="dark"] .pa-sinova-hub{color:#e6f4ee}
         html[data-pa-theme="dark"] .pa-sinova-year-card,html[data-pa-theme="dark"] .pa-sinova-archive-wrap{background:#182a20;border-color:#355241}
-        html[data-pa-theme="dark"] .pa-sinova-subgroup-title,html[data-pa-theme="dark"] .pa-sinova-archive-heading{color:#E5C158;border-bottom-color:#2c4637}
+        html[data-pa-theme="dark"] .pa-sinova-tab-btn{background:#122018;border-color:#355241;color:#d1fae5}
+        html[data-pa-theme="dark"] .pa-sinova-tab-cnt{background:#21392b;color:#E5C158}
+        html[data-pa-theme="dark"] .pa-sinova-acc{background:#13221a;border-color:#355241}
+        html[data-pa-theme="dark"] .pa-sinova-acc-sum{background:#1c3226}
+        html[data-pa-theme="dark"] .pa-sinova-acc-name,html[data-pa-theme="dark"] .pa-sinova-acc-chev,html[data-pa-theme="dark"] .pa-sinova-subgroup-title{color:#E5C158}
+        html[data-pa-theme="dark"] .pa-sinova-subgroup-title{border-bottom-color:#2c4637}
         html[data-pa-theme="dark"] .pa-sinova-btn.is-filled{background:#21392b;border-color:#C9A227;color:#fff}
         html[data-pa-theme="dark"] .pa-sinova-btn.is-filled .pa-sinova-btn-meta{color:#E5C158}
         html[data-pa-theme="dark"] .pa-sinova-btn.is-empty{background:#122018;border-color:#355241;color:#cbd5e1}
@@ -1089,6 +1230,17 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
                             btns[next].focus();
                         }
                     });
+                });
+            });
+            document.querySelectorAll('.pa-sinova-acc-toggleall').forEach(function(btn){
+                btn.addEventListener('click', function(){
+                    var card = btn.closest('.pa-sinova-year-card');
+                    if(!card) return;
+                    var dets = Array.prototype.slice.call(card.querySelectorAll('.pa-sinova-acc'));
+                    if(!dets.length) return;
+                    var anyClosed = dets.some(function(d){ return !d.open; });
+                    dets.forEach(function(d){ d.open = anyClosed; });
+                    btn.textContent = anyClosed ? 'Lipat Semua' : 'Bentangkan Semua';
                 });
             });
             var dlg = document.getElementById('pa-doc-preview-modal');
@@ -1160,7 +1312,14 @@ function pa_sinova_update_survey_card_tag(string $slideHtml, array $docsByCode, 
         $closeLen    = strlen("</{$tag}>");
         $inner       = substr($slideHtml, $bodyPos, $endTagPos - $bodyPos);
         $matchedCode = preg_match('/<strong>\s*(SKM|SPAK|SPKP)\s*<\/strong>/i', $inner, $cm) ? strtoupper($cm[1]) : '';
-        $docUrl      = ($matchedCode !== '' && isset($codes[$matchedCode]) && !empty($docsByCode[$codes[$matchedCode]])) ? (string) $docsByCode[$codes[$matchedCode]] : '';
+        $docUrl = '';
+        if ($matchedCode !== '' && isset($codes[$matchedCode])) {
+            if (!empty($docsByCode[$codes[$matchedCode]])) {
+                $docUrl = (string) $docsByCode[$codes[$matchedCode]];
+            } elseif (!empty($docsByCode['LAPORAN SURVEI GABUNGAN (SKM, SPAK & SPKP)'])) {
+                $docUrl = (string) $docsByCode['LAPORAN SURVEI GABUNGAN (SKM, SPAK & SPKP)'];
+            }
+        }
 
         if ($docUrl !== '') {
             $safeUrl  = esc_url($docUrl);
