@@ -2,7 +2,7 @@
 /**
  * Plugin Name: PA SINOVA Starter - Pembaruan Cepat Survei (SKM, SPAK, SPKP) per Triwulan
  * Description: Panel elegan di SINOVA Hub untuk memperbarui nilai SKM, SPAK, & SPKP per triwulan (mendukung paste langsung Statistik Survelag, skala 0–4 maupun 25–100, Live Preview Kartu Beranda, grafik tren riwayat, dan lampiran PDF laporan gabungan).
- * Version: 2.6.3
+ * Version: 2.6.4
  */
 
 defined('ABSPATH') || exit;

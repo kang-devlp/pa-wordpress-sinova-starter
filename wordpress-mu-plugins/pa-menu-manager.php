@@ -1,8 +1,8 @@
 <?php
 /**
  * Module Name: PA SINOVA — Pengelola Menu, Sub-Menu & Sematan Iframe Portal
- * Description: Ubah nama menu utama, tambah/edit/hapus sub-menu, arahkan menu ke tautan eksternal atau sematkan sebagai Iframe Portal Anti-Blokir langsung dari SINOVA Hub.
- * Version: 2.6.3
+ * Description: Ubah nama menu utama, tambah/edit/hapus sub-menu hingga 3 tingkat, cadangkan & kembalikan ke 6 Menu Default, atau arahkan menu ke tautan/Iframe Portal langsung dari SINOVA Hub.
+ * Version: 2.6.4
  */
 
 defined('ABSPATH') || exit;
@@ -147,6 +147,161 @@ if (!function_exists('pa_sinova_mm_create_iframe_page')) {
     }
 }
 
+if (!function_exists('pa_sinova_mm_assign_locations')) {
+    /**
+     * Mengikat ID menu WordPress ke seluruh lokasi navigasi tema (primary, secondary_menu, mobile_menu).
+     */
+    function pa_sinova_mm_assign_locations(int $menuId): void {
+        if ($menuId <= 0) {
+            return;
+        }
+        $locations = get_theme_mod('nav_menu_locations', array());
+        if (!is_array($locations)) {
+            $locations = array();
+        }
+        foreach (array('primary', 'secondary_menu', 'mobile_menu') as $locKey) {
+            $locations[$locKey] = $menuId;
+        }
+        set_theme_mod('nav_menu_locations', $locations);
+    }
+}
+
+if (!function_exists('pa_sinova_mm_export_snapshot')) {
+    /**
+     * Mengekspor seluruh struktur menu (termasuk Level 2 & 3 serta pengaturan sematan laman) ke snapshot cadangan.
+     */
+    function pa_sinova_mm_export_snapshot(int $menuId): array {
+        $term  = wp_get_nav_menu_object($menuId);
+        $items = wp_get_nav_menu_items($menuId, array('post_status' => 'publish,draft')) ?: array();
+        $idxById = array();
+        foreach ($items as $idx => $it) {
+            $idxById[(int) $it->ID] = $idx;
+        }
+        $snapItems = array();
+        foreach ($items as $idx => $it) {
+            $pid     = (int) ($it->menu_item_parent ?? 0);
+            $objType = (string) ($it->type ?? 'custom');
+            $object  = (string) ($it->object ?? 'custom');
+            $objId   = (int) ($it->object_id ?? 0);
+            $embed   = array();
+            if ($objType === 'post_type' && $object === 'page' && $objId > 0) {
+                $eMode = (string) get_post_meta($objId, '_pa_page_embed_mode', true);
+                if ($eMode !== '') {
+                    $embed = array(
+                        'mode'   => $eMode,
+                        'url'    => (string) get_post_meta($objId, '_pa_page_embed_url', true),
+                        'height' => (int) get_post_meta($objId, '_pa_page_embed_height', true),
+                        'html'   => (string) get_post_meta($objId, '_pa_page_embed_html', true),
+                    );
+                }
+            }
+            $snapItems[] = array(
+                'title'      => (string) ($it->title ?? ''),
+                'type'       => $objType,
+                'object'     => $object,
+                'object_id'  => $objId,
+                'url'        => (string) ($it->url ?? ''),
+                'target'     => (string) ($it->target ?? ''),
+                'menu_order' => (int) ($it->menu_order ?? ($idx + 1)),
+                'parent_idx' => ($pid > 0 && isset($idxById[$pid])) ? $idxById[$pid] : -1,
+                'embed'      => $embed,
+            );
+        }
+        return array(
+            'saved_at'  => function_exists('wp_date') ? (wp_date('d/m/Y H:i') . ' WIB') : gmdate('Y-m-d H:i') . ' UTC',
+            'menu_id'   => $menuId,
+            'menu_name' => $term instanceof WP_Term ? (string) $term->name : 'Menu Utama',
+            'count'     => count($snapItems),
+            'items'     => $snapItems,
+        );
+    }
+}
+
+if (!function_exists('pa_sinova_mm_restore_snapshot')) {
+    /**
+     * Memulihkan snapshot cadangan menu secara topologis agar hierarki Level 1, 2, dan 3 utuh kembali.
+     */
+    function pa_sinova_mm_restore_snapshot(int $menuId, array $snap): array {
+        $items = isset($snap['items']) && is_array($snap['items']) ? $snap['items'] : array();
+        if ($menuId <= 0 || empty($items)) {
+            return array('ok' => false, 'restored' => 0, 'error' => 'Data cadangan menu kosong atau tidak valid.');
+        }
+
+        $oldItems = wp_get_nav_menu_items($menuId, array('post_status' => 'publish,draft')) ?: array();
+        foreach ($oldItems as $old) {
+            wp_delete_post((int) $old->ID, true);
+        }
+
+        $newIdByIdx = array();
+        $total      = count($items);
+        $passes     = 0;
+        while (count($newIdByIdx) < $total && $passes < 6) {
+            $progressed = false;
+            foreach ($items as $idx => $row) {
+                if (isset($newIdByIdx[$idx]) || !is_array($row)) {
+                    continue;
+                }
+                $pIdx = isset($row['parent_idx']) ? (int) $row['parent_idx'] : -1;
+                if ($pIdx >= 0 && !isset($newIdByIdx[$pIdx])) {
+                    if ($passes < 5) {
+                        continue;
+                    }
+                    $parentNewId = 0;
+                } else {
+                    $parentNewId = ($pIdx >= 0 && isset($newIdByIdx[$pIdx])) ? (int) $newIdByIdx[$pIdx] : 0;
+                }
+
+                $type   = (string) ($row['type'] ?? 'custom');
+                $obj    = (string) ($row['object'] ?? 'custom');
+                $objId  = (int) ($row['object_id'] ?? 0);
+                $url    = (string) ($row['url'] ?? '#');
+                $args   = array(
+                    'menu-item-title'     => sanitize_text_field((string) ($row['title'] ?? 'Menu')),
+                    'menu-item-parent-id' => $parentNewId,
+                    'menu-item-position'  => max(1, (int) ($row['menu_order'] ?? ($idx + 1))),
+                    'menu-item-target'    => sanitize_text_field((string) ($row['target'] ?? '')),
+                    'menu-item-status'    => 'publish',
+                );
+                if ($type === 'post_type' && $objId > 0 && get_post_status($objId)) {
+                    $args['menu-item-type']      = 'post_type';
+                    $args['menu-item-object']    = $obj ?: 'page';
+                    $args['menu-item-object-id'] = $objId;
+                    if (!empty($row['embed']) && is_array($row['embed']) && $obj === 'page') {
+                        $emb = $row['embed'];
+                        pa_sinova_mm_save_page_embed(
+                            $objId,
+                            (string) ($emb['mode'] ?? 'default'),
+                            (string) ($emb['url'] ?? ''),
+                            max(260, (int) ($emb['height'] ?? 740)),
+                            (string) ($emb['html'] ?? '')
+                        );
+                    }
+                } else {
+                    $args['menu-item-type'] = 'custom';
+                    $args['menu-item-url']  = ($url === '#' || $url === '') ? '#' : esc_url_raw($url, array('http', 'https'));
+                }
+
+                $newId = wp_update_nav_menu_item($menuId, 0, $args);
+                if (!is_wp_error($newId) && (int) $newId > 0) {
+                    $newIdByIdx[$idx] = (int) $newId;
+                } else {
+                    $newIdByIdx[$idx] = 0;
+                }
+                $progressed = true;
+            }
+            if (!$progressed) {
+                break;
+            }
+            $passes++;
+        }
+
+        pa_sinova_mm_assign_locations($menuId);
+        pa_sinova_mm_purge_caches();
+        $okCount = count(array_filter($newIdByIdx));
+        return array('ok' => $okCount > 0, 'restored' => $okCount);
+    }
+}
+
 if (!function_exists('pa_sinova_mm_handle_action')) {
     function pa_sinova_mm_handle_action(string $action): ?string {
         if (!current_user_can('manage_options')) {
@@ -173,11 +328,77 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
             return sprintf('Hasil Cek (%s): AMAN — Server tujuan mengizinkan sematan Iframe langsung di halaman PA SINOVA (CSP frame-src otomatis diizinkan).', $norm['url']);
         }
 
+        if ($action === 'mm_switch_primary') {
+            $targetId = max(0, (int) ($_POST['mm_switch_menu_id'] ?? 0));
+            $term     = $targetId > 0 ? wp_get_nav_menu_object($targetId) : false;
+            if (!$term instanceof WP_Term) {
+                return 'Gagal: Menu tujuan tidak ditemukan.';
+            }
+            pa_sinova_mm_assign_locations((int) $term->term_id);
+            pa_sinova_mm_purge_caches();
+            return sprintf('Menu utama aktif beralih ke "%s" (cache dibersihkan).', (string) $term->name);
+        }
+
+        if ($action === 'mm_reset_default') {
+            $curMenu = pa_sinova_mm_get_primary_menu();
+            $hadSnap = false;
+            if ($curMenu instanceof WP_Term) {
+                $snap = pa_sinova_mm_export_snapshot((int) $curMenu->term_id);
+                if (!empty($snap['items'])) {
+                    update_option('pa_sinova_menu_backup_v1', $snap, false);
+                    $hadSnap = true;
+                }
+            }
+            if (!function_exists('pa_sinova_run_starter_seeder')) {
+                return 'Gagal: Modul Seeder menu belum dimuat.';
+            }
+            $res = pa_sinova_run_starter_seeder(false, true);
+            pa_sinova_mm_purge_caches();
+            return sprintf(
+                'Struktur 6 Menu Default berhasil dipulihkan (%d item).%s',
+                (int) ($res['menu_items'] ?? 0),
+                $hadSnap ? ' Susunan menu Anda sebelumnya otomatis dicadangkan — gunakan "Pulihkan Cadangan Menu" jika ingin kembali.' : ''
+            );
+        }
+
+        if ($action === 'mm_restore_backup') {
+            $snap = get_option('pa_sinova_menu_backup_v1', array());
+            if (!is_array($snap) || empty($snap['items'])) {
+                return 'Gagal: Belum ada cadangan menu yang tersimpan.';
+            }
+            $snapMenuId = !empty($snap['menu_id']) ? (int) $snap['menu_id'] : 0;
+            $targetTerm = $snapMenuId > 0 ? wp_get_nav_menu_object($snapMenuId) : false;
+            if (!$targetTerm instanceof WP_Term) {
+                $targetTerm = pa_sinova_mm_get_primary_menu();
+            }
+            if (!$targetTerm instanceof WP_Term) {
+                $newId = (int) wp_create_nav_menu((string) ($snap['menu_name'] ?? 'Menu Utama SINOVA'));
+                if ($newId <= 0) {
+                    return 'Gagal: Tidak dapat membuat wadah menu untuk pemulihan cadangan.';
+                }
+                $targetTerm = wp_get_nav_menu_object($newId);
+            }
+            $rRes = pa_sinova_mm_restore_snapshot((int) $targetTerm->term_id, $snap);
+            if (empty($rRes['ok'])) {
+                return 'Gagal: ' . (string) ($rRes['error'] ?? 'Tidak dapat memulihkan cadangan menu.');
+            }
+            return sprintf('Cadangan menu "%s" (%d item) berhasil dipulihkan ke tampilan utama.', (string) $targetTerm->name, (int) ($rRes['restored'] ?? 0));
+        }
+
         $menu = pa_sinova_mm_get_primary_menu();
         if (!$menu) {
-            return 'Gagal: Menu utama belum ditemukan. Jalankan Seeder 1-Klik di Pengaturan Lanjutan (IT) terlebih dahulu.';
+            return 'Gagal: Menu utama belum ditemukan. Klik "Kembalikan ke 6 Menu Default" atau jalankan Seeder 1-Klik terlebih dahulu.';
         }
         $menuId = (int) $menu->term_id;
+
+        if ($action === 'mm_backup_now') {
+            $snap = pa_sinova_mm_export_snapshot($menuId);
+            if (empty($snap['items'])) {
+                return 'Gagal: Menu aktif belum memiliki item untuk dicadangkan.';
+            }
+            update_option('pa_sinova_menu_backup_v1', $snap, false);
+            return sprintf('Cadangan menu "%s" tersimpan (%d item pada %s).', (string) $snap['menu_name'], (int) $snap['count'], (string) $snap['saved_at']);
+        }
 
         if ($action === 'mm_save_all') {
             $titles   = isset($_POST['mm_title']) && is_array($_POST['mm_title']) ? $_POST['mm_title'] : array();
@@ -404,15 +625,25 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
         if ($action === 'mm_delete_item') {
             $delId = max(0, (int) ($_POST['mm_delete_id'] ?? 0));
             if ($delId > 0 && get_post_type($delId) === 'nav_menu_item') {
-                $items = wp_get_nav_menu_items($menuId) ?: array();
-                foreach ($items as $it) {
-                    if ((int) $it->menu_item_parent === $delId) {
-                        wp_delete_post((int) $it->ID, true);
+                $items    = wp_get_nav_menu_items($menuId, array('post_status' => 'publish,draft')) ?: array();
+                $queue    = array($delId);
+                $toDelete = array($delId => true);
+                while (!empty($queue)) {
+                    $curId = (int) array_shift($queue);
+                    foreach ($items as $it) {
+                        $childId = (int) $it->ID;
+                        if ((int) $it->menu_item_parent === $curId && !isset($toDelete[$childId])) {
+                            $toDelete[$childId] = true;
+                            $queue[]            = $childId;
+                        }
                     }
                 }
-                wp_delete_post($delId, true);
+                foreach (array_keys($toDelete) as $rmId) {
+                    wp_delete_post((int) $rmId, true);
+                }
                 pa_sinova_mm_purge_caches();
-                return 'Item menu berhasil dihapus.';
+                $cnt = count($toDelete);
+                return $cnt > 1 ? sprintf('Item menu beserta %d sub-item turunannya berhasil dihapus.', $cnt - 1) : 'Item menu berhasil dihapus.';
             }
             return 'Gagal: Item menu tidak ditemukan.';
         }
@@ -480,20 +711,124 @@ if (!function_exists('pa_sinova_mm_item_mode_badge')) {
     }
 }
 
+if (!function_exists('pa_sinova_mm_render_parent_options')) {
+    /**
+     * Merender opsi induk Level 1 dan Sub-Menu Level 2 untuk menambah item hingga kedalaman Level 3.
+     */
+    function pa_sinova_mm_render_parent_options(array $parents, array $children): void {
+        echo '<option value="0">— Menu Utama (Induk) —</option>';
+        foreach ($parents as $pr) {
+            $pid = (int) $pr->ID;
+            echo '<option value="' . esc_attr((string) $pid) . '">↳ Sub-menu: ' . esc_html((string) $pr->title) . '</option>';
+            foreach ($children[$pid] ?? array() as $kd) {
+                echo '<option value="' . esc_attr((string) $kd->ID) . '">&nbsp;&nbsp;↳↳ Sub-sub (Lv.3): ' . esc_html((string) $pr->title . ' › ' . (string) $kd->title) . '</option>';
+            }
+        }
+    }
+}
+
+if (!function_exists('pa_sinova_mm_render_subrow')) {
+    /**
+     * Merender satu baris edit sub-menu Level 2 maupun Level 3 tanpa duplikasi markup.
+     */
+    function pa_sinova_mm_render_subrow(object $kd, int $parentId, bool $isLevel3 = false): void {
+        $kid     = (int) $kd->ID;
+        $kCustom = ((string) ($kd->type ?? '') === 'custom');
+        $kMeta   = pa_sinova_mm_item_mode_badge($kd);
+        ?>
+        <div style="background:<?php echo $isLevel3 ? '#fff' : '#f8fafc'; ?>;padding:7px 9px;border-radius:6px;border:1px solid <?php echo $isLevel3 ? '#dbe3de' : '#e2e8f0'; ?>;">
+            <div style="display:grid;grid-template-columns:1fr <?php echo $kCustom ? '1fr ' : 'auto '; ?>56px auto;gap:6px;align-items:center;">
+                <input type="text" name="mm_title[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->title); ?>" style="font-size:12.5px;width:100%;">
+                <?php if ($kCustom) : ?>
+                    <input type="text" name="mm_url[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->url); ?>" style="font-size:11.5px;width:100%;">
+                <?php else : ?>
+                    <span class="pa-mm-badge" style="background:<?php echo esc_attr($kMeta['bg']); ?>;color:<?php echo esc_attr($kMeta['color']); ?>;"><?php echo esc_html($kMeta['label']); ?></span>
+                <?php endif; ?>
+                <input type="number" name="mm_order[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->menu_order); ?>" title="Urutan" style="width:100%;font-size:12px;">
+                <input type="hidden" name="mm_parent[<?php echo $kid; ?>]" value="<?php echo $parentId; ?>">
+                <button type="button" class="button button-small pa-mm-del-btn" data-id="<?php echo $kid; ?>" data-title="<?php echo esc_attr((string) $kd->title); ?>" style="color:#b91c1c;">&times;</button>
+            </div>
+            <?php if (!$kCustom) : ?>
+                <details class="pa-mm-subfold"<?php echo $kMeta['mode'] !== 'default' ? ' open' : ''; ?>>
+                    <summary>⚙ Atur Link / Mode Iframe<?php echo $kMeta['url'] !== '' ? ' · ' . esc_html(wp_parse_url($kMeta['url'], PHP_URL_HOST) ?: '') : ''; ?></summary>
+                    <div class="pa-mm-subfold-body">
+                        <select name="mm_embed_mode[<?php echo $kid; ?>]" style="width:100%;font-size:11.5px;">
+                            <option value="default" <?php selected($kMeta['mode'], 'default'); ?>>Laman WP Bawaan</option>
+                            <option value="iframe_only" <?php selected($kMeta['mode'], 'iframe_only'); ?>>🖥 Iframe Penuh</option>
+                            <option value="iframe_top" <?php selected($kMeta['mode'], 'iframe_top'); ?>>🖥 Iframe + Konten</option>
+                            <option value="custom_html" <?php selected($kMeta['mode'], 'custom_html'); ?>>🧩 Custom HTML (Edit di Sematan Menu)</option>
+                            <option value="redirect" <?php selected($kMeta['mode'], 'redirect'); ?>>↗ Link Tab Baru</option>
+                        </select>
+                        <input type="url" name="mm_embed_url[<?php echo $kid; ?>]" value="<?php echo esc_attr($kMeta['url']); ?>" placeholder="https://capaian.pa-...go.id/..." style="width:100%;font-size:11.5px;">
+                        <input type="number" name="mm_embed_height[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kMeta['height']); ?>" min="260" max="1400" title="Tinggi iframe (px)" style="width:100%;font-size:11.5px;">
+                    </div>
+                </details>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+}
+
+if (!function_exists('pa_sinova_mm_render_iframe_row')) {
+    /**
+     * Merender satu baris tabel pada tab Sematan Iframe Menu untuk Level 1, 2, maupun 3.
+     */
+    function pa_sinova_mm_render_iframe_row(object $item, int $level = 1): void {
+        $id   = (int) $item->ID;
+        $meta = pa_sinova_mm_item_mode_badge($item);
+        $pad  = $level === 3 ? 'padding-left:42px;' : ($level === 2 ? 'padding-left:22px;' : '');
+        $pfx  = $level === 3 ? '↳↳ ' : ($level === 2 ? '↳ ' : '');
+        ?>
+        <tr<?php echo $level === 1 ? ' class="pa-ifr-parent-row"' : ''; ?>>
+            <td style="<?php echo esc_attr($pad); ?>"><?php echo esc_html($pfx . (string) $item->title); ?></td>
+            <td><span class="pa-mm-badge" style="background:<?php echo esc_attr($meta['bg']); ?>;color:<?php echo esc_attr($meta['color']); ?>;"><?php echo esc_html($meta['label']); ?></span></td>
+            <td>
+                <?php if ($meta['mode'] === 'custom') : ?>
+                    <select name="ifr_mode[<?php echo $id; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $id; ?>" style="width:100%;font-size:12px;">
+                        <option value="redirect" selected><?php echo $level === 1 ? 'Tautan Langsung' : '↗ Tautan Kustom (Link)'; ?></option>
+                        <option value="iframe_only"><?php echo $level === 1 ? 'Konversi ke Iframe Portal' : '🖥 Konversi → Halaman Iframe'; ?></option>
+                    </select>
+                <?php else : ?>
+                    <select name="ifr_mode[<?php echo $id; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $id; ?>" style="width:100%;font-size:12px;">
+                        <option value="default" <?php selected($meta['mode'], 'default'); ?>>📄 Laman WP Bawaan</option>
+                        <option value="iframe_only" <?php selected($meta['mode'], 'iframe_only'); ?>>🖥 Sematkan Iframe Penuh</option>
+                        <option value="iframe_top" <?php selected($meta['mode'], 'iframe_top'); ?>>🖥 Iframe di Atas Konten</option>
+                        <option value="custom_html" <?php selected($meta['mode'], 'custom_html'); ?>>🧩 Custom HTML / Embed Bebas</option>
+                        <option value="redirect" <?php selected($meta['mode'], 'redirect'); ?>>↗ Link Luar (Tab Baru)</option>
+                    </select>
+                <?php endif; ?>
+            </td>
+            <td>
+                <input type="text" name="ifr_url[<?php echo $id; ?>]" id="pa-ifr-url-<?php echo $id; ?>" value="<?php echo esc_attr($meta['url']); ?>" placeholder="<?php echo $level === 1 ? 'https://... (kosong = bawaan)' : 'https://capaian.pa-...go.id/...'; ?>" style="width:100%;font-size:12px;"<?php echo $meta['mode'] === 'custom_html' ? ' hidden' : ''; ?>>
+                <textarea name="ifr_html[<?php echo $id; ?>]" id="pa-ifr-html-<?php echo $id; ?>" rows="3" placeholder="Tempel Custom HTML / <iframe ...> / [shortcode]" style="width:100%;font-family:monospace;font-size:11.5px;"<?php echo $meta['mode'] === 'custom_html' ? '' : ' hidden'; ?>><?php echo esc_textarea((string) ($meta['html'] ?? '')); ?></textarea>
+            </td>
+            <td>
+                <div style="display:flex;gap:4px;align-items:center;">
+                    <input type="number" name="ifr_height[<?php echo $id; ?>]" value="<?php echo esc_attr((string) $meta['height']); ?>" min="260" max="1400" title="Tinggi iframe (px)" style="width:68px;font-size:12px;">
+                    <?php if ($level > 1 && $meta['mode'] === 'custom' && $meta['url'] !== '' && $meta['url'] !== '#') : ?>
+                        <button type="button" class="button button-small pa-ifr-conv-btn" data-id="<?php echo $id; ?>" title="Konversi instan tautan ini ke Laman Iframe Portal">🖥</button>
+                    <?php endif; ?>
+                    <?php if ((string) $item->url !== '' && (string) $item->url !== '#') : ?>
+                        <a href="<?php echo esc_url((string) $item->url); ?>" target="_blank" rel="noopener noreferrer" class="button button-small" title="Buka halaman/link">↗</a>
+                    <?php endif; ?>
+                </div>
+            </td>
+        </tr>
+        <?php
+    }
+}
+
 if (!function_exists('pa_sinova_mm_render_tab')) {
     function pa_sinova_mm_render_tab(): void {
-        $menu = pa_sinova_mm_get_primary_menu();
-        if (!$menu) {
-            echo '<div class="notice notice-warning"><p>Menu utama belum tersedia. Jalankan <strong>Seeder 1-Klik</strong> di Pengaturan Lanjutan (IT) → Setup Awal, Seeder &amp; Migrasi terlebih dahulu.</p></div>';
-            return;
-        }
-        $grouped  = pa_sinova_mm_grouped_items((int) $menu->term_id);
-        $parents  = $grouped['parents'];
-        $children = $grouped['children'];
-        $pages    = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
+        $menu      = pa_sinova_mm_get_primary_menu();
+        $allMenus  = wp_get_nav_menus();
+        $backup    = get_option('pa_sinova_menu_backup_v1', array());
+        $hasBackup = is_array($backup) && !empty($backup['items']);
         $ifrTabUrl = admin_url('admin.php?page=pa-sinova-starter&tab=iframes');
         ?>
         <style>
+            .pa-mm-safetybar{background:#fff;border:1px solid #d5dfd9;border-left:4px solid #043927;border-radius:10px;padding:13px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+            .pa-mm-safety-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
             .pa-mm-add-grid{display:grid;grid-template-columns:1fr 1fr 1fr 1.2fr 1fr auto;gap:10px;align-items:end}
             @media(max-width:1180px){.pa-mm-add-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
             @media(max-width:640px){.pa-mm-add-grid{grid-template-columns:1fr}}
@@ -503,13 +838,73 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
             .pa-mm-subfold summary::-webkit-details-marker{display:none}
             .pa-mm-subfold-body{margin-top:6px;padding:8px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;display:grid;grid-template-columns:1fr 1.3fr 64px;gap:6px;align-items:center}
             @media(max-width:640px){.pa-mm-subfold-body{grid-template-columns:1fr}}
+            .pa-mm-lvl3-wrap{margin-top:6px;margin-left:14px;padding-left:10px;border-left:2px solid rgba(201,162,39,.6);display:flex;flex-direction:column;gap:6px}
+            .pa-mm-lvl3-lbl{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#8a6d14}
         </style>
         <div style="display:grid;grid-template-columns:1fr;gap:18px;">
+            <div class="pa-mm-safetybar">
+                <div>
+                    <div style="font-size:13.5px;font-weight:800;color:#043927;display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+                        <span>Pengaman &amp; Pemulihan Struktur Menu</span>
+                        <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Bebas berkreasi mengubah menu dari sini atau Customizer WP. Sebelum mereset ke 6 Menu Default, sistem otomatis mencadangkan susunan lama Anda agar tetap bisa dipulihkan kapan saja.', 'Info Pemulihan Menu') : ''; ?>
+                    </div>
+                    <div style="font-size:12px;color:#475569;margin-top:3px;">
+                        Menu terpasang saat ini: <strong><?php echo esc_html($menu instanceof WP_Term ? $menu->name : 'Belum terpasang'); ?></strong>
+                        <?php if ($hasBackup) : ?>
+                            &middot; Cadangan tersimpan: <strong><?php echo esc_html((string) ($backup['menu_name'] ?? 'Menu')); ?></strong> (<?php echo (int) ($backup['count'] ?? count($backup['items'])); ?> item, <?php echo esc_html((string) ($backup['saved_at'] ?? '-')); ?>)
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div class="pa-mm-safety-acts">
+                    <?php if (is_array($allMenus) && count($allMenus) > 1) : ?>
+                        <form method="post" style="margin:0;display:inline-flex;gap:4px;align-items:center;">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="mm_switch_primary">
+                            <select name="mm_switch_menu_id" aria-label="Pilih Menu Utama WP" style="font-size:12px;">
+                                <?php foreach ($allMenus as $mn) : ?>
+                                    <option value="<?php echo esc_attr((string) $mn->term_id); ?>" <?php selected($menu instanceof WP_Term ? (int) $menu->term_id : 0, (int) $mn->term_id); ?>><?php echo esc_html((string) $mn->name); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <button type="submit" class="button button-secondary button-small">Pakai Menu Ini</button>
+                        </form>
+                    <?php endif; ?>
+                    <?php if ($menu instanceof WP_Term) : ?>
+                        <form method="post" style="margin:0;">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="mm_backup_now">
+                            <button type="submit" class="button button-secondary button-small">&#128190; Simpan Cadangan</button>
+                        </form>
+                    <?php endif; ?>
+                    <form method="post" style="margin:0;" onsubmit="return confirm('Kembalikan tampilan navigasi ke 6 Menu Default PA SINOVA? Menu Anda sekarang akan dicadangkan otomatis terlebih dahulu (halaman/berita tetap aman).');">
+                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                        <input type="hidden" name="pa_sinova_action" value="mm_reset_default">
+                        <button type="submit" class="button button-secondary button-small">&#8634; Kembalikan ke 6 Menu Default</button>
+                    </form>
+                    <?php if ($hasBackup) : ?>
+                        <form method="post" style="margin:0;" onsubmit="return confirm('Pulihkan susunan menu dari cadangan terakhir? Menu saat ini akan digantikan oleh isi cadangan.');">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="mm_restore_backup">
+                            <button type="submit" class="button button-primary button-small">&#8617; Pulihkan Cadangan Menu</button>
+                        </form>
+                    <?php endif; ?>
+                    <a href="<?php echo esc_url(admin_url('nav-menus.php')); ?>" class="button button-secondary button-small" title="Buka editor drag &amp; drop standar WordPress">&#9881; Modif Manual WP &#8599;</a>
+                </div>
+            </div>
+        <?php
+        if (!$menu) {
+            echo '<div class="notice notice-warning inline"><p>Menu utama belum terpasang. Klik <strong>Kembalikan ke 6 Menu Default</strong> di atas atau jalankan <strong>Seeder 1-Klik</strong> di Pengaturan Lanjutan (IT) → Setup Awal, Seeder &amp; Migrasi.</p></div></div>';
+            return;
+        }
+        $grouped  = pa_sinova_mm_grouped_items((int) $menu->term_id);
+        $parents  = $grouped['parents'];
+        $children = $grouped['children'];
+        $pages    = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
+        ?>
             <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #C9A227;border-radius:10px;padding:16px 18px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
                     <h2 style="margin:0;color:#056e4f;font-size:16px;">
                         + Tambah Menu Utama / Sub-Menu Baru
-                        <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Pilih Menu Induk, lalu pilih apakah menu akan membuka Laman WP, Link Langsung, atau langsung dibuatkan Halaman Iframe Portal (Anti-Block ✨) seperti halaman Capaian / SIPP satker.', 'Info Tambah Menu') : ''; ?>
+                        <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Pilih Menu Induk (atau Sub-Menu untuk menambah Level 3), lalu pilih apakah menu akan membuka Laman WP, Link Langsung, atau langsung dibuatkan Halaman Iframe Portal (Anti-Block ✨).', 'Info Tambah Menu') : ''; ?>
                     </h2>
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                         <span style="padding:3px 10px;border-radius:999px;background:#ecfdf5;color:#065f46;font-size:11.5px;font-weight:700;">Menu Aktif: <?php echo esc_html($menu->name); ?></span>
@@ -522,10 +917,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                     <div>
                         <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Posisi Menu</label>
                         <select name="mm_new_parent" style="width:100%;">
-                            <option value="0">— Menu Utama (Induk) —</option>
-                            <?php foreach ($parents as $pr) : ?>
-                                <option value="<?php echo esc_attr((string) $pr->ID); ?>">↳ Sub-menu: <?php echo esc_html((string) $pr->title); ?></option>
-                            <?php endforeach; ?>
+                            <?php pa_sinova_mm_render_parent_options($parents, $children); ?>
                         </select>
                     </div>
                     <div>
@@ -564,7 +956,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
                     <h2 style="margin:0;color:#056e4f;font-size:16px;">
                         Struktur Menu Utama &amp; Sub-Menu (<?php echo count($parents); ?> Induk)
-                        <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Ubah nama menu, urutan, atau klik "⚙ Atur Link / Iframe" pada sub-menu (misal Statistik Perkara) untuk menyematkan URL luar sebagai Iframe Portal atau Link Tab Baru.', 'Info Edit Menu') : ''; ?>
+                        <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Ubah nama menu, urutan, atau klik "⚙ Atur Link / Iframe" pada sub-menu (termasuk sub-sub-menu Level 3) untuk menyematkan URL luar atau Link Tab Baru.', 'Info Edit Menu') : ''; ?>
                     </h2>
                     <button type="submit" class="button button-primary button-large">Simpan Semua Perubahan Menu</button>
                 </div>
@@ -574,7 +966,6 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                         $pid      = (int) $pr->ID;
                         $kids     = $children[$pid] ?? array();
                         $isCustom = ((string) $pr->type === 'custom');
-                        $pMeta    = pa_sinova_mm_item_mode_badge($pr);
                     ?>
                         <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:14px 16px;">
                             <div style="display:grid;grid-template-columns:1fr 64px auto;gap:8px;align-items:center;margin-bottom:8px;">
@@ -592,40 +983,18 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                             <?php if (!empty($kids)) : ?>
                                 <div style="border-top:1px dashed #cbd5e1;padding-top:10px;display:flex;flex-direction:column;gap:8px;">
                                     <?php foreach ($kids as $kd) :
-                                        $kid     = (int) $kd->ID;
-                                        $kCustom = ((string) $kd->type === 'custom');
-                                        $kMeta   = pa_sinova_mm_item_mode_badge($kd);
-                                    ?>
-                                        <div style="background:#f8fafc;padding:7px 9px;border-radius:6px;border:1px solid #e2e8f0;">
-                                            <div style="display:grid;grid-template-columns:1fr <?php echo $kCustom ? '1fr ' : 'auto '; ?>56px auto;gap:6px;align-items:center;">
-                                                <input type="text" name="mm_title[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->title); ?>" style="font-size:12.5px;width:100%;">
-                                                <?php if ($kCustom) : ?>
-                                                    <input type="text" name="mm_url[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->url); ?>" style="font-size:11.5px;width:100%;">
-                                                <?php else : ?>
-                                                    <span class="pa-mm-badge" style="background:<?php echo esc_attr($kMeta['bg']); ?>;color:<?php echo esc_attr($kMeta['color']); ?>;"><?php echo esc_html($kMeta['label']); ?></span>
-                                                <?php endif; ?>
-                                                <input type="number" name="mm_order[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->menu_order); ?>" title="Urutan" style="width:100%;font-size:12px;">
-                                                <input type="hidden" name="mm_parent[<?php echo $kid; ?>]" value="<?php echo $pid; ?>">
-                                                <button type="button" class="button button-small pa-mm-del-btn" data-id="<?php echo $kid; ?>" data-title="<?php echo esc_attr((string) $kd->title); ?>" style="color:#b91c1c;">&times;</button>
+                                        $kid       = (int) $kd->ID;
+                                        $grandkids = $children[$kid] ?? array();
+                                        pa_sinova_mm_render_subrow($kd, $pid, false);
+                                        if (!empty($grandkids)) : ?>
+                                            <div class="pa-mm-lvl3-wrap">
+                                                <span class="pa-mm-lvl3-lbl">Sub-Menu Lv.3 di bawah &ldquo;<?php echo esc_html((string) $kd->title); ?>&rdquo;</span>
+                                                <?php foreach ($grandkids as $gk) {
+                                                    pa_sinova_mm_render_subrow($gk, $kid, true);
+                                                } ?>
                                             </div>
-                                            <?php if (!$kCustom) : ?>
-                                                <details class="pa-mm-subfold"<?php echo $kMeta['mode'] !== 'default' ? ' open' : ''; ?>>
-                                                    <summary>⚙ Atur Link / Mode Iframe<?php echo $kMeta['url'] !== '' ? ' · ' . esc_html(wp_parse_url($kMeta['url'], PHP_URL_HOST) ?: '') : ''; ?></summary>
-                                                    <div class="pa-mm-subfold-body">
-                                                        <select name="mm_embed_mode[<?php echo $kid; ?>]" style="width:100%;font-size:11.5px;">
-                                                            <option value="default" <?php selected($kMeta['mode'], 'default'); ?>>Laman WP Bawaan</option>
-                                                            <option value="iframe_only" <?php selected($kMeta['mode'], 'iframe_only'); ?>>🖥 Iframe Penuh</option>
-                                                            <option value="iframe_top" <?php selected($kMeta['mode'], 'iframe_top'); ?>>🖥 Iframe + Konten</option>
-                                                            <option value="custom_html" <?php selected($kMeta['mode'], 'custom_html'); ?>>🧩 Custom HTML (Edit di Sematan Menu)</option>
-                                                            <option value="redirect" <?php selected($kMeta['mode'], 'redirect'); ?>>↗ Link Tab Baru</option>
-                                                        </select>
-                                                        <input type="url" name="mm_embed_url[<?php echo $kid; ?>]" value="<?php echo esc_attr($kMeta['url']); ?>" placeholder="https://capaian.pa-...go.id/..." style="width:100%;font-size:11.5px;">
-                                                        <input type="number" name="mm_embed_height[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kMeta['height']); ?>" min="260" max="1400" title="Tinggi iframe (px)" style="width:100%;font-size:11.5px;">
-                                                    </div>
-                                                </details>
-                                            <?php endif; ?>
-                                        </div>
-                                    <?php endforeach; ?>
+                                        <?php endif;
+                                    endforeach; ?>
                                 </div>
                             <?php else : ?>
                                 <div style="font-size:12px;color:#94a3b8;font-style:italic;">Belum ada sub-menu (tambahkan lewat form di atas).</div>
@@ -645,7 +1014,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                 document.querySelectorAll('.pa-mm-del-btn').forEach(function(btn){
                     btn.addEventListener('click', function(){
                         var t = btn.getAttribute('data-title') || 'item ini';
-                        if (!confirm('Hapus menu "' + t + '"?')) return;
+                        if (!confirm('Hapus menu "' + t + '" (termasuk sub-item di bawahnya bila ada)?')) return;
                         document.getElementById('pa-mm-del-id').value = btn.getAttribute('data-id') || '0';
                         document.getElementById('pa-mm-del-form').submit();
                     });
@@ -667,7 +1036,6 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
         $grouped   = pa_sinova_mm_grouped_items((int) $menu->term_id);
         $parents   = $grouped['parents'];
         $children  = $grouped['children'];
-        $pages     = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
         $testedUrl = isset($_POST['ifr_test_url_val']) ? trim(wp_unslash((string) $_POST['ifr_test_url_val'])) : '';
         ?>
         <style>
@@ -699,10 +1067,7 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
                     <div>
                         <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Masuk ke Menu Induk</label>
                         <select name="mm_new_parent" style="width:100%;">
-                            <option value="0">— Menu Utama (Induk) —</option>
-                            <?php foreach ($parents as $pr) : ?>
-                                <option value="<?php echo esc_attr((string) $pr->ID); ?>">↳ <?php echo esc_html((string) $pr->title); ?></option>
-                            <?php endforeach; ?>
+                            <?php pa_sinova_mm_render_parent_options($parents, $children); ?>
                         </select>
                     </div>
                     <div>
@@ -756,83 +1121,18 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
                             </thead>
                             <tbody>
                                 <?php foreach ($parents as $pr) :
-                                    $pid   = (int) $pr->ID;
-                                    $pMeta = pa_sinova_mm_item_mode_badge($pr);
-                                    $kids  = $children[$pid] ?? array();
-                                ?>
-                                    <tr class="pa-ifr-parent-row">
-                                        <td><?php echo esc_html((string) $pr->title); ?></td>
-                                        <td><span class="pa-mm-badge" style="background:<?php echo esc_attr($pMeta['bg']); ?>;color:<?php echo esc_attr($pMeta['color']); ?>;"><?php echo esc_html($pMeta['label']); ?></span></td>
-                                        <td>
-                                            <?php if ($pMeta['mode'] === 'custom') : ?>
-                                                <select name="ifr_mode[<?php echo $pid; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $pid; ?>" style="width:100%;font-size:12px;">
-                                                    <option value="redirect" selected>Tautan Langsung</option>
-                                                    <option value="iframe_only">Konversi ke Iframe Portal</option>
-                                                </select>
-                                            <?php else : ?>
-                                                <select name="ifr_mode[<?php echo $pid; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $pid; ?>" style="width:100%;font-size:12px;">
-                                                    <option value="default" <?php selected($pMeta['mode'], 'default'); ?>>Laman WP Bawaan</option>
-                                                    <option value="iframe_only" <?php selected($pMeta['mode'], 'iframe_only'); ?>>🖥 Iframe Penuh</option>
-                                                    <option value="iframe_top" <?php selected($pMeta['mode'], 'iframe_top'); ?>>🖥 Iframe + Konten</option>
-                                                    <option value="custom_html" <?php selected($pMeta['mode'], 'custom_html'); ?>>🧩 Custom HTML / Embed</option>
-                                                    <option value="redirect" <?php selected($pMeta['mode'], 'redirect'); ?>>↗ Link Tab Baru</option>
-                                                </select>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <input type="text" name="ifr_url[<?php echo $pid; ?>]" id="pa-ifr-url-<?php echo $pid; ?>" value="<?php echo esc_attr($pMeta['url']); ?>" placeholder="https://... (kosong = bawaan)" style="width:100%;font-size:12px;"<?php echo $pMeta['mode'] === 'custom_html' ? ' hidden' : ''; ?>>
-                                            <textarea name="ifr_html[<?php echo $pid; ?>]" id="pa-ifr-html-<?php echo $pid; ?>" rows="3" placeholder="Tempel Custom HTML / <iframe ...> / [shortcode]" style="width:100%;font-family:monospace;font-size:11.5px;"<?php echo $pMeta['mode'] === 'custom_html' ? '' : ' hidden'; ?>><?php echo esc_textarea((string) ($pMeta['html'] ?? '')); ?></textarea>
-                                        </td>
-                                        <td>
-                                            <div style="display:flex;gap:4px;align-items:center;">
-                                                <input type="number" name="ifr_height[<?php echo $pid; ?>]" value="<?php echo esc_attr((string) $pMeta['height']); ?>" min="260" max="1400" style="width:68px;font-size:12px;">
-                                                <?php if ((string) $pr->url !== '' && (string) $pr->url !== '#') : ?>
-                                                    <a href="<?php echo esc_url((string) $pr->url); ?>" target="_blank" rel="noopener noreferrer" class="button button-small" title="Buka">↗</a>
-                                                <?php endif; ?>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                    <?php foreach ($kids as $kd) :
-                                        $kid   = (int) $kd->ID;
-                                        $kMeta = pa_sinova_mm_item_mode_badge($kd);
-                                    ?>
-                                        <tr>
-                                            <td style="padding-left:22px;">↳ <?php echo esc_html((string) $kd->title); ?></td>
-                                            <td><span class="pa-mm-badge" style="background:<?php echo esc_attr($kMeta['bg']); ?>;color:<?php echo esc_attr($kMeta['color']); ?>;"><?php echo esc_html($kMeta['label']); ?></span></td>
-                                            <td>
-                                                <?php if ($kMeta['mode'] === 'custom') : ?>
-                                                    <select name="ifr_mode[<?php echo $kid; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $kid; ?>" style="width:100%;font-size:12px;">
-                                                        <option value="redirect" selected>↗ Tautan Kustom (Link)</option>
-                                                        <option value="iframe_only">🖥 Konversi → Halaman Iframe</option>
-                                                    </select>
-                                                <?php else : ?>
-                                                    <select name="ifr_mode[<?php echo $kid; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $kid; ?>" style="width:100%;font-size:12px;">
-                                                        <option value="default" <?php selected($kMeta['mode'], 'default'); ?>>📄 Laman WP Bawaan</option>
-                                                        <option value="iframe_only" <?php selected($kMeta['mode'], 'iframe_only'); ?>>🖥 Sematkan Iframe Penuh</option>
-                                                        <option value="iframe_top" <?php selected($kMeta['mode'], 'iframe_top'); ?>>🖥 Iframe di Atas Konten</option>
-                                                        <option value="custom_html" <?php selected($kMeta['mode'], 'custom_html'); ?>>🧩 Custom HTML / Embed Bebas</option>
-                                                        <option value="redirect" <?php selected($kMeta['mode'], 'redirect'); ?>>↗ Link Luar (Tab Baru)</option>
-                                                    </select>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td>
-                                                <input type="text" name="ifr_url[<?php echo $kid; ?>]" id="pa-ifr-url-<?php echo $kid; ?>" value="<?php echo esc_attr($kMeta['url']); ?>" placeholder="https://capaian.pa-...go.id/..." style="width:100%;font-size:12px;"<?php echo $kMeta['mode'] === 'custom_html' ? ' hidden' : ''; ?>>
-                                                <textarea name="ifr_html[<?php echo $kid; ?>]" id="pa-ifr-html-<?php echo $kid; ?>" rows="3" placeholder="Tempel Custom HTML / <iframe ...> / [shortcode]" style="width:100%;font-family:monospace;font-size:11.5px;"<?php echo $kMeta['mode'] === 'custom_html' ? '' : ' hidden'; ?>><?php echo esc_textarea((string) ($kMeta['html'] ?? '')); ?></textarea>
-                                            </td>
-                                            <td>
-                                                <div style="display:flex;gap:4px;align-items:center;">
-                                                    <input type="number" name="ifr_height[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kMeta['height']); ?>" min="260" max="1400" title="Tinggi iframe (px)" style="width:68px;font-size:12px;">
-                                                    <?php if ($kMeta['mode'] === 'custom' && $kMeta['url'] !== '' && $kMeta['url'] !== '#') : ?>
-                                                        <button type="button" class="button button-small pa-ifr-conv-btn" data-id="<?php echo $kid; ?>" title="Konversi instan tautan ini ke Laman Iframe Portal">🖥</button>
-                                                    <?php endif; ?>
-                                                    <?php if ((string) $kd->url !== '' && (string) $kd->url !== '#') : ?>
-                                                        <a href="<?php echo esc_url((string) $kd->url); ?>" target="_blank" rel="noopener noreferrer" class="button button-small" title="Buka halaman/link">↗</a>
-                                                    <?php endif; ?>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php endforeach; ?>
+                                    $pid  = (int) $pr->ID;
+                                    $kids = $children[$pid] ?? array();
+                                    pa_sinova_mm_render_iframe_row($pr, 1);
+                                    foreach ($kids as $kd) :
+                                        $kid       = (int) $kd->ID;
+                                        $grandkids = $children[$kid] ?? array();
+                                        pa_sinova_mm_render_iframe_row($kd, 2);
+                                        foreach ($grandkids as $gk) {
+                                            pa_sinova_mm_render_iframe_row($gk, 3);
+                                        }
+                                    endforeach;
+                                endforeach; ?>
                             </tbody>
                         </table>
                     </div>

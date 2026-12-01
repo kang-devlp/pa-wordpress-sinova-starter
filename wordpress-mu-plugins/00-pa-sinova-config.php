@@ -7,8 +7,8 @@
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.3');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261201-2');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.4');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261201-3');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
 defined('PA_SINOVA_DIRECTORY_ENDPOINT') || define('PA_SINOVA_DIRECTORY_ENDPOINT', 'https://pa-sinova-directory.kangdevlp.workers.dev');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
@@ -198,6 +198,22 @@ function pa_sinova_telemetry_is_enabled(): bool {
 }
 
 /**
+ * Menentukan apakah banner ajakan Direktori Komunitas tampil pada versi saat ini.
+ * Untuk satker yang belum terdaftar, banner otomatis tampil 1x setiap update versi baru (kecuali memilih "Jangan tampilkan lagi").
+ */
+function pa_sinova_telemetry_should_show_banner(): bool {
+    if (pa_sinova_telemetry_is_enabled()) {
+        return false;
+    }
+    if (get_option('pa_sinova_telemetry_optout_forever', false)) {
+        return false;
+    }
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.4';
+    $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
+    return $dismissedVer !== $curVer;
+}
+
+/**
  * Deteksi host lokal/pengembangan agar tidak ikut terhitung sebagai satker produksi.
  */
 function pa_sinova_telemetry_is_local_host(string $host): bool {
@@ -250,7 +266,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.3',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.4',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -298,7 +314,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.3'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.4'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -811,7 +827,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.3'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.4'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -1518,7 +1534,7 @@ function pa_sinova_news_archive_url(): string {
  */
 function pa_sinova_render_unique_update_banner(array $upd, string $context = 'wp', string $returnTab = 'dashboard'): string {
     $latest  = preg_replace('/[^0-9A-Za-z._-]/', '', (string) ($upd['latest'] ?? ''));
-    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.3'));
+    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.4'));
     if ($latest === '') {
         return '';
     }
@@ -5395,7 +5411,7 @@ function pa_sinova_render_admin_page(): void {
                     $notice = 'Penyembunyian URL login dinonaktifkan; WordPress kembali memakai /wp-login.php standar.';
                 }
             }
-        } elseif (in_array($action, array('mm_save_all', 'mm_add_item', 'mm_delete_item', 'ifr_create_menu_page', 'ifr_save_mappings', 'ifr_convert_custom', 'ifr_test_url'), true) && $requireAdmin()) {
+        } elseif (in_array($action, array('mm_save_all', 'mm_add_item', 'mm_delete_item', 'mm_backup_now', 'mm_reset_default', 'mm_restore_backup', 'mm_switch_primary', 'ifr_create_menu_page', 'ifr_save_mappings', 'ifr_convert_custom', 'ifr_test_url'), true) && $requireAdmin()) {
             $activeTab = (strpos($action, 'ifr_') === 0) ? 'iframes' : 'menus';
             if (function_exists('pa_sinova_mm_handle_action')) {
                 $mmMsg = pa_sinova_mm_handle_action($action);
@@ -5505,6 +5521,8 @@ function pa_sinova_render_admin_page(): void {
             }
             $stored['telemetry_opt_in'] = '1';
             update_option('pa_sinova_starter_settings', $stored, false);
+            delete_option('pa_sinova_telemetry_optout_forever');
+            update_option('pa_sinova_telemetry_dismissed_ver', (string) PA_SINOVA_STARTER_VERSION, false);
             update_option('pa_sinova_telemetry_dismissed', true, false);
             if (!wp_next_scheduled('pa_sinova_weekly_telemetry_ping')) {
                 wp_schedule_event(time() + HOUR_IN_SECONDS, 'weekly', 'pa_sinova_weekly_telemetry_ping');
@@ -5515,13 +5533,20 @@ function pa_sinova_render_admin_page(): void {
             } elseif (($pingRes['reason'] ?? '') === 'local_dev') {
                 $notice = 'Opt-In Direktori Komunitas aktif. Ping otomatis akan dikirim saat situs menggunakan domain publik (host lokal/dev dilewati).';
             } else {
-                $notice = 'Opt-In Direktori Komunitas diaktifkan. Sinkronisasi akan dilanjutkan otomatis tiap minggu.';
+                $notice = 'Opt-In Direktori Komunitas diaktifkan, namun ping awal ke server direktori belum berhasil. Buka tab Keamanan lalu klik "Sinkronkan Status Sekarang" atau pastikan hosting mengizinkan koneksi keluar ke *.workers.dev.';
             }
         } elseif ($action === 'telemetry_opt_in_dismiss' && $requireAdmin()) {
             $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
             $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'dashboard';
+            update_option('pa_sinova_telemetry_dismissed_ver', (string) PA_SINOVA_STARTER_VERSION, false);
+            $notice = 'Ajakan Direktori Komunitas ditutup untuk versi ini (akan diingatkan kembali saat update versi berikutnya).';
+        } elseif ($action === 'telemetry_opt_in_dismiss_forever' && $requireAdmin()) {
+            $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
+            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'dashboard';
+            update_option('pa_sinova_telemetry_optout_forever', true, false);
+            update_option('pa_sinova_telemetry_dismissed_ver', (string) PA_SINOVA_STARTER_VERSION, false);
             update_option('pa_sinova_telemetry_dismissed', true, false);
-            $notice = 'Ajakan Direktori Komunitas ditutup. Anda tetap dapat mendaftar atau membatalkannya kapan saja lewat tab Keamanan Akun (MFA), FIM & Update.';
+            $notice = 'Ajakan Direktori Komunitas dinonaktifkan permanen. Anda tetap bisa mendaftar kapan saja melalui tab Keamanan.';
         } elseif ($action === 'telemetry_opt_in_disable' && $requireAdmin()) {
             $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
             $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'security';
@@ -5531,6 +5556,8 @@ function pa_sinova_render_admin_page(): void {
             }
             $stored['telemetry_opt_in'] = '0';
             update_option('pa_sinova_starter_settings', $stored, false);
+            update_option('pa_sinova_telemetry_optout_forever', true, false);
+            update_option('pa_sinova_telemetry_dismissed_ver', (string) PA_SINOVA_STARTER_VERSION, false);
             update_option('pa_sinova_telemetry_dismissed', true, false);
             pa_sinova_telemetry_unregister();
             $notice = 'Pendaftaran Direktori Komunitas PA SINOVA DINONAKTIFKAN dan permintaan penghapusan entri satker telah dikirim.';
@@ -5811,6 +5838,63 @@ function pa_sinova_render_admin_page(): void {
         .pa-adm-colophon-links a{color:#056e4f;font-weight:600;text-decoration:none}
         .pa-adm-colophon-links a:hover{text-decoration:underline}
         @media(max-width:900px){.pa-charter-grid{grid-template-columns:1fr}}
+        .pa-score-hero{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:22px;background:linear-gradient(135deg,#03291d 0%,#043d2c 54%,#06533d 100%);color:#fff;border:1px solid rgba(201,162,39,.48);border-radius:16px;padding:20px 24px;margin-bottom:14px;box-shadow:0 18px 38px -18px rgba(2,44,34,.48),inset 0 1px 0 rgba(255,255,255,.10);overflow:hidden}
+        .pa-score-hero::before{content:"";position:absolute;right:-60px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(201,162,39,.13) 0%,transparent 70%);pointer-events:none}
+        .pa-score-orb{position:relative;width:124px;height:124px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.11),rgba(2,29,21,.54));box-shadow:inset 0 2px 10px rgba(0,0,0,.38),inset 0 -1px 2px rgba(255,255,255,.12),0 10px 24px -10px rgba(0,0,0,.42)}
+        .pa-score-svg{width:118px;height:118px;transform:rotate(-90deg);filter:drop-shadow(0 2px 6px rgba(0,0,0,.28))}
+        .pa-score-track{fill:none;stroke:rgba(255,255,255,.14);stroke-width:8.5}
+        .pa-score-arc{fill:none;stroke:url(#paScoreArcGrad);stroke-width:8.5;stroke-linecap:round;transition:stroke-dashoffset .85s cubic-bezier(.22,1,.36,1)}
+        .pa-score-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+        .pa-score-num{font-size:31px;font-weight:900;line-height:1;letter-spacing:-.02em;color:#fff;font-variant-numeric:tabular-nums}
+        .pa-score-denom{font-size:11px;font-weight:700;color:#cbd5e1;margin-top:2px;letter-spacing:.04em}
+        .pa-score-main{min-width:0;display:flex;flex-direction:column;gap:12px}
+        .pa-score-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+        .pa-score-kicker{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#E5C158;display:inline-flex;align-items:center;gap:5px}
+        .pa-score-pred{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,.97);font-size:12px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+        .pa-score-pred-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+        .pa-pillar3d-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+        .pa-pillar3d-card{appearance:none;text-align:left;cursor:pointer;display:grid;grid-template-columns:18px minmax(0,1fr);gap:11px;align-items:center;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 6px 14px -8px rgba(0,0,0,.35);color:#fff;transition:transform .18s cubic-bezier(.22,1,.36,1),border-color .18s,background-color .18s,box-shadow .18s}
+        .pa-pillar3d-card:hover,.pa-pillar3d-card:focus-visible{transform:translateY(-2px);background:rgba(255,255,255,.13);border-color:rgba(229,193,88,.62);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 12px 22px -10px rgba(0,0,0,.45);outline:none}
+        .pa-pillar3d-tube{position:relative;width:16px;height:48px;border-radius:6px;background:rgba(2,24,18,.58);border:1px solid rgba(255,255,255,.16);box-shadow:inset 2px 0 4px rgba(0,0,0,.38),inset -1px 0 2px rgba(255,255,255,.08);overflow:hidden;display:flex;align-items:flex-end;transform:perspective(180px) rotateY(-8deg)}
+        .pa-pillar3d-fill{width:100%;height:0%;border-radius:4px 4px 5px 5px;background:linear-gradient(180deg,#fde68a 0%,#34d399 48%,#059669 100%);box-shadow:inset 0 2px 3px rgba(255,255,255,.45),inset -2px 0 4px rgba(0,0,0,.22);transition:height .8s cubic-bezier(.22,1,.36,1)}
+        .pa-pillar3d-card.is-p-full .pa-pillar3d-fill{background:linear-gradient(180deg,#86efac 0%,#22c55e 52%,#15803d 100%)}
+        .pa-pillar3d-wt{font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#a7f3d0;opacity:.92}
+        .pa-pillar3d-val{font-size:18px;font-weight:900;line-height:1.15;color:#fff;font-variant-numeric:tabular-nums}
+        .pa-pillar3d-lbl{font-size:11.5px;font-weight:600;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .pa-score-exports{position:relative;z-index:2;display:flex;flex-direction:column;gap:8px;min-width:182px}
+        .pa-export-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 14px;border-radius:10px;font-size:12.5px;font-weight:800;text-decoration:none !important;white-space:nowrap;transition:transform .15s,box-shadow .15s,background-color .15s,border-color .15s,color .15s}
+        .pa-export-btn.is-primary{background:#ffffff;color:#033022 !important;border:1.5px solid #ffffff;box-shadow:0 6px 16px -6px rgba(0,0,0,.35)}
+        .pa-export-btn.is-primary:hover,.pa-export-btn.is-primary:focus-visible{background:#fefce8;border-color:#E5C158;color:#033022 !important;transform:translateY(-1px);box-shadow:0 10px 20px -8px rgba(0,0,0,.42)}
+        .pa-export-btn.is-glass{background:rgba(255,255,255,.14);color:#ffffff !important;border:1.5px solid rgba(255,255,255,.45);backdrop-filter:blur(8px)}
+        .pa-export-btn.is-glass:hover,.pa-export-btn.is-glass:focus-visible{background:rgba(255,255,255,.24);border-color:#E5C158;color:#fde68a !important;transform:translateY(-1px)}
+        .pa-segbar-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:9px 14px;background:#fff;border:1px solid #d5dfd9;border-radius:11px;margin-bottom:12px}
+        .pa-segbar-track{flex:1 1 240px;height:9px;border-radius:999px;background:#e2e8f0;overflow:hidden;display:flex;gap:2px;box-shadow:inset 0 1px 2px rgba(15,23,42,.1)}
+        .pa-segbar-seg{height:100%;transition:flex-grow .5s ease}
+        .pa-segbar-seg.is-ok{background:#16a34a}
+        .pa-segbar-seg.is-warn{background:#d97706}
+        .pa-segbar-seg.is-empty{background:#dc2626}
+        .pa-segbar-legend{display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:11.5px;font-weight:700;color:#334155;font-variant-numeric:tabular-nums}
+        .pa-seg-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+        .pa-kpi3d-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+        .pa-kpi3d-card{appearance:none;position:relative;text-align:left;cursor:pointer;background:linear-gradient(180deg,#ffffff 0%,#fafcfb 100%);border:1px solid #d5dfd9;border-top:3px solid var(--kpi-accent,#056e4f);border-radius:13px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;box-shadow:0 4px 12px -6px rgba(2,44,34,.09),inset 0 1px 0 #fff;transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateZ(0);transition:transform .18s cubic-bezier(.22,1,.36,1),box-shadow .18s,border-color .18s;overflow:hidden}
+        .pa-kpi3d-card::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at var(--mx,50%) var(--my,20%),rgba(201,162,39,.14),transparent 62%);transition:opacity .2s ease}
+        .pa-kpi3d-card:hover{box-shadow:0 16px 28px -14px rgba(2,44,34,.22);border-color:rgba(201,162,39,.68)}
+        .pa-kpi3d-card:hover::after{opacity:1}
+        .pa-kpi3d-card.is-filter-active{border-color:var(--kpi-accent,#056e4f);box-shadow:0 0 0 2px rgba(201,162,39,.48),0 14px 26px -12px rgba(2,44,34,.2)}
+        .pa-kpi3d-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+        .pa-kpi3d-lbl{font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#64748b}
+        .pa-kpi3d-tag{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--kpi-soft,#ecfdf5);color:var(--kpi-accent,#056e4f);font-variant-numeric:tabular-nums}
+        .pa-kpi3d-val{font-size:28px;font-weight:900;line-height:1.08;color:var(--kpi-accent,#043927);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+        .pa-kpi3d-denom{font-size:14px;font-weight:700;color:#64748b}
+        .pa-kpi3d-meter{height:5px;border-radius:999px;background:#e2e8f0;overflow:hidden}
+        .pa-kpi3d-meter>span{display:block;height:100%;border-radius:999px;background:var(--kpi-accent,#056e4f);transition:width .7s cubic-bezier(.22,1,.36,1)}
+        .pa-kpi3d-sub{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;color:#475569}
+        .pa-kpi3d-hint{font-size:10.5px;font-weight:700;color:#64748b;opacity:.85}
+        .pa-filter-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:9px 13px;margin-bottom:10px;border-radius:9px;background:#f4faf7;border:1px solid #bbf7d0;font-size:12.5px;color:#043927}
+        .pa-filter-bar[hidden]{display:none !important}
+        @media(max-width:1080px){.pa-score-hero{grid-template-columns:auto minmax(0,1fr)}.pa-score-exports{grid-column:1 / -1;flex-direction:row;flex-wrap:wrap}.pa-kpi3d-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        @media(max-width:700px){.pa-score-hero{grid-template-columns:1fr}.pa-score-orb{margin:0 auto}.pa-pillar3d-row{grid-template-columns:1fr}.pa-kpi3d-grid{grid-template-columns:1fr}}
+        @media(prefers-reduced-motion:reduce){.pa-score-arc,.pa-pillar3d-fill,.pa-kpi3d-card,.pa-kpi3d-meter>span{transition:none !important}.pa-kpi3d-card{transform:none !important}}
         .pa-slide-row{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;padding:8px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;margin-bottom:6px}
         .pa-media-preview{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;overflow:hidden;vertical-align:middle}
         .pa-media-preview img{max-width:100%;max-height:100%;object-fit:contain}
@@ -6233,7 +6317,7 @@ function pa_sinova_render_admin_page(): void {
                 </div>
             <?php endif; ?>
 
-            <?php if ($isAdm && function_exists('pa_sinova_telemetry_is_enabled') && !pa_sinova_telemetry_is_enabled() && !get_option('pa_sinova_telemetry_dismissed', false)) : ?>
+            <?php if ($isAdm && function_exists('pa_sinova_telemetry_should_show_banner') && pa_sinova_telemetry_should_show_banner()) : ?>
                 <div class="pa-adm-banner pa-adm-banner-info" id="pa-telemetry-optin-banner" style="background:linear-gradient(90deg,#f0fdf4 0%,#fffbeb 100%);border:1px solid #cbd5e1;border-left:4px solid #C9A227;">
                     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1;">
                         <span>🤝 <strong>Daftarkan satker Anda ke Direktori Komunitas PA SINOVA</strong> — bantu pengembang memantau sebaran versi <?php echo pa_sinova_info_tip('100% sukarela (default nonaktif). Hanya mengirim 4 info publik: nama satker, domain situs, versi PA SINOVA, & versi PHP/WP (1x seminggu). Tanpa alamat IP, password, isi database perkara, maupun akses balik. Dapat dibatalkan kapan saja di tab Keamanan.', 'Info Direktori Komunitas'); ?></span>
@@ -6249,7 +6333,13 @@ function pa_sinova_render_admin_page(): void {
                             <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                             <input type="hidden" name="pa_sinova_action" value="telemetry_opt_in_dismiss">
                             <input type="hidden" name="return_tab" value="<?php echo esc_attr($activeTab); ?>">
-                            <button type="submit" class="button button-secondary button-small">Tutup</button>
+                            <button type="submit" class="button button-secondary button-small" title="Ingatkan lagi pada rilis versi berikutnya">Tutup (Nanti)</button>
+                        </form>
+                        <form method="post" style="margin:0;">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="telemetry_opt_in_dismiss_forever">
+                            <input type="hidden" name="return_tab" value="<?php echo esc_attr($activeTab); ?>">
+                            <button type="submit" style="background:transparent;border:none;color:#64748b;font-size:11.5px;text-decoration:underline;cursor:pointer;padding:4px 6px;" title="Sembunyikan banner secara permanen (tetap bisa mendaftar dari tab Keamanan)">Jangan tampilkan lagi</button>
                         </form>
                     </div>
                 </div>
@@ -6271,55 +6361,152 @@ function pa_sinova_render_admin_page(): void {
             <?php endif; ?>
 
         <?php if ($activeTab === 'compliance') :
-            $p1Green  = ((int) ($report['counts']['lengkap'] ?? 0) === 35);
-            $p2Green  = ((float) ($audit['pilar2_pct'] ?? 0) >= 100);
-            $p3Green  = ((float) ($audit['pilar3_pct'] ?? 0) >= 100);
-            $allGreen = ($p1Green && $p2Green && $p3Green);
-            $hasRecs  = !empty($audit['recommendations']);
+            $cntOk     = (int) ($report['counts']['lengkap'] ?? 0);
+            $cntWarn   = (int) ($report['counts']['perhatian'] ?? 0);
+            $cntEmpty  = (int) ($report['counts']['kosong'] ?? 0);
+            $p1Green   = ($cntOk === 35);
+            $p2Green   = ((float) ($audit['pilar2_pct'] ?? 0) >= 100);
+            $p3Green   = ((float) ($audit['pilar3_pct'] ?? 0) >= 100);
+            $allGreen  = ($p1Green && $p2Green && $p3Green);
+            $hasRecs   = !empty($audit['recommendations']);
+            $wTotal    = max(0.0, min(100.0, (float) ($audit['weighted_total'] ?? 0)));
+            $p1Pct     = max(0.0, min(100.0, (float) ($audit['pilar1_pct'] ?? 0)));
+            $p2Pct     = max(0.0, min(100.0, (float) ($audit['pilar2_pct'] ?? 0)));
+            $p3Pct     = max(0.0, min(100.0, (float) ($audit['pilar3_pct'] ?? 0)));
+            $repTotal  = max(0.0, min(100.0, (float) ($report['total'] ?? 0)));
+            $ringC     = 301.59;
+            $ringOff   = round($ringC * (1.0 - ($wTotal / 100.0)), 2);
+            $okBarPct  = round(min(100, ($cntOk / 35) * 100), 1);
+            $wnBarPct  = round(min(100, ($cntWarn / 35) * 100), 1);
+            $emBarPct  = round(min(100, ($cntEmpty / 35) * 100), 1);
         ?>
-            <div style="background:linear-gradient(135deg,#043927 0%,#056e4f 100%);color:#fff;border:1px solid #C9A227;border-radius:12px;padding:16px 20px;margin-bottom:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
-                <div>
-                    <div style="font-size:11px;font-weight:800;letter-spacing:.06em;color:#E5C158;text-transform:uppercase;">Skor Gabungan 3 Pilar SINOVA <?php echo pa_sinova_info_tip('Bobot penilaian internal: Pilar 1 Konten 60%, Pilar 2 UI/UX & WCAG 2.2 20%, Pilar 3 Performa & Keamanan 20%.', 'Info skor 3 pilar'); ?></div>
-                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px;">
-                        <span style="font-size:34px;font-weight:900;color:#fff;"><?php echo esc_html((string) $audit['weighted_total']); ?> / 100</span>
-                        <span style="display:inline-block;padding:4px 12px;border-radius:999px;background:#fff;color:<?php echo esc_attr($audit['predicate_color']); ?>;font-weight:800;font-size:12.5px;">Predikat: <?php echo esc_html($audit['predicate']); ?></span>
+            <section class="pa-score-hero" aria-label="Ringkasan Skor Gabungan 3 Pilar SINOVA">
+                <div class="pa-score-orb">
+                    <svg class="pa-score-svg" viewBox="0 0 120 120" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="paScoreArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#E5C158"/>
+                                <stop offset="55%" stop-color="#4ade80"/>
+                                <stop offset="100%" stop-color="#10b981"/>
+                            </linearGradient>
+                        </defs>
+                        <circle class="pa-score-track" cx="60" cy="60" r="48"/>
+                        <circle class="pa-score-arc" cx="60" cy="60" r="48" stroke-dasharray="<?php echo esc_attr((string) $ringC); ?>" stroke-dashoffset="<?php echo esc_attr((string) $ringOff); ?>" data-pa-arc-target="<?php echo esc_attr((string) $ringOff); ?>" data-pa-arc-circ="<?php echo esc_attr((string) $ringC); ?>"/>
+                    </svg>
+                    <div class="pa-score-center">
+                        <span class="pa-score-num" data-pa-count="<?php echo esc_attr((string) $wTotal); ?>"><?php echo esc_html((string) $audit['weighted_total']); ?></span>
+                        <span class="pa-score-denom">/ 100</span>
+                    </div>
+                </div>
+
+                <div class="pa-score-main">
+                    <div class="pa-score-top">
+                        <span class="pa-score-kicker">Skor Gabungan 3 Pilar SINOVA <?php echo pa_sinova_info_tip('Bobot penilaian internal: Pilar 1 Konten 60%, Pilar 2 UI/UX & WCAG 2.2 20%, Pilar 3 Performa & Keamanan 20%.', 'Info skor 3 pilar'); ?></span>
+                        <span class="pa-score-pred" style="color:<?php echo esc_attr($audit['predicate_color']); ?>;">
+                            <span class="pa-score-pred-dot" style="background:<?php echo esc_attr($audit['predicate_color']); ?>;"></span>
+                            Predikat: <?php echo esc_html($audit['predicate']); ?>
+                        </span>
                         <?php if ($allGreen) : ?>
                             <span class="pa-all-green-badge"><span aria-hidden="true">✔</span> Semua Pilar Hijau</span>
                         <?php endif; ?>
                     </div>
-                    <div style="font-size:12px;color:#d1fae5;margin-top:6px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-                        <span>Pilar 1 Konten (60%): <strong><?php echo esc_html((string) $audit['pilar1_pct']); ?>%</strong> <?php echo $p1Green ? '<span aria-label="Lengkap">🟢</span>' : ''; ?></span>
-                        <span>· Pilar 2 UI/UX &amp; WCAG 2.2 (20%): <strong><?php echo esc_html((string) $audit['pilar2_pct']); ?>%</strong> <?php echo $p2Green ? '<span aria-label="Lengkap">🟢</span>' : ''; ?></span>
-                        <span>· Pilar 3 Performa &amp; Keamanan (20%): <strong><?php echo esc_html((string) $audit['pilar3_pct']); ?>%</strong> <?php echo $p3Green ? '<span aria-label="Lengkap">🟢</span>' : ''; ?></span>
+
+                    <div class="pa-pillar3d-row">
+                        <button type="button" class="pa-pillar3d-card<?php echo $p1Green ? ' is-p-full' : ''; ?>" data-jump-tab="p1">
+                            <span class="pa-pillar3d-tube" aria-hidden="true"><span class="pa-pillar3d-fill" style="height:<?php echo esc_attr((string) $p1Pct); ?>%;" data-pa-pillar-fill="<?php echo esc_attr((string) $p1Pct); ?>"></span></span>
+                            <span>
+                                <span class="pa-pillar3d-wt">Bobot 60%</span><br>
+                                <span class="pa-pillar3d-val"><?php echo esc_html((string) $audit['pilar1_pct']); ?>%<?php echo $p1Green ? ' ✔' : ''; ?></span><br>
+                                <span class="pa-pillar3d-lbl">Pilar 1 &middot; Konten</span>
+                            </span>
+                        </button>
+                        <button type="button" class="pa-pillar3d-card<?php echo $p2Green ? ' is-p-full' : ''; ?>" data-jump-tab="p2">
+                            <span class="pa-pillar3d-tube" aria-hidden="true"><span class="pa-pillar3d-fill" style="height:<?php echo esc_attr((string) $p2Pct); ?>%;" data-pa-pillar-fill="<?php echo esc_attr((string) $p2Pct); ?>"></span></span>
+                            <span>
+                                <span class="pa-pillar3d-wt">Bobot 20%</span><br>
+                                <span class="pa-pillar3d-val"><?php echo esc_html((string) $audit['pilar2_pct']); ?>%<?php echo $p2Green ? ' ✔' : ''; ?></span><br>
+                                <span class="pa-pillar3d-lbl">Pilar 2 &middot; UI/UX &amp; WCAG</span>
+                            </span>
+                        </button>
+                        <button type="button" class="pa-pillar3d-card<?php echo $p3Green ? ' is-p-full' : ''; ?>" data-jump-tab="p3">
+                            <span class="pa-pillar3d-tube" aria-hidden="true"><span class="pa-pillar3d-fill" style="height:<?php echo esc_attr((string) $p3Pct); ?>%;" data-pa-pillar-fill="<?php echo esc_attr((string) $p3Pct); ?>"></span></span>
+                            <span>
+                                <span class="pa-pillar3d-wt">Bobot 20%</span><br>
+                                <span class="pa-pillar3d-val"><?php echo esc_html((string) $audit['pilar3_pct']); ?>%<?php echo $p3Green ? ' ✔' : ''; ?></span><br>
+                                <span class="pa-pillar3d-lbl">Pilar 3 &middot; Keamanan</span>
+                            </span>
+                        </button>
                     </div>
                 </div>
-                <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                    <a href="<?php echo esc_url($exportCsvUrl); ?>" class="button button-secondary">⬇ Ekspor Bukti CSV</a>
-                    <a href="<?php echo esc_url($exportJsonUrl); ?>" class="button button-secondary">⬇ Ekspor Laporan JSON</a>
+
+                <div class="pa-score-exports">
+                    <a href="<?php echo esc_url($exportCsvUrl); ?>" class="pa-export-btn is-primary">&#8615; Ekspor Bukti CSV</a>
+                    <a href="<?php echo esc_url($exportJsonUrl); ?>" class="pa-export-btn is-glass">&#8615; Ekspor Laporan JSON</a>
+                </div>
+            </section>
+
+            <div class="pa-segbar-wrap" aria-label="Proporsi kelengkapan 35 kriteria">
+                <div class="pa-segbar-track">
+                    <?php if ($cntOk > 0) : ?><span class="pa-segbar-seg is-ok" style="flex-grow:<?php echo $cntOk; ?>;" title="Lengkap: <?php echo $cntOk; ?>"></span><?php endif; ?>
+                    <?php if ($cntWarn > 0) : ?><span class="pa-segbar-seg is-warn" style="flex-grow:<?php echo $cntWarn; ?>;" title="Perlu Dilengkapi: <?php echo $cntWarn; ?>"></span><?php endif; ?>
+                    <?php if ($cntEmpty > 0) : ?><span class="pa-segbar-seg is-empty" style="flex-grow:<?php echo $cntEmpty; ?>;" title="Kosong: <?php echo $cntEmpty; ?>"></span><?php endif; ?>
+                </div>
+                <div class="pa-segbar-legend">
+                    <span><span class="pa-seg-dot" style="background:#16a34a;"></span><?php echo $cntOk; ?> Lengkap</span>
+                    <span><span class="pa-seg-dot" style="background:#d97706;"></span><?php echo $cntWarn; ?> Pelengkap</span>
+                    <span><span class="pa-seg-dot" style="background:#dc2626;"></span><?php echo $cntEmpty; ?> Kosong</span>
                 </div>
             </div>
 
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-bottom:16px;">
-                <div style="background:#fff;border:1px solid #cbd5e1;border-left:5px solid #056e4f;border-radius:10px;padding:12px 14px;">
-                    <div style="font-size:11px;color:#64748b;font-weight:700;">SKOR 35 KRITERIA</div>
-                    <div style="font-size:26px;font-weight:900;color:#056e4f;"><?php echo esc_html((string) $report['total']); ?>%</div>
-                    <div style="font-size:11px;color:#475569;">Berkala: <?php echo esc_html((string) $report['berkala']); ?>% · Wajib: <?php echo esc_html((string) $report['wajib']); ?>%</div>
-                </div>
-                <div style="background:#fff;border:1px solid #cbd5e1;border-left:5px solid #16a34a;border-radius:10px;padding:12px 14px;">
-                    <div style="font-size:11px;color:#64748b;font-weight:700;">LENGKAP</div>
-                    <div style="font-size:26px;font-weight:900;color:#15803d;"><?php echo esc_html((string) $report['counts']['lengkap']); ?> / 35</div>
-                    <div style="font-size:11px;color:#475569;">Siap dinilai</div>
-                </div>
-                <div style="background:#fff;border:1px solid #cbd5e1;border-left:5px solid #d97706;border-radius:10px;padding:12px 14px;">
-                    <div style="font-size:11px;color:#64748b;font-weight:700;">PERLU DILENGKAPI</div>
-                    <div style="font-size:26px;font-weight:900;color:#b45309;"><?php echo esc_html((string) $report['counts']['perhatian']); ?> / 35</div>
-                    <div style="font-size:11px;color:#475569;">Butuh pelengkap</div>
-                </div>
-                <div style="background:#fff;border:1px solid #cbd5e1;border-left:5px solid #dc2626;border-radius:10px;padding:12px 14px;">
-                    <div style="font-size:11px;color:#64748b;font-weight:700;">KOSONG</div>
-                    <div style="font-size:26px;font-weight:900;color:#b91c1c;"><?php echo esc_html((string) $report['counts']['kosong']); ?> / 35</div>
-                    <div style="font-size:11px;color:#475569;">Belum terunggah</div>
-                </div>
+            <div class="pa-kpi3d-grid" role="group" aria-label="Saring kriteria berdasarkan status">
+                <button type="button" class="pa-kpi3d-card is-filter-active" data-filter-status="all" style="--kpi-accent:#043927;--kpi-soft:#ecfdf5;">
+                    <div class="pa-kpi3d-top">
+                        <span class="pa-kpi3d-lbl">Skor 35 Kriteria</span>
+                        <span class="pa-kpi3d-tag">Semua</span>
+                    </div>
+                    <div class="pa-kpi3d-val"><?php echo esc_html((string) $report['total']); ?>%</div>
+                    <div class="pa-kpi3d-meter"><span style="width:<?php echo esc_attr((string) $repTotal); ?>%;"></span></div>
+                    <div class="pa-kpi3d-sub">
+                        <span>Berkala: <?php echo esc_html((string) $report['berkala']); ?>% &middot; Wajib: <?php echo esc_html((string) $report['wajib']); ?>%</span>
+                        <span class="pa-kpi3d-hint">Tampilkan</span>
+                    </div>
+                </button>
+                <button type="button" class="pa-kpi3d-card" data-filter-status="lengkap" style="--kpi-accent:#15803d;--kpi-soft:#dcfce7;">
+                    <div class="pa-kpi3d-top">
+                        <span class="pa-kpi3d-lbl">Lengkap</span>
+                        <span class="pa-kpi3d-tag"><?php echo esc_html((string) $okBarPct); ?>%</span>
+                    </div>
+                    <div class="pa-kpi3d-val"><?php echo esc_html((string) $cntOk); ?> <span class="pa-kpi3d-denom">/ 35</span></div>
+                    <div class="pa-kpi3d-meter"><span style="width:<?php echo esc_attr((string) $okBarPct); ?>%;"></span></div>
+                    <div class="pa-kpi3d-sub">
+                        <span>Siap dinilai</span>
+                        <span class="pa-kpi3d-hint">Saring &#9662;</span>
+                    </div>
+                </button>
+                <button type="button" class="pa-kpi3d-card" data-filter-status="perhatian" style="--kpi-accent:#b45309;--kpi-soft:#fef3c7;">
+                    <div class="pa-kpi3d-top">
+                        <span class="pa-kpi3d-lbl">Perlu Dilengkapi</span>
+                        <span class="pa-kpi3d-tag"><?php echo esc_html((string) $wnBarPct); ?>%</span>
+                    </div>
+                    <div class="pa-kpi3d-val"><?php echo esc_html((string) $cntWarn); ?> <span class="pa-kpi3d-denom">/ 35</span></div>
+                    <div class="pa-kpi3d-meter"><span style="width:<?php echo esc_attr((string) $wnBarPct); ?>%;"></span></div>
+                    <div class="pa-kpi3d-sub">
+                        <span>Butuh pelengkap</span>
+                        <span class="pa-kpi3d-hint">Saring &#9662;</span>
+                    </div>
+                </button>
+                <button type="button" class="pa-kpi3d-card" data-filter-status="kosong" style="--kpi-accent:#b91c1c;--kpi-soft:#fee2e2;">
+                    <div class="pa-kpi3d-top">
+                        <span class="pa-kpi3d-lbl">Kosong</span>
+                        <span class="pa-kpi3d-tag"><?php echo esc_html((string) $emBarPct); ?>%</span>
+                    </div>
+                    <div class="pa-kpi3d-val"><?php echo esc_html((string) $cntEmpty); ?> <span class="pa-kpi3d-denom">/ 35</span></div>
+                    <div class="pa-kpi3d-meter"><span style="width:<?php echo esc_attr((string) $emBarPct); ?>%;"></span></div>
+                    <div class="pa-kpi3d-sub">
+                        <span>Belum terunggah</span>
+                        <span class="pa-kpi3d-hint">Saring &#9662;</span>
+                    </div>
+                </button>
             </div>
 
             <div class="pa-dash-tabs" role="tablist" aria-label="Tab Pilar Audit SINOVA">
@@ -6344,6 +6531,10 @@ function pa_sinova_render_admin_page(): void {
             </div>
 
             <div role="tabpanel" id="pa-dpanel-1" aria-labelledby="pa-dtab-1" data-dash-panel="p1" style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:14px 16px;">
+                <div id="pa-crit-filter-bar" class="pa-filter-bar" hidden>
+                    <span>Menampilkan kriteria: <strong id="pa-crit-filter-lbl">Semua</strong> (<span id="pa-crit-filter-cnt">35</span>)</span>
+                    <button type="button" class="button button-small" id="pa-crit-filter-reset">Tampilkan Semua Kriteria</button>
+                </div>
                 <table class="widefat striped">
                     <thead>
                         <tr><th style="width:64px;">Kode</th><th style="width:90px;">Kelompok</th><th>Kriteria Lampiran II</th><th style="width:125px;">Status</th><th>Catatan</th><th style="width:230px;">URL Bukti</th></tr>
@@ -6353,7 +6544,7 @@ function pa_sinova_render_admin_page(): void {
                             $bg = $it['status'] === 'lengkap' ? '#dcfce7;color:#166534' : ($it['status'] === 'perhatian' ? '#fef3c7;color:#92400e' : '#fee2e2;color:#991b1b');
                             $stLabel = $it['status'] === 'lengkap' ? 'Lengkap' : ($it['status'] === 'perhatian' ? 'Perlu Dilengkapi' : 'Kosong');
                         ?>
-                            <tr class="pa-crit-row" tabindex="0">
+                            <tr class="pa-crit-row" data-crit-status="<?php echo esc_attr($it['status']); ?>" tabindex="0">
                                 <td><strong><?php echo esc_html($it['code']); ?></strong></td>
                                 <td><span style="text-transform:uppercase;font-size:11px;font-weight:700;color:#475569;"><?php echo esc_html($it['group']); ?></span></td>
                                 <td>
@@ -6437,7 +6628,6 @@ function pa_sinova_render_admin_page(): void {
                     });
                     var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-dash-tab]'));
                     var panels = Array.prototype.slice.call(document.querySelectorAll('[data-dash-panel]'));
-                    if(!tabs.length) return;
                     function activateDashTab(key, focusMove){
                         tabs.forEach(function(t){
                             var on = (t.getAttribute('data-dash-tab') === key);
@@ -6451,17 +6641,116 @@ function pa_sinova_render_admin_page(): void {
                             else p.setAttribute('hidden', '');
                         });
                     }
-                    tabs.forEach(function(tab, idx){
-                        tab.addEventListener('click', function(){ activateDashTab(tab.getAttribute('data-dash-tab'), false); });
-                        tab.addEventListener('keydown', function(e){
-                            var next = -1;
-                            if(e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
-                            else if(e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
-                            else if(e.key === 'Home') next = 0;
-                            else if(e.key === 'End') next = tabs.length - 1;
-                            if(next >= 0){ e.preventDefault(); activateDashTab(tabs[next].getAttribute('data-dash-tab'), true); }
+                    if(tabs.length){
+                        tabs.forEach(function(tab, idx){
+                            tab.addEventListener('click', function(){ activateDashTab(tab.getAttribute('data-dash-tab'), false); });
+                            tab.addEventListener('keydown', function(e){
+                                var next = -1;
+                                if(e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+                                else if(e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+                                else if(e.key === 'Home') next = 0;
+                                else if(e.key === 'End') next = tabs.length - 1;
+                                if(next >= 0){ e.preventDefault(); activateDashTab(tabs[next].getAttribute('data-dash-tab'), true); }
+                            });
+                        });
+                    }
+                    document.querySelectorAll('[data-jump-tab]').forEach(function(btn){
+                        btn.addEventListener('click', function(){
+                            var k = btn.getAttribute('data-jump-tab');
+                            if(k) activateDashTab(k, false);
+                            var tabEl = document.querySelector('[data-dash-tab="' + k + '"]');
+                            if(tabEl && tabEl.scrollIntoView) tabEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                         });
                     });
+
+                    var kpiBtns = Array.prototype.slice.call(document.querySelectorAll('.pa-kpi3d-card[data-filter-status]'));
+                    var critRows = Array.prototype.slice.call(document.querySelectorAll('tr.pa-crit-row[data-crit-status]'));
+                    var fBar = document.getElementById('pa-crit-filter-bar');
+                    var fLbl = document.getElementById('pa-crit-filter-lbl');
+                    var fCnt = document.getElementById('pa-crit-filter-cnt');
+                    var fReset = document.getElementById('pa-crit-filter-reset');
+                    var filterNames = { all: 'Semua', lengkap: 'Lengkap', perhatian: 'Perlu Dilengkapi', kosong: 'Kosong' };
+                    function applyCritFilter(st, jump){
+                        var key = filterNames[st] ? st : 'all';
+                        if(jump) activateDashTab('p1', false);
+                        var vis = 0;
+                        critRows.forEach(function(row){
+                            var match = (key === 'all' || row.getAttribute('data-crit-status') === key);
+                            row.style.display = match ? '' : 'none';
+                            if(match) vis++;
+                        });
+                        kpiBtns.forEach(function(b){ b.classList.toggle('is-filter-active', b.getAttribute('data-filter-status') === key); });
+                        if(fBar){
+                            if(key === 'all') fBar.setAttribute('hidden', '');
+                            else {
+                                if(fLbl) fLbl.textContent = filterNames[key];
+                                if(fCnt) fCnt.textContent = String(vis);
+                                fBar.removeAttribute('hidden');
+                            }
+                        }
+                    }
+                    kpiBtns.forEach(function(b){
+                        b.addEventListener('click', function(){ applyCritFilter(b.getAttribute('data-filter-status') || 'all', true); });
+                    });
+                    if(fReset) fReset.addEventListener('click', function(){ applyCritFilter('all', false); });
+
+                    var noMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    if(!noMotion){
+                        var arc = document.querySelector('[data-pa-arc-target]');
+                        if(arc){
+                            var cLen = parseFloat(arc.getAttribute('data-pa-arc-circ') || '301.59');
+                            var tgt = parseFloat(arc.getAttribute('data-pa-arc-target') || '0');
+                            arc.style.strokeDashoffset = String(cLen);
+                            requestAnimationFrame(function(){ requestAnimationFrame(function(){ arc.style.strokeDashoffset = String(tgt); }); });
+                        }
+                        document.querySelectorAll('[data-pa-pillar-fill]').forEach(function(el){
+                            var h = el.getAttribute('data-pa-pillar-fill') || '0';
+                            el.style.height = '0%';
+                            requestAnimationFrame(function(){ requestAnimationFrame(function(){ el.style.height = h + '%'; }); });
+                        });
+                        var numEl = document.querySelector('[data-pa-count]');
+                        if(numEl){
+                            var rawVal = numEl.getAttribute('data-pa-count') || '0';
+                            var endVal = parseFloat(rawVal);
+                            var isDec = rawVal.indexOf('.') !== -1;
+                            if(isFinite(endVal) && endVal > 0){
+                                var t0 = null;
+                                function stepNum(ts){
+                                    if(!t0) t0 = ts;
+                                    var p = Math.min(1, (ts - t0) / 700);
+                                    var eased = 1 - Math.pow(1 - p, 3);
+                                    var cur = endVal * eased;
+                                    numEl.textContent = isDec ? cur.toFixed(1) : String(Math.round(cur));
+                                    if(p < 1) requestAnimationFrame(stepNum);
+                                    else numEl.textContent = rawVal;
+                                }
+                                requestAnimationFrame(stepNum);
+                            }
+                        }
+                        if(window.matchMedia && window.matchMedia('(hover: hover)').matches){
+                            kpiBtns.forEach(function(card){
+                                var raf = 0;
+                                card.addEventListener('pointermove', function(e){
+                                    if(raf) return;
+                                    raf = requestAnimationFrame(function(){
+                                        raf = 0;
+                                        var r = card.getBoundingClientRect();
+                                        if(!r.width || !r.height) return;
+                                        var px = (e.clientX - r.left) / r.width;
+                                        var py = (e.clientY - r.top) / r.height;
+                                        card.style.setProperty('--rx', ((0.5 - py) * 7).toFixed(2) + 'deg');
+                                        card.style.setProperty('--ry', ((px - 0.5) * 7).toFixed(2) + 'deg');
+                                        card.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
+                                        card.style.setProperty('--my', (py * 100).toFixed(1) + '%');
+                                    });
+                                });
+                                card.addEventListener('pointerleave', function(){
+                                    card.style.setProperty('--rx', '0deg');
+                                    card.style.setProperty('--ry', '0deg');
+                                });
+                            });
+                        }
+                    }
                 })();
             </script>
 
@@ -10276,7 +10565,15 @@ function pa_sinova_render_admin_page(): void {
                 <div style="font-size:12.5px;color:#475569;margin-bottom:12px;">
                     Data yang dikirim jika aktif: <code>Nama Satker</code>, <code>Domain Situs</code>, <code>Versi PA SINOVA</code>, <code>Versi PHP &amp; WP</code> (host <code>localhost</code> otomatis dilewati).
                     <?php if ($telOn && is_array($telLast) && !empty($telLast['at'])) : ?>
-                        <div style="margin-top:4px;color:#047857;">Sinkronisasi terakhir: <strong><?php echo esc_html((string) $telLast['at']); ?></strong> (v<?php echo esc_html((string) ($telLast['version'] ?? PA_SINOVA_STARTER_VERSION)); ?>)</div>
+                        <?php $telLastOk = !isset($telLast['ok']) || !empty($telLast['ok']); ?>
+                        <div style="margin-top:4px;color:<?php echo $telLastOk ? '#047857' : '#b45309'; ?>;">
+                            Sinkronisasi terakhir: <strong><?php echo esc_html((string) $telLast['at']); ?></strong> (v<?php echo esc_html((string) ($telLast['version'] ?? PA_SINOVA_STARTER_VERSION)); ?>) &mdash; <?php echo $telLastOk ? 'Terkirim' : 'Belum terkirim'; ?>
+                        </div>
+                        <?php if (!$telLastOk) : ?>
+                            <div style="margin-top:6px;padding:7px 10px;border-radius:7px;background:#fffbeb;border:1px solid #fcd34d;color:#78350f;font-size:12px;">
+                                &#9888; Sinkronisasi terakhir belum terkirim &mdash; klik <strong>Sinkronkan Status Sekarang</strong> atau pastikan server hosting tidak memblokir koneksi keluar ke <code>*.workers.dev</code>.
+                            </div>
+                        <?php endif; ?>
                     <?php endif; ?>
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -10310,7 +10607,7 @@ function pa_sinova_render_admin_page(): void {
                     <span style="font-size:12px;color:#475569;">Peran Operator: <code>pa_kepaniteraan</code> · <code>pa_kesekretariatan</code> · <code>pa_humas</code></span>
                 </div>
                 <div class="pa-sec-pill-grid">
-                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.6.3 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
+                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.6.4 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
                     <span class="pa-sec-pill <?php echo ($aiBotPhpOn || $aiBotHtOn) ? 'is-ok' : 'is-warn'; ?>">Anti-AI Crawler Bot <?php echo pa_sinova_info_tip('Memblokir crawler scraper agresif (.htaccess + Early PHP + robots.txt + rate limit /?s=) sambil menjaga whitelist Googlebot, Bingbot, Lighthouse, & JuruWebsite.', 'Info Anti-AI Bot'); ?></span>
                     <span class="pa-sec-pill <?php echo $cspModeNow === 'strict' ? 'is-ok' : ''; ?>">CSP: <?php echo esc_html(strtoupper($cspModeNow)); ?> <?php echo pa_sinova_info_tip('Content Security Policy, Trusted Types, COOP/CORP, XFO, XCTO, HSTS — aktif juga di Early Cache.'); ?></span>
                     <span class="pa-sec-pill is-ok">WAF &amp; Anti-Judol <?php echo pa_sinova_info_tip('Pemblokiran pola webshell, SQLi/XSS, dan kata kunci judi online di URI maupun konten database.'); ?></span>
@@ -10453,7 +10750,7 @@ function pa_sinova_render_admin_page(): void {
         <?php endif; ?>
 
         <?php
-        $colophonVer = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.3';
+        $colophonVer = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.4';
         $colophonGh  = 'https://github.com/' . (defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter');
         ?>
         <footer class="pa-adm-colophon" aria-label="Kolofon Tata Kelola PA SINOVA">

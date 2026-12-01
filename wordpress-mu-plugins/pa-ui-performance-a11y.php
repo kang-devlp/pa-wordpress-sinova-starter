@@ -1959,6 +1959,116 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
     min-width: 0;
     overflow-wrap: break-word;
 }
+.pa-mega-group-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #fbfdfc;
+    border: 1px solid rgba(4, 57, 39, 0.11);
+    box-shadow: 0 1px 3px rgba(2, 44, 34, 0.04);
+    box-sizing: border-box;
+    gap: 8px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.pa-mega-group-card:hover,
+.pa-mega-group-card:focus-within {
+    border-color: rgba(5, 110, 79, 0.34);
+    box-shadow: 0 10px 22px -10px rgba(4, 57, 39, 0.14), inset 0 2px 0 rgba(201, 162, 39, 0.65);
+}
+.pa-mega-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid rgba(4, 57, 39, 0.08);
+}
+.pa-mega-group-link,
+.pa-mega-group-title,
+body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-group-link {
+    font-size: 13.2px !important;
+    font-weight: 800 !important;
+    color: #043927 !important;
+    text-decoration: none !important;
+    line-height: 1.32 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    white-space: normal !important;
+}
+.pa-mega-group-link:hover,
+.pa-mega-group-link:focus-visible,
+body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-group-link:hover,
+body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-group-link:focus-visible {
+    color: #056e4f !important;
+    text-decoration: underline !important;
+}
+.pa-mega-group-cnt {
+    flex-shrink: 0;
+    padding: 1.5px 7px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    border: 1px solid #bbf7d0;
+    color: #056e4f;
+    font-size: 10.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.pa-mega-sublist {
+    list-style: none !important;
+    margin: 0 !important;
+    padding: 0 0 0 10px !important;
+    border-left: 2px solid rgba(201, 162, 39, 0.58);
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 3px !important;
+}
+.pa-mega-sublist > li {
+    list-style: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+.pa-mega-sublink,
+body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-sublink {
+    display: flex !important;
+    align-items: flex-start !important;
+    gap: 6px !important;
+    padding: 5px 8px !important;
+    border-radius: 7px !important;
+    font-size: 12.4px !important;
+    font-weight: 600 !important;
+    line-height: 1.35 !important;
+    color: #334155 !important;
+    text-decoration: none !important;
+    background: transparent !important;
+    border: 0 !important;
+    white-space: normal !important;
+    transition: background-color 0.13s ease, color 0.13s ease, transform 0.13s ease !important;
+}
+.pa-mega-sublink::before {
+    content: "↳";
+    color: #9ca3af;
+    font-weight: 700;
+    flex-shrink: 0;
+    line-height: 1.25;
+}
+.pa-mega-sublink:hover,
+.pa-mega-sublink:focus-visible,
+body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-sublink:hover,
+body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-sublink:focus-visible {
+    background: #effaf4 !important;
+    color: #043927 !important;
+    transform: translateX(2px);
+}
+.pa-mega-sublink:hover::before,
+.pa-mega-sublink:focus-visible::before {
+    color: #C9A227;
+}
 .pa-mega-panel > li.pa-mega-foot {
     padding: 12px 24px 13px !important;
     background: #f8fbf9;
@@ -2006,13 +2116,16 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
 }
 @media (max-width: 1120px) {
     .pa-mega-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .pa-mega-grid[data-mega-has-groups="1"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }
 @media (max-width: 921px) {
     .pa-mega-head { padding: 12px 14px !important; }
     .pa-mega-body { padding: 12px 14px !important; max-height: none; }
     .pa-mega-grid,
     .pa-mega-grid[data-mega-cols="2"],
-    .pa-mega-grid[data-mega-cols="3"] { grid-template-columns: 1fr !important; gap: 8px !important; }
+    .pa-mega-grid[data-mega-cols="3"],
+    .pa-mega-grid[data-mega-has-groups="1"] { grid-template-columns: 1fr !important; gap: 8px !important; }
+    .pa-mega-group-card { padding: 10px 12px; }
     .pa-mega-foot { padding: 10px 14px !important; }
 }
 <?php endif; ?>
@@ -3435,6 +3548,48 @@ html[data-pa-theme="dark"] body.pa-sinova-classic-shell #ast-desktop-header .mai
     color: #E5C158 !important;
     box-shadow: 0 10px 22px -6px rgba(0, 0, 0, 0.45), inset 3px 0 0 #E5C158 !important;
 }
+html[data-pa-theme="dark"] .pa-mega-group-card {
+    background: #162a21 !important;
+    border-color: rgba(229, 193, 88, 0.18) !important;
+}
+html[data-pa-theme="dark"] .pa-mega-group-card:hover,
+html[data-pa-theme="dark"] .pa-mega-group-card:focus-within {
+    border-color: rgba(229, 193, 88, 0.5) !important;
+}
+html[data-pa-theme="dark"] .pa-mega-group-head {
+    border-bottom-color: rgba(255, 255, 255, 0.09) !important;
+}
+html[data-pa-theme="dark"] .pa-mega-group-link,
+html[data-pa-theme="dark"] .pa-mega-group-title,
+html[data-pa-theme="dark"] body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-group-link {
+    color: #fde68a !important;
+}
+html[data-pa-theme="dark"] .pa-mega-group-cnt {
+    background: #1d382b;
+    border-color: #2c4c3b;
+    color: #86efac;
+}
+html[data-pa-theme="dark"] .pa-mega-sublist {
+    border-left-color: rgba(229, 193, 88, 0.48);
+}
+html[data-pa-theme="dark"] .pa-mega-sublink,
+html[data-pa-theme="dark"] body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-sublink {
+    color: #dbe7e0 !important;
+}
+html[data-pa-theme="dark"] .pa-mega-sublink::before {
+    color: #94a3b8;
+}
+html[data-pa-theme="dark"] .pa-mega-sublink:hover,
+html[data-pa-theme="dark"] .pa-mega-sublink:focus-visible,
+html[data-pa-theme="dark"] body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-sublink:hover,
+html[data-pa-theme="dark"] body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa-mega-sublink:focus-visible {
+    background: #1d382b !important;
+    color: #E5C158 !important;
+}
+html[data-pa-theme="dark"] .pa-mega-sublink:hover::before,
+html[data-pa-theme="dark"] .pa-mega-sublink:focus-visible::before {
+    color: #E5C158;
+}
 html[data-pa-theme="dark"] .pa-shell-menu > li > a,
 html[data-pa-theme="dark"] .pa-shell-submenu a,
 html[data-pa-theme="dark"] .pa-ticker-link,
@@ -4640,12 +4795,29 @@ add_action('wp_body_open', static function () {
                         <ul class="pa-shell-submenu">
                             <?php
                             $siteHostNav = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+                            $isExtLink   = static function (object $navItem) use ($siteHostNav): bool {
+                                $u = (string) ($navItem->url ?? '');
+                                $h = strtolower((string) wp_parse_url($u, PHP_URL_HOST));
+                                return ($h !== '' && $siteHostNav !== '' && $h !== $siteHostNav) || (!empty($navItem->target) && $navItem->target === '_blank');
+                            };
                             foreach ($kids as $kid) :
-                                $kidUrl  = (string) ($kid->url ?? '');
-                                $kidHost = strtolower((string) wp_parse_url($kidUrl, PHP_URL_HOST));
-                                $isExtNd = ($kidHost !== '' && $siteHostNav !== '' && $kidHost !== $siteHostNav) || (!empty($kid->target) && $kid->target === '_blank');
+                                $kidUrl    = (string) ($kid->url ?? '');
+                                $isExtNd   = $isExtLink($kid);
+                                $grandkids = $children[(int) $kid->ID] ?? array();
                             ?>
-                                <li><a href="<?php echo esc_url($kidUrl); ?>"<?php echo $isExtNd ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html($kid->title); ?></a></li>
+                                <li>
+                                    <a href="<?php echo esc_url($kidUrl); ?>"<?php echo $isExtNd ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html($kid->title); ?></a>
+                                    <?php if (!empty($grandkids)) : ?>
+                                        <ul class="pa-shell-sub2">
+                                            <?php foreach ($grandkids as $gk) :
+                                                $gkUrl = (string) ($gk->url ?? '');
+                                                $isExtGk = $isExtLink($gk);
+                                            ?>
+                                                <li><a href="<?php echo esc_url($gkUrl); ?>"<?php echo $isExtGk ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html($gk->title); ?></a></li>
+                                            <?php endforeach; ?>
+                                        </ul>
+                                    <?php endif; ?>
+                                </li>
                             <?php endforeach; ?>
                         </ul>
                     <?php endif; ?>
@@ -5018,28 +5190,60 @@ add_action('wp_footer', static function () {
                 var sub = li.querySelector(':scope > ul.sub-menu, :scope > ul.pa-shell-submenu');
                 if(!sub) return;
 
-                var rawLinks = Array.prototype.slice.call(sub.querySelectorAll('a'));
-                var items = [];
-                var seen = {};
-                rawLinks.forEach(function(a){
-                    var label = extractLabel(a);
-                    var href = a.getAttribute('href') || '#';
-                    if(!label || seen[label + '|' + href]) return;
-                    seen[label + '|' + href] = true;
-                    items.push({
-                        label: label,
-                        href: href,
+                function makeLinkObj(a){
+                    return {
+                        label: extractLabel(a),
+                        href: a.getAttribute('href') || '#',
                         target: a.getAttribute('target') || '',
                         rel: a.getAttribute('rel') || ''
-                    });
+                    };
+                }
+                function buildAnchorEl(cls, obj, txt){
+                    var a = document.createElement('a');
+                    a.className = cls;
+                    a.setAttribute('href', obj.href);
+                    if(obj.target) a.setAttribute('target', obj.target);
+                    if(obj.rel) a.setAttribute('rel', obj.rel);
+                    a.textContent = txt || obj.label;
+                    return a;
+                }
+
+                var directLis = Array.prototype.slice.call(sub.querySelectorAll(':scope > li'));
+                var groups = [];
+                var hasNested = false;
+                var totalCount = 0;
+                directLis.forEach(function(childLi){
+                    var topA = childLi.querySelector(':scope > a');
+                    if(!topA) return;
+                    var node = makeLinkObj(topA);
+                    if(!node.label) return;
+                    var subListEl = childLi.querySelector(':scope > ul.sub-menu, :scope > ul.pa-shell-sub2');
+                    var subItems = [];
+                    var seenSub = {};
+                    if(subListEl){
+                        Array.prototype.slice.call(subListEl.querySelectorAll('a')).forEach(function(ca){
+                            var cObj = makeLinkObj(ca);
+                            if(!cObj.label || seenSub[cObj.label + '|' + cObj.href]) return;
+                            seenSub[cObj.label + '|' + cObj.href] = true;
+                            subItems.push(cObj);
+                        });
+                    }
+                    if(subItems.length){
+                        hasNested = true;
+                        totalCount += subItems.length;
+                    } else {
+                        totalCount += 1;
+                    }
+                    groups.push({ node: node, children: subItems });
                 });
-                if(!items.length) return;
+                if(!groups.length) return;
 
                 while(sub.firstChild){ sub.removeChild(sub.firstChild); }
                 sub.classList.add('pa-mega-panel');
 
-                var totalCount = items.length;
-                var cols = (totalCount <= 2) ? '2' : ((totalCount === 3 || (totalCount > 4 && totalCount <= 6)) ? '3' : '4');
+                var cols = hasNested
+                    ? (groups.length <= 2 ? '2' : '3')
+                    : ((totalCount <= 2) ? '2' : ((totalCount === 3 || (totalCount > 4 && totalCount <= 6)) ? '3' : '4'));
 
                 var headLi = document.createElement('li');
                 headLi.className = 'pa-mega-head';
@@ -5052,13 +5256,13 @@ add_action('wp_footer', static function () {
                 headTitle.textContent = topTitle;
                 var countPill = document.createElement('span');
                 countPill.className = 'pa-mega-count-pill';
-                countPill.textContent = totalCount + ' Sub-Menu';
+                countPill.textContent = hasNested ? (groups.length + ' Kategori · ' + totalCount + ' Menu') : (totalCount + ' Sub-Menu');
                 headLeft.appendChild(headTitle);
                 headLeft.appendChild(countPill);
 
                 var headHint = document.createElement('span');
                 headHint.className = 'pa-mega-head-hint';
-                headHint.textContent = 'Klik kartu untuk membuka layanan';
+                headHint.textContent = 'Klik item untuk membuka layanan';
 
                 headLi.appendChild(headLeft);
                 headLi.appendChild(headHint);
@@ -5070,6 +5274,7 @@ add_action('wp_footer', static function () {
                 var grid = document.createElement('ul');
                 grid.className = 'pa-mega-grid';
                 grid.setAttribute('data-mega-cols', cols);
+                if(hasNested) grid.setAttribute('data-mega-has-groups', '1');
 
                 var footLi = document.createElement('li');
                 footLi.className = 'pa-mega-foot';
@@ -5099,25 +5304,58 @@ add_action('wp_footer', static function () {
                 footLi.appendChild(crumbWrap);
                 footLi.appendChild(availEl);
 
-                items.forEach(function(it){
-                    var cardLi = document.createElement('li');
-                    var a = document.createElement('a');
-                    a.className = 'pa-mega-card-link';
-                    a.setAttribute('href', it.href);
-                    if(it.target) a.setAttribute('target', it.target);
-                    if(it.rel) a.setAttribute('rel', it.rel);
-                    var lbl = document.createElement('span');
-                    lbl.className = 'pa-mega-card-label';
-                    lbl.textContent = it.label;
-                    a.appendChild(lbl);
-                    cardLi.appendChild(a);
-                    grid.appendChild(cardLi);
+                function bindCrumb(el, text){
+                    function show(){ crumbTxt.textContent = text; }
+                    el.addEventListener('mouseenter', show);
+                    el.addEventListener('focus', show);
+                }
 
-                    function preview(){
-                        crumbTxt.textContent = it.label + '  —  ' + shortUrlPath(it.href);
+                groups.forEach(function(g){
+                    var cardLi = document.createElement('li');
+                    if(!g.children.length){
+                        var cardA = buildAnchorEl('pa-mega-card-link', g.node, '');
+                        cardA.textContent = '';
+                        var lbl = document.createElement('span');
+                        lbl.className = 'pa-mega-card-label';
+                        lbl.textContent = g.node.label;
+                        cardA.appendChild(lbl);
+                        cardLi.appendChild(cardA);
+                        bindCrumb(cardA, g.node.label + '  —  ' + shortUrlPath(g.node.href));
+                    } else {
+                        var grpBox = document.createElement('div');
+                        grpBox.className = 'pa-mega-group-card';
+                        var grpHead = document.createElement('div');
+                        grpHead.className = 'pa-mega-group-head';
+                        var isRealHref = g.node.href && g.node.href !== '#' && g.node.href.indexOf('#top-') !== 0;
+                        if(isRealHref){
+                            var gLink = buildAnchorEl('pa-mega-group-link', g.node, g.node.label);
+                            grpHead.appendChild(gLink);
+                            bindCrumb(gLink, g.node.label + '  —  ' + shortUrlPath(g.node.href));
+                        } else {
+                            var gSpan = document.createElement('span');
+                            gSpan.className = 'pa-mega-group-title';
+                            gSpan.textContent = g.node.label;
+                            grpHead.appendChild(gSpan);
+                        }
+                        var gCnt = document.createElement('span');
+                        gCnt.className = 'pa-mega-group-cnt';
+                        gCnt.textContent = g.children.length + ' sub';
+                        grpHead.appendChild(gCnt);
+
+                        var subUl = document.createElement('ul');
+                        subUl.className = 'pa-mega-sublist';
+                        g.children.forEach(function(ch){
+                            var subLi = document.createElement('li');
+                            var subA = buildAnchorEl('pa-mega-sublink', ch, ch.label);
+                            subLi.appendChild(subA);
+                            subUl.appendChild(subLi);
+                            bindCrumb(subA, g.node.label + ' › ' + ch.label + '  —  ' + shortUrlPath(ch.href));
+                        });
+                        grpBox.appendChild(grpHead);
+                        grpBox.appendChild(subUl);
+                        cardLi.appendChild(grpBox);
                     }
-                    a.addEventListener('mouseenter', preview);
-                    a.addEventListener('focus', preview);
+                    grid.appendChild(cardLi);
                 });
 
                 grid.addEventListener('mouseleave', function(){

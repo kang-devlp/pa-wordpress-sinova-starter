@@ -1,20 +1,20 @@
 {
-  "version": "2.6.3",
-  "build": "20261201-2",
+  "version": "2.6.4",
+  "build": "20261201-3",
   "released_at": "2026-12-01",
   "requires_php": "8.1",
   "requires_wp": "6.2",
   "tested_wp": "7.0",
   "repo": "kang-devlp/pa-wordpress-sinova-starter",
   "download_url": "https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip",
-  "notice_title": "PA SINOVA v2.6.3 tersedia",
+  "notice_title": "PA SINOVA v2.6.4 tersedia",
   "notice_badge": "UPDATE TERSEDIA",
   "notice_highlights": [
-    "Piagam anti-phishing",
-    "Panduan CSP & API",
-    "Panduan admin v2.6.3",
-    "Update security",
-    "Perbaikan auto-update"
+    "Dashboard skor 3D",
+    "Menu cadangan & Lv.3",
+    "Mega menu bertingkat",
+    "Pengingat direktori satker",
+    "Update security"
   ],
-  "changelog": "v2.6.3: Penambahan Piagam Tata Kelola MIT & Anti-Phishing (verifikasi .go.id), panduan resmi CSP/HMAC API/Turnstile/Login Kustom, serta pembaruan Buku Panduan Admin (MD & PDF)."
+  "changelog": "v2.6.4: Dashboard Skor 3 Pilar & KPI 3D interaktif (perbaikan kontras tombol ekspor), pengingat Direktori Komunitas per rilis bagi satker belum terdaftar, fitur cadangan & pulihkan 6 Menu Default + dukungan menu 3 tingkat (admin & mega menu)."
 }
