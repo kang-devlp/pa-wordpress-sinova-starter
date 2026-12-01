@@ -7,8 +7,8 @@
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.4');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261201-3');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.5');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261201-4');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
 defined('PA_SINOVA_DIRECTORY_ENDPOINT') || define('PA_SINOVA_DIRECTORY_ENDPOINT', 'https://pa-sinova-directory.kangdevlp.workers.dev');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
@@ -208,7 +208,7 @@ function pa_sinova_telemetry_should_show_banner(): bool {
     if (get_option('pa_sinova_telemetry_optout_forever', false)) {
         return false;
     }
-    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.4';
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.5';
     $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
     return $dismissedVer !== $curVer;
 }
@@ -266,7 +266,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.4',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.5',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -314,7 +314,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.4'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.5'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -433,6 +433,11 @@ function pa_sinova_get_settings(): array {
         'struktur_caption'          => '',
         'struktur_custom_html'      => '',
         'telemetry_opt_in'          => '0',
+        'yurisdiksi_map_url'        => '',
+        'yurisdiksi_map_resolved'   => '',
+        'yurisdiksi_map_title'      => '',
+        'yurisdiksi_map_image_url'  => '',
+        'yurisdiksi_map_height'     => 420,
     );
     $saved = get_option('pa_sinova_starter_settings', array());
     if (!is_array($saved)) {
@@ -693,12 +698,25 @@ function pa_sinova_iframe_origins(?string $extraHtml = null): array {
         'https://www.youtube.com',
         'https://cctv.badilag.net',
         'https://e-court.mahkamahagung.go.id',
+        'https://www.openstreetmap.org',
     );
     $cfg = pa_sinova_get_settings();
     $targets = array_merge(
-        array((string) ($cfg['sipp_slide_url'] ?? ''), (string) ($cfg['sipp_url'] ?? '')),
+        array(
+            (string) ($cfg['sipp_slide_url'] ?? ''),
+            (string) ($cfg['sipp_url'] ?? ''),
+            (string) ($cfg['yurisdiksi_map_resolved'] ?? ''),
+            (string) ($cfg['maps_url'] ?? ''),
+        ),
         (array) ($cfg['iframe_origins'] ?? array())
     );
+    $yurRawMap = trim((string) ($cfg['yurisdiksi_map_url'] ?? ''));
+    if ($yurRawMap !== '') {
+        $targets[] = $yurRawMap;
+        foreach (pa_sinova_extract_iframe_urls_from_text($yurRawMap) as $u) {
+            $targets[] = $u;
+        }
+    }
     foreach (pa_sinova_get_home_blocks() as $block) {
         if (empty($block['enabled']) || empty($block['config']) || !is_array($block['config'])) {
             continue;
@@ -794,6 +812,227 @@ function pa_sinova_iframe_origin_allowed(string $origin): bool {
 }
 
 /**
+ * Mengurai tautan pendek resmi Google Maps (maps.app.goo.gl / goo.gl/maps) saat admin menyimpan konfigurasi peta.
+ * Maksimal 3 redirect hop dan seluruh domain tujuan divalidasi ketat terhadap allowlist Google Maps (anti-SSRF).
+ */
+function pa_sinova_resolve_google_maps_short_url(string $rawUrl): string {
+    $cur = trim($rawUrl);
+    if (!preg_match('#^https://(?:maps\.app\.goo\.gl/[^\s?#]+|goo\.gl/maps/[^\s?#]+)#i', $cur)) {
+        return '';
+    }
+    if (!function_exists('wp_remote_head')) {
+        return '';
+    }
+    $allowedHosts = array(
+        'maps.app.goo.gl',
+        'goo.gl',
+        'google.com',
+        'www.google.com',
+        'maps.google.com',
+        'google.co.id',
+        'www.google.co.id',
+    );
+    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.5';
+    for ($hop = 0; $hop < 3; $hop++) {
+        $resp = wp_remote_head($cur, array(
+            'timeout'     => 5,
+            'redirection' => 0,
+            'user-agent'  => 'PA-SINOVA-MapResolver/' . $ver,
+        ));
+        if (is_wp_error($resp)) {
+            break;
+        }
+        $code = (int) wp_remote_retrieve_response_code($resp);
+        $loc  = trim((string) wp_remote_retrieve_header($resp, 'location'));
+        if ($code < 300 || $code >= 400 || $loc === '') {
+            break;
+        }
+        $locHost = strtolower((string) wp_parse_url($loc, PHP_URL_HOST));
+        $locSch  = strtolower((string) wp_parse_url($loc, PHP_URL_SCHEME));
+        if ($locHost === 'consent.google.com' && $locSch === 'https') {
+            $cQuery = array();
+            parse_str((string) wp_parse_url($loc, PHP_URL_QUERY), $cQuery);
+            $cont = trim((string) ($cQuery['continue'] ?? ''));
+            $cHost = strtolower((string) wp_parse_url($cont, PHP_URL_HOST));
+            $cSch  = strtolower((string) wp_parse_url($cont, PHP_URL_SCHEME));
+            if ($cSch === 'https' && in_array($cHost, array('google.com', 'www.google.com', 'maps.google.com', 'google.co.id', 'www.google.co.id'), true)) {
+                return esc_url_raw($cont, array('https'));
+            }
+            break;
+        }
+        if ($locSch !== 'https' || !in_array($locHost, $allowedHosts, true)) {
+            break;
+        }
+        $cur = esc_url_raw($loc, array('https'));
+        if (in_array($locHost, array('google.com', 'www.google.com', 'maps.google.com', 'google.co.id', 'www.google.co.id'), true)) {
+            return $cur;
+        }
+    }
+    $finHost = strtolower((string) wp_parse_url($cur, PHP_URL_HOST));
+    return in_array($finHost, array('google.com', 'www.google.com', 'maps.google.com', 'google.co.id', 'www.google.co.id'), true) ? $cur : '';
+}
+
+/**
+ * Mengonversi beragam input peta (kode <iframe>, Google My Maps viewer/edit/embed, URL Google Maps @lat,lng/place,
+ * short link maps.app.goo.gl, OpenStreetMap, maupun URL GIS HTTPS) menjadi konfigurasi embed aman tanpa API key.
+ */
+function pa_sinova_parse_map_embed(string $rawInput, string $resolvedUrl = '', string $fallbackQuery = ''): array {
+    $out = array(
+        'embed_url'         => '',
+        'open_url'          => '',
+        'provider'          => '',
+        'is_fallback_embed' => false,
+    );
+    $raw = trim(html_entity_decode($rawInput, ENT_QUOTES, 'UTF-8'));
+    if ($raw === '') {
+        return $out;
+    }
+    if (stripos($raw, '<iframe') !== false && preg_match('/<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|\'([^\']+)\'|([^\s>]+))/i', $raw, $mIf)) {
+        $raw = trim((string) ($mIf[1] ?: ($mIf[2] ?: ($mIf[3] ?? ''))));
+    }
+    if (preg_match('#^http://(?:www\.|maps\.)?(?:google\.(?:com|co\.id)|openstreetmap\.org)(?:/|$)#i', $raw)) {
+        $raw = 'https://' . substr($raw, 7);
+    }
+    $san = pa_sinova_sanitize_https_embed_url($raw);
+    if (empty($san['valid']) || $san['url'] === '') {
+        return $out;
+    }
+    $cleanUrl = (string) $san['url'];
+    $host     = strtolower((string) wp_parse_url($cleanUrl, PHP_URL_HOST));
+    $path     = (string) wp_parse_url($cleanUrl, PHP_URL_PATH);
+    $queryStr = (string) wp_parse_url($cleanUrl, PHP_URL_QUERY);
+    $qParams  = array();
+    parse_str($queryStr, $qParams);
+
+    if ($host === 'maps.app.goo.gl' || $host === 'goo.gl') {
+        if ($resolvedUrl !== '' && $resolvedUrl !== $cleanUrl) {
+            $res = pa_sinova_parse_map_embed($resolvedUrl, '', $fallbackQuery);
+            if ($res['embed_url'] !== '') {
+                $res['open_url'] = $cleanUrl;
+                return $res;
+            }
+        }
+        $fbQ = trim($fallbackQuery);
+        if ($fbQ !== '') {
+            return array(
+                'embed_url'         => 'https://maps.google.com/maps?q=' . rawurlencode($fbQ) . '&z=11&output=embed',
+                'open_url'          => $cleanUrl,
+                'provider'          => 'Google Maps',
+                'is_fallback_embed' => true,
+            );
+        }
+        return array(
+            'embed_url'         => '',
+            'open_url'          => $cleanUrl,
+            'provider'          => 'Google Maps',
+            'is_fallback_embed' => false,
+        );
+    }
+
+    $isGoogleMapHost = (bool) preg_match('/^(?:www\.|maps\.)?google\.(?:com|co\.id)$/i', $host);
+    if ($isGoogleMapHost && stripos($path, '/maps/d/') !== false) {
+        $mid = trim((string) ($qParams['mid'] ?? ''));
+        if ($mid !== '') {
+            $embArgs = array('mid' => $mid);
+            foreach (array('ehbc', 'll', 'z') as $optK) {
+                if (!empty($qParams[$optK]) && is_string($qParams[$optK])) {
+                    $embArgs[$optK] = sanitize_text_field($qParams[$optK]);
+                }
+            }
+            return array(
+                'embed_url'         => 'https://www.google.com/maps/d/embed?' . http_build_query($embArgs, '', '&', PHP_QUERY_RFC3986),
+                'open_url'          => 'https://www.google.com/maps/d/viewer?mid=' . rawurlencode($mid),
+                'provider'          => 'Google My Maps',
+                'is_fallback_embed' => false,
+            );
+        }
+    }
+
+    if ($isGoogleMapHost && (stripos($path, '/maps/embed') !== false || (isset($qParams['output']) && strtolower((string) $qParams['output']) === 'embed'))) {
+        $openUrl = $cleanUrl;
+        if (stripos($path, '/maps/embed') !== false) {
+            $openUrl = trim($fallbackQuery) !== ''
+                ? ('https://www.google.com/maps/search/?api=1&query=' . rawurlencode(trim($fallbackQuery)))
+                : 'https://www.google.com/maps';
+        } elseif (!empty($qParams['q']) && is_string($qParams['q'])) {
+            $openUrl = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode((string) $qParams['q']);
+        }
+        return array(
+            'embed_url'         => $cleanUrl,
+            'open_url'          => $openUrl,
+            'provider'          => 'Google Maps',
+            'is_fallback_embed' => false,
+        );
+    }
+
+    if ($isGoogleMapHost) {
+        $zoom = 12;
+        if (preg_match('/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?)z)?/', $cleanUrl, $mZoom) && !empty($mZoom[3])) {
+            $zoom = max(8, min(18, (int) round((float) $mZoom[3])));
+        }
+        if (preg_match('#/maps/place/([^/@]+)#i', $path, $mPlace)) {
+            $place = trim(urldecode(str_replace('+', ' ', (string) $mPlace[1])));
+            if ($place !== '') {
+                return array(
+                    'embed_url'         => 'https://maps.google.com/maps?q=' . rawurlencode($place) . '&z=' . $zoom . '&output=embed',
+                    'open_url'          => $cleanUrl,
+                    'provider'          => 'Google Maps',
+                    'is_fallback_embed' => false,
+                );
+            }
+        }
+        if (preg_match('/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?)z)?/', $cleanUrl, $mCoord)) {
+            $lat = $mCoord[1];
+            $lng = $mCoord[2];
+            $z   = !empty($mCoord[3]) ? max(8, min(18, (int) round((float) $mCoord[3]))) : 12;
+            return array(
+                'embed_url'         => 'https://maps.google.com/maps?q=' . rawurlencode($lat . ',' . $lng) . '&z=' . $z . '&output=embed',
+                'open_url'          => $cleanUrl,
+                'provider'          => 'Google Maps',
+                'is_fallback_embed' => false,
+            );
+        }
+        foreach (array('q', 'query', 'll') as $qk) {
+            if (!empty($qParams[$qk]) && is_string($qParams[$qk])) {
+                $qVal = trim((string) $qParams[$qk]);
+                if ($qVal !== '') {
+                    return array(
+                        'embed_url'         => 'https://maps.google.com/maps?q=' . rawurlencode($qVal) . '&z=' . $zoom . '&output=embed',
+                        'open_url'          => $cleanUrl,
+                        'provider'          => 'Google Maps',
+                        'is_fallback_embed' => false,
+                    );
+                }
+            }
+        }
+        $fbQ = trim($fallbackQuery);
+        return array(
+            'embed_url'         => $fbQ !== '' ? ('https://maps.google.com/maps?q=' . rawurlencode($fbQ) . '&z=11&output=embed') : '',
+            'open_url'          => $cleanUrl,
+            'provider'          => 'Google Maps',
+            'is_fallback_embed' => ($fbQ !== ''),
+        );
+    }
+
+    if ($host === 'openstreetmap.org' || $host === 'www.openstreetmap.org') {
+        $isOsmEmbed = stripos($path, '/export/embed.html') !== false;
+        return array(
+            'embed_url'         => $isOsmEmbed ? $cleanUrl : '',
+            'open_url'          => $cleanUrl,
+            'provider'          => 'OpenStreetMap',
+            'is_fallback_embed' => false,
+        );
+    }
+
+    return array(
+        'embed_url'         => $cleanUrl,
+        'open_url'          => $cleanUrl,
+        'provider'          => 'Peta Wilayah',
+        'is_fallback_embed' => false,
+    );
+}
+
+/**
  * Deteksi apakah server tujuan melarang tampilan di dalam <iframe> (X-Frame-Options: DENY/SAMEORIGIN atau CSP frame-ancestors).
  * Hasil di-cache 12 jam agar cepat & tidak membebani server tujuan.
  */
@@ -827,7 +1066,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.4'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.5'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -1534,7 +1773,7 @@ function pa_sinova_news_archive_url(): string {
  */
 function pa_sinova_render_unique_update_banner(array $upd, string $context = 'wp', string $returnTab = 'dashboard'): string {
     $latest  = preg_replace('/[^0-9A-Za-z._-]/', '', (string) ($upd['latest'] ?? ''));
-    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.4'));
+    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.5'));
     if ($latest === '') {
         return '';
     }
@@ -4888,6 +5127,51 @@ function pa_sinova_render_admin_page(): void {
             } else {
                 $notice = 'Pengaturan sinkronisasi SIMTEPA & jadwal WP-Cron harian berhasil disimpan.';
             }
+        } elseif ($action === 'save_yurisdiksi_map' && in_array('data', $allowedTabs, true)) {
+            $activeTab  = 'data';
+            $curCfg     = pa_sinova_get_settings();
+            $rawMapIn   = trim(wp_unslash((string) ($_POST['yurisdiksi_map_url'] ?? '')));
+            if ($rawMapIn !== '' && stripos($rawMapIn, '<iframe') !== false && preg_match('/<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|\'([^\']+)\'|([^\s>]+))/i', $rawMapIn, $mIf)) {
+                $rawMapIn = trim((string) ($mIf[1] ?: ($mIf[2] ?: ($mIf[3] ?? ''))));
+            }
+            $rawMapIn = html_entity_decode($rawMapIn, ENT_QUOTES, 'UTF-8');
+            if (preg_match('#^http://(?:www\.|maps\.)?(?:google\.(?:com|co\.id)|openstreetmap\.org)(?:/|$)#i', $rawMapIn)) {
+                $rawMapIn = 'https://' . substr($rawMapIn, 7);
+            }
+            $cleanMapUrl = $rawMapIn !== '' ? esc_url_raw($rawMapIn, array('https')) : '';
+            $mapTitle    = sanitize_text_field(wp_unslash((string) ($_POST['yurisdiksi_map_title'] ?? '')));
+            $mapImgUrl   = esc_url_raw(trim(wp_unslash((string) ($_POST['yurisdiksi_map_image_url'] ?? ''))), array('http', 'https'));
+            $mapHeight   = max(280, min(680, (int) ($_POST['yurisdiksi_map_height'] ?? 420)));
+            $resolved    = '';
+            if ($cleanMapUrl !== '' && preg_match('#^https://(?:maps\.app\.goo\.gl/|goo\.gl/maps/)#i', $cleanMapUrl)) {
+                $resolved = pa_sinova_resolve_google_maps_short_url($cleanMapUrl);
+            }
+            $curCfg['yurisdiksi_map_url']       = $cleanMapUrl;
+            $curCfg['yurisdiksi_map_resolved']  = $resolved;
+            $curCfg['yurisdiksi_map_title']     = $mapTitle;
+            $curCfg['yurisdiksi_map_image_url'] = $mapImgUrl;
+            $curCfg['yurisdiksi_map_height']    = $mapHeight;
+            update_option('pa_sinova_starter_settings', $curCfg, false);
+            pa_sinova_purge_html_cache_files();
+
+            if ($rawMapIn !== '' && $cleanMapUrl === '') {
+                $notice = 'Gagal: Tautan atau kode sematan peta harus menggunakan alamat HTTPS yang valid (contoh: Google Maps, Google My Maps, atau URL peta HTTPS).';
+            } elseif ($cleanMapUrl !== '' && $mapImgUrl !== '') {
+                $notice = 'Peta interaktif & peta gambar statis Wilayah Yurisdiksi berhasil disimpan (halaman dilengkapi tab pengalih peta).';
+            } elseif ($cleanMapUrl !== '') {
+                $parsedCheck = pa_sinova_parse_map_embed($cleanMapUrl, $resolved, (string) ($curCfg['satker_name'] ?? ''));
+                if (!empty($parsedCheck['is_fallback_embed'])) {
+                    $notice = 'Tautan pendek Google Maps berhasil disimpan. Pratinjau otomatis diarahkan ke area satker sambil menyediakan tombol buka tautan Google Maps secara langsung.';
+                } elseif (!empty($parsedCheck['embed_url'])) {
+                    $notice = 'Peta Wilayah Yurisdiksi (' . esc_html((string) $parsedCheck['provider']) . ') berhasil disimpan dan siap ditampilkan pada halaman Wilayah Yurisdiksi.';
+                } else {
+                    $notice = 'Tautan peta tersimpan sebagai tombol tautan langsung ke Google Maps. Untuk tampilan peta poligon tertanam langsung, Anda dapat memakai tautan Google My Maps.';
+                }
+            } elseif ($mapImgUrl !== '') {
+                $notice = 'Peta gambar Wilayah Yurisdiksi berhasil disimpan.';
+            } else {
+                $notice = 'Pengaturan Peta Wilayah Yurisdiksi berhasil diperbarui (kosong — otomatis memakai fallback Maps Identitas Satker bila tersedia).';
+            }
         } elseif ($action === 'import_simtepa_csv' && in_array('data', $allowedTabs, true)) {
             $activeTab = 'data';
             if (empty($_FILES['simtepa_csv']['tmp_name']) || !is_uploaded_file((string) $_FILES['simtepa_csv']['tmp_name'])) {
@@ -7899,8 +8183,9 @@ function pa_sinova_render_admin_page(): void {
                 $formRecM1 = $formRecM2 = $formRecM3 = $formRecM4 = $formRecM5 = $formRecM6 = $formRecM7 = '';
             }
 
-            $recRows = ($filterRecType !== 'all')
-                ? $wpdb->get_results($wpdb->prepare("SELECT * FROM `{$rTable}` WHERE record_type = %s ORDER BY sort_order ASC, event_date DESC, id DESC LIMIT 100", $filterRecType), ARRAY_A)
+            $recLimit = ($filterRecType === 'yurisdiksi') ? 300 : 100;
+            $recRows  = ($filterRecType !== 'all')
+                ? $wpdb->get_results($wpdb->prepare("SELECT * FROM `{$rTable}` WHERE record_type = %s ORDER BY sort_order ASC, event_date DESC, id DESC LIMIT %d", $filterRecType, $recLimit), ARRAY_A)
                 : $wpdb->get_results("SELECT * FROM `{$rTable}` ORDER BY record_type ASC, sort_order ASC, id DESC LIMIT 100", ARRAY_A);
             $feedCache = function_exists('pa_portal_get_official_feeds') ? pa_portal_get_official_feeds(false) : array();
             $feedMaCnt = count((array) ($feedCache['ma'] ?? array()));
@@ -7927,8 +8212,39 @@ function pa_sinova_render_admin_page(): void {
             <?php endif; ?>
 
             <?php
-            $isJadwalSection  = ($filterRecType === 'jadwal' || ($filterRecType === 'all' && $formRecType === 'jadwal' && !$isEditingRec));
-            $isPegawaiSection = ($filterRecType === 'pegawai');
+            $isJadwalSection      = ($filterRecType === 'jadwal' || ($filterRecType === 'all' && $formRecType === 'jadwal' && !$isEditingRec));
+            $isPegawaiSection     = ($filterRecType === 'pegawai');
+            $isYurisdiksiSection  = ($filterRecType === 'yurisdiksi');
+            $yurMapUrlNow         = trim((string) ($cfg['yurisdiksi_map_url'] ?? ''));
+            $yurMapImgNow         = trim((string) ($cfg['yurisdiksi_map_image_url'] ?? ''));
+            $yurMapTitleNow       = trim((string) ($cfg['yurisdiksi_map_title'] ?? ''));
+            $yurMapHeightNow      = max(280, min(680, (int) ($cfg['yurisdiksi_map_height'] ?? 420)));
+            $yurFallbackMapsUrl   = trim((string) ($cfg['maps_url'] ?? ''));
+            $yurMapBadgeBg        = '#f1f5f9';
+            $yurMapBadgeClr       = '#475569';
+            $yurMapBadgeTxt       = 'Belum Diatur';
+            if ($yurMapUrlNow !== '') {
+                $yurMapBadgeBg  = '#ecfdf5';
+                $yurMapBadgeClr = '#043927';
+                $yurMapBadgeTxt = 'Peta Interaktif Aktif';
+            } elseif ($yurMapImgNow !== '') {
+                $yurMapBadgeBg  = '#ecfdf5';
+                $yurMapBadgeClr = '#043927';
+                $yurMapBadgeTxt = 'Peta Gambar Aktif';
+            } elseif ($yurFallbackMapsUrl !== '') {
+                $yurMapBadgeBg  = '#eff6ff';
+                $yurMapBadgeClr = '#1e40af';
+                $yurMapBadgeTxt = 'Pakai Maps Identitas Satker';
+            }
+            $yurUniqueKec = array();
+            if ($isYurisdiksiSection && !empty($recRows)) {
+                foreach ($recRows as $yr) {
+                    $yk = trim((string) ($yr['title'] ?? ''));
+                    if ($yk !== '') {
+                        $yurUniqueKec[strtolower($yk)] = $yk;
+                    }
+                }
+            }
             $sippResolved    = function_exists('pa_portal_sipp_resolve_schedule_urls') ? pa_portal_sipp_resolve_schedule_urls() : array('valid' => false, 'primary_url' => '', 'reason' => '');
             $sippWebStatus   = function_exists('pa_portal_get_sipp_web_sync_status') ? pa_portal_get_sipp_web_sync_status() : array();
             $sippAutoOn      = (($cfg['sipp_web_autosync'] ?? '1') !== '0');
@@ -8115,6 +8431,65 @@ function pa_sinova_render_admin_page(): void {
                     </div>
                     <?php endif; ?>
 
+                    <?php if ($isYurisdiksiSection) : ?>
+                    <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:18px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                            <h2 style="margin:0;color:#056e4f;">
+                                Peta Wilayah Yurisdiksi
+                                <?php echo pa_sinova_info_tip('Tempelkan tautan Google Maps, Google My Maps (untuk batas poligon wilayah hukum), tautan pendek maps.app.goo.gl, kode <iframe>, atau unggah gambar peta administrasi. Jika dikosongkan, sistem otomatis memakai URL Maps dari Identitas Satker bila tersedia.', 'Info Peta Wilayah'); ?>
+                            </h2>
+                            <span style="background:<?php echo esc_attr($yurMapBadgeBg); ?>;color:<?php echo esc_attr($yurMapBadgeClr); ?>;border:1px solid #cbd5e1;border-radius:999px;padding:2px 10px;font-size:11.5px;font-weight:700;"><?php echo esc_html($yurMapBadgeTxt); ?></span>
+                        </div>
+                        <form method="post" action="<?php echo esc_url($dataViewUrl); ?>">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="save_yurisdiksi_map">
+                            <table class="form-table" style="margin:0 0 10px;">
+                                <tr>
+                                    <th style="padding:6px 0;width:140px;">Link / Embed Peta</th>
+                                    <td style="padding:6px 0;">
+                                        <textarea name="yurisdiksi_map_url" rows="2" class="regular-text" style="width:100%;" placeholder="https://www.google.com/maps/d/viewer?mid=... atau tautan Google Maps / kode <iframe>"><?php echo esc_textarea($yurMapUrlNow); ?></textarea>
+                                        <p class="description" style="margin:4px 0 0;">Mendukung <strong>copy-paste tautan Google Maps</strong>, <strong>Google My Maps</strong> (batas poligon wilayah yurisdiksi), <code>maps.app.goo.gl</code>, atau tempel langsung tag <code>&lt;iframe&gt;</code> embed. <?php if ($yurMapUrlNow === '' && $yurFallbackMapsUrl !== '') : ?>Saat ini otomatis menggunakan fallback dari Identitas Satker: <code><?php echo esc_html($yurFallbackMapsUrl); ?></code>.<?php endif; ?></p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th style="padding:6px 0;">Gambar Peta (Opsional)</th>
+                                    <td style="padding:6px 0;">
+                                        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                                            <input type="url" id="pa-yur-map-img" name="yurisdiksi_map_image_url" class="regular-text" style="flex:1;min-width:180px;" value="<?php echo esc_attr($yurMapImgNow); ?>" placeholder="Opsional: URL gambar peta administrasi (PNG/JPG)">
+                                            <?php if (current_user_can('upload_files')) : ?>
+                                                <button type="button" class="button pa-media-pick-btn" data-target="pa-yur-map-img" data-library-type="image">Pilih / Upload Peta</button>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th style="padding:6px 0;">Judul &amp; Tinggi</th>
+                                    <td style="padding:6px 0;">
+                                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                            <input type="text" name="yurisdiksi_map_title" class="regular-text" style="flex:1;min-width:180px;" value="<?php echo esc_attr($yurMapTitleNow); ?>" placeholder="Peta Wilayah Hukum Satker (opsional)">
+                                            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#475569;">
+                                                Tinggi:
+                                                <input type="number" name="yurisdiksi_map_height" min="280" max="680" value="<?php echo esc_attr((string) $yurMapHeightNow); ?>" style="width:76px;"> px
+                                            </label>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </table>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                <button type="submit" class="button button-primary">Simpan Peta Wilayah</button>
+                                <?php
+                                $yurPreviewMap = ($yurMapUrlNow !== '' && function_exists('pa_sinova_parse_map_embed'))
+                                    ? pa_sinova_parse_map_embed($yurMapUrlNow, (string) ($cfg['yurisdiksi_map_resolved'] ?? ''), (string) ($cfg['satker_name'] ?? ''))
+                                    : array();
+                                if (!empty($yurPreviewMap['open_url'])) :
+                                ?>
+                                    <a href="<?php echo esc_url((string) $yurPreviewMap['open_url']); ?>" target="_blank" rel="noopener noreferrer" class="button button-secondary">Buka Peta ↗</a>
+                                <?php endif; ?>
+                            </div>
+                        </form>
+                    </div>
+                    <?php endif; ?>
+
                     <?php if ($isJadwalSection) : ?>
                     <details style="background:#fff;border:1px solid #cbd5e1;border-top:3px solid <?php echo $isEditingRec ? '#056e4f' : '#94a3b8'; ?>;border-radius:10px;padding:14px 18px;" <?php echo $isEditingRec ? 'open' : ''; ?>>
                         <summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -8145,6 +8520,11 @@ function pa_sinova_render_admin_page(): void {
                             <a href="<?php echo esc_url($dataViewUrl); ?>" class="button button-secondary button-small">＋ Batal &amp; Buat Entri Baru</a>
                         </div>
                     <?php endif; ?>
+                    <?php if ($isYurisdiksiSection && !$isEditingRec) : ?>
+                        <div style="background:#f4faf7;border:1px solid #cce3d6;border-left:4px solid #056e4f;border-radius:8px;padding:9px 12px;margin-bottom:12px;font-size:12.5px;line-height:1.5;color:#1e3a2f;">
+                            <strong>Tips Pengelompokan Otomatis:</strong> Anda bebas menginput 1 baris per kelurahan maupun beberapa kelurahan dipisah koma. Baris dengan <strong>Nama Kecamatan yang sama</strong> akan otomatis digabung rapi di halaman publik (layaknya sel gabungan/<em>merge cell</em> Excel).
+                        </div>
+                    <?php endif; ?>
                     <form method="post" action="<?php echo esc_url($dataViewUrl); ?>">
                         <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                         <input type="hidden" name="pa_sinova_action" value="<?php echo $isEditingRec ? 'update_record' : 'add_record'; ?>">
@@ -8159,7 +8539,14 @@ function pa_sinova_render_admin_page(): void {
                                     <?php endforeach; ?>
                                 </select>
                             </td></tr>
-                            <tr><th id="pa-lbl-title">Judul / Nama</th><td><input type="text" name="rec_title" class="regular-text" required maxlength="220" aria-labelledby="pa-lbl-title" value="<?php echo esc_attr($formRecTitle); ?>"></td></tr>
+                            <tr><th id="pa-lbl-title">Judul / Nama</th><td>
+                                <input type="text" id="pa-rec-title-inp" name="rec_title" class="regular-text" required maxlength="220" aria-labelledby="pa-lbl-title" <?php echo $formRecType === 'yurisdiksi' ? 'list="pa-yur-kec-list"' : ''; ?> value="<?php echo esc_attr($formRecTitle); ?>">
+                                <datalist id="pa-yur-kec-list">
+                                    <?php foreach ($yurUniqueKec as $ykLabel) : ?>
+                                        <option value="<?php echo esc_attr($ykLabel); ?>"></option>
+                                    <?php endforeach; ?>
+                                </datalist>
+                            </td></tr>
                             <tr><th id="pa-lbl-sub">Subjudul / Jabatan</th><td>
                                 <input type="text" id="pa-rec-sub-inp" name="rec_subtitle" class="regular-text" maxlength="220" aria-labelledby="pa-lbl-sub" list="pa-ghaib-sub-list" value="<?php echo esc_attr($formRecSub); ?>">
                                 <datalist id="pa-ghaib-sub-list">
@@ -8169,7 +8556,7 @@ function pa_sinova_render_admin_page(): void {
                                 </datalist>
                             </td></tr>
                             <tr><th id="pa-lbl-cat">Kategori / Ruang</th><td>
-                                <input type="text" id="pa-rec-cat-inp" name="rec_category" class="regular-text" maxlength="80" aria-labelledby="pa-lbl-cat" list="pa-peg-groups-list" value="<?php echo esc_attr($formRecCat); ?>" placeholder="<?php echo $formRecType === 'pegawai' ? 'Pimpinan / Hakim / Kepaniteraan / Kesekretariatan / PPNPN' : ($formRecType === 'ghaib' ? 'Sidang I · Pasal 27 PP 9/1975' : ''); ?>">
+                                <input type="text" id="pa-rec-cat-inp" name="rec_category" class="regular-text" maxlength="80" aria-labelledby="pa-lbl-cat" list="<?php echo esc_attr($formRecType === 'ghaib' ? 'pa-ghaib-cat-list' : ($formRecType === 'yurisdiksi' ? 'pa-yur-rad-list' : 'pa-peg-groups-list')); ?>" value="<?php echo esc_attr($formRecCat); ?>" placeholder="<?php echo $formRecType === 'pegawai' ? 'Pimpinan / Hakim / Kepaniteraan / Kesekretariatan / PPNPN' : ($formRecType === 'ghaib' ? 'Sidang I · Pasal 27 PP 9/1975' : ($formRecType === 'yurisdiksi' ? 'Radius I / Radius II / Radius III' : '')); ?>">
                                 <datalist id="pa-peg-groups-list">
                                     <option value="Pimpinan"></option>
                                     <option value="Hakim"></option>
@@ -8181,6 +8568,12 @@ function pa_sinova_render_admin_page(): void {
                                     <option value="Panggilan Sidang I · Pasal 27 PP 9/1975"></option>
                                     <option value="Panggilan Sidang II · Pasal 27 PP 9/1975"></option>
                                     <option value="Pemberitahuan Isi Putusan (PBT)"></option>
+                                </datalist>
+                                <datalist id="pa-yur-rad-list">
+                                    <option value="Radius I"></option>
+                                    <option value="Radius II"></option>
+                                    <option value="Radius III"></option>
+                                    <option value="Radius Khusus"></option>
                                 </datalist>
                             </td></tr>
                             <tr><th id="pa-lbl-m1">Meta 1</th><td><input type="text" name="rec_meta_1" class="regular-text" aria-labelledby="pa-lbl-m1" value="<?php echo esc_attr($formRecM1); ?>"></td></tr>
@@ -8249,7 +8642,12 @@ function pa_sinova_render_admin_page(): void {
                                 var lblDate = document.getElementById('pa-lbl-date');
                                 if (lblDate) lblDate.textContent = isGh ? 'Tanggal Sidang' : 'Tanggal';
                                 var catInp = document.getElementById('pa-rec-cat-inp');
-                                if (catInp) catInp.setAttribute('list', isGh ? 'pa-ghaib-cat-list' : 'pa-peg-groups-list');
+                                if (catInp) catInp.setAttribute('list', isGh ? 'pa-ghaib-cat-list' : (sel.value === 'yurisdiksi' ? 'pa-yur-rad-list' : 'pa-peg-groups-list'));
+                                var titleInp = document.getElementById('pa-rec-title-inp');
+                                if (titleInp) {
+                                    if (sel.value === 'yurisdiksi') titleInp.setAttribute('list', 'pa-yur-kec-list');
+                                    else titleInp.removeAttribute('list');
+                                }
                                 document.getElementById('pa-lbl-m3').parentElement.hidden = isGh;
                                 if (fromChange && !recEditing && sortInp) {
                                     sortInp.value = (nextOrderMap && nextOrderMap[sel.value]) ? nextOrderMap[sel.value] : 10;
@@ -8342,11 +8740,28 @@ function pa_sinova_render_admin_page(): void {
                                             $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:10.5px;font-weight:600;">Manual</span>';
                                         }
                                     }
+                                    $rrSubSummary = (string) ($rr['subtitle'] ?? '') . (!empty($rr['category']) ? ' · ' . $rr['category'] : '');
+                                    if (($rr['record_type'] ?? '') === 'yurisdiksi' && is_array($rrMeta)) {
+                                        $yDesaSnip = trim((string) ($rrMeta['desa'] ?? ''));
+                                        if ($yDesaSnip !== '') {
+                                            if (function_exists('mb_strlen') && mb_strlen($yDesaSnip, 'UTF-8') > 75) {
+                                                $yDesaSnip = rtrim(mb_substr($yDesaSnip, 0, 72, 'UTF-8')) . '…';
+                                            } elseif (strlen($yDesaSnip) > 75) {
+                                                $yDesaSnip = rtrim(substr($yDesaSnip, 0, 72)) . '...';
+                                            }
+                                            $rrSubSummary .= ($rrSubSummary !== '' ? ' · ' : '') . $yDesaSnip;
+                                        }
+                                        $yJrk = trim((string) ($rrMeta['jarak'] ?? ''));
+                                        $yBya = trim((string) ($rrMeta['biaya'] ?? ''));
+                                        if ($yJrk !== '' || $yBya !== '') {
+                                            $rrSubSummary .= ' (' . trim($yJrk . ($yBya !== '' ? ' · ' . $yBya : ''), ' ·') . ')';
+                                        }
+                                    }
                                 ?>
                                     <tr style="<?php echo $recIsEdit ? 'background:#f0fdf4;' : ''; ?>">
                                         <td><input type="checkbox" class="pa-rec-chk" name="rec_ids[]" value="<?php echo esc_attr((string) $recRowId); ?>" aria-label="Pilih <?php echo esc_attr((string) $rr['title']); ?>"></td>
                                         <td><code><?php echo esc_html((string) $rr['record_type']); ?></code></td>
-                                        <td><strong><?php echo esc_html((string) $rr['title']); ?></strong><?php echo $rrSrcTag; ?><br><small style="color:#64748b;"><?php echo esc_html((string) $rr['subtitle'] . (!empty($rr['category']) ? ' · ' . $rr['category'] : '')); ?></small></td>
+                                        <td><strong><?php echo esc_html((string) $rr['title']); ?></strong><?php echo $rrSrcTag; ?><br><small style="color:#64748b;"><?php echo esc_html($rrSubSummary); ?></small></td>
                                         <td><?php echo esc_html((string) ($rr['event_date'] ?: '-')); ?></td>
                                         <td>
                                             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -10607,7 +11022,7 @@ function pa_sinova_render_admin_page(): void {
                     <span style="font-size:12px;color:#475569;">Peran Operator: <code>pa_kepaniteraan</code> · <code>pa_kesekretariatan</code> · <code>pa_humas</code></span>
                 </div>
                 <div class="pa-sec-pill-grid">
-                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.6.4 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
+                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.6.5 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
                     <span class="pa-sec-pill <?php echo ($aiBotPhpOn || $aiBotHtOn) ? 'is-ok' : 'is-warn'; ?>">Anti-AI Crawler Bot <?php echo pa_sinova_info_tip('Memblokir crawler scraper agresif (.htaccess + Early PHP + robots.txt + rate limit /?s=) sambil menjaga whitelist Googlebot, Bingbot, Lighthouse, & JuruWebsite.', 'Info Anti-AI Bot'); ?></span>
                     <span class="pa-sec-pill <?php echo $cspModeNow === 'strict' ? 'is-ok' : ''; ?>">CSP: <?php echo esc_html(strtoupper($cspModeNow)); ?> <?php echo pa_sinova_info_tip('Content Security Policy, Trusted Types, COOP/CORP, XFO, XCTO, HSTS — aktif juga di Early Cache.'); ?></span>
                     <span class="pa-sec-pill is-ok">WAF &amp; Anti-Judol <?php echo pa_sinova_info_tip('Pemblokiran pola webshell, SQLi/XSS, dan kata kunci judi online di URI maupun konten database.'); ?></span>
@@ -10750,7 +11165,7 @@ function pa_sinova_render_admin_page(): void {
         <?php endif; ?>
 
         <?php
-        $colophonVer = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.4';
+        $colophonVer = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.5';
         $colophonGh  = 'https://github.com/' . (defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter');
         ?>
         <footer class="pa-adm-colophon" aria-label="Kolofon Tata Kelola PA SINOVA">

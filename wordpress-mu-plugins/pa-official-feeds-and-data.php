@@ -3343,34 +3343,292 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
     return (string) ob_get_clean();
 }
 
-// Shortcode [pa_yurisdiksi_grid]: Daftar Wilayah Yurisdiksi & Radius
+// Shortcode [pa_yurisdiksi_grid]: Peta Wilayah & Tabel Wilayah Yurisdiksi Dikelompokkan per Kecamatan (Merged Cell)
 add_shortcode('pa_yurisdiksi_grid', static function () {
-    $rows = pa_portal_get_records('yurisdiksi', 150);
+    $rows = pa_portal_get_records('yurisdiksi', 500);
+    $cfg  = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+
+    $mapRaw          = trim((string) ($cfg['yurisdiksi_map_url'] ?? ''));
+    $usedFallbackMap = false;
+    if ($mapRaw === '') {
+        $mapRaw          = trim((string) ($cfg['maps_url'] ?? ''));
+        $usedFallbackMap = ($mapRaw !== '');
+    }
+    $mapResolved = $usedFallbackMap ? '' : trim((string) ($cfg['yurisdiksi_map_resolved'] ?? ''));
+    $mapImageUrl = esc_url_raw(trim((string) ($cfg['yurisdiksi_map_image_url'] ?? '')), array('http', 'https'));
+    $satkerName  = trim((string) ($cfg['satker_name'] ?? 'Pengadilan Agama'));
+    $mapTitle    = trim((string) ($cfg['yurisdiksi_map_title'] ?? '')) ?: ('Peta Wilayah Hukum ' . $satkerName);
+    $mapHeight   = max(280, min(680, (int) ($cfg['yurisdiksi_map_height'] ?? 420)));
+
+    $parsedMap = ($mapRaw !== '' && function_exists('pa_sinova_parse_map_embed'))
+        ? pa_sinova_parse_map_embed($mapRaw, $mapResolved, $satkerName)
+        : array('embed_url' => '', 'open_url' => '', 'provider' => '', 'is_fallback_embed' => false);
+
+    $embedUrl   = esc_url_raw((string) ($parsedMap['embed_url'] ?? ''), array('https'));
+    $openUrl    = esc_url_raw((string) ($parsedMap['open_url'] ?? ''), array('http', 'https'));
+    $mapProv    = trim((string) ($parsedMap['provider'] ?? ''));
+    $hasEmbed   = ($embedUrl !== '');
+    $hasImage   = ($mapImageUrl !== '');
+    $hasOpen    = ($openUrl !== '');
+    $showMapBox = ($hasEmbed || $hasImage || $hasOpen);
+    if (!$hasEmbed && $hasImage && $mapProv === '') {
+        $mapProv = 'Peta Administrasi';
+    }
+
+    $normKec = static function (string $name): string {
+        $s = strtolower(trim((string) preg_replace('/\s+/', ' ', $name)));
+        $s = (string) preg_replace('/^(?:kecamatan|kec\.?)\s+/i', '', $s);
+        return trim($s);
+    };
+
+    $groups    = array();
+    $radiiMap  = array();
+    $totalDesa = 0;
+
+    foreach ($rows as $r) {
+        $m = json_decode((string) ($r['meta_json'] ?? ''), true);
+        if (!is_array($m)) {
+            $m = array();
+        }
+        $rawTitle = trim((string) preg_replace('/\s+/', ' ', (string) ($r['title'] ?? '')));
+        $key      = $normKec($rawTitle);
+        if ($key === '') {
+            $key      = '__lainnya';
+            $rawTitle = $rawTitle !== '' ? $rawTitle : 'Wilayah Lainnya';
+        }
+        if (!isset($groups[$key])) {
+            $groups[$key] = array(
+                'label'      => $rawTitle,
+                'subtitles'  => array(),
+                'items'      => array(),
+                'desa_count' => 0,
+            );
+        } elseif (stripos($groups[$key]['label'], 'kecamatan ') !== 0 && stripos($rawTitle, 'kecamatan ') === 0) {
+            $groups[$key]['label'] = $rawTitle;
+        }
+        $sub = trim((string) ($r['subtitle'] ?? ''));
+        if ($sub !== '' && !in_array($sub, $groups[$key]['subtitles'], true)) {
+            $groups[$key]['subtitles'][] = $sub;
+        }
+
+        $radRaw   = trim((string) ($r['category'] ?? ''));
+        $radLabel = $radRaw !== '' ? $radRaw : 'Radius';
+        $radKey   = strtolower($radLabel);
+        if (!isset($radiiMap[$radKey])) {
+            $radiiMap[$radKey] = $radLabel;
+        }
+
+        $desaRaw   = trim((string) ($m['desa'] ?? ''));
+        $desaChips = array();
+        if ($desaRaw !== '' && preg_match('/[,;\r\n]/', $desaRaw)) {
+            $parts = preg_split('/\s*[,;\r\n]+\s*/', $desaRaw);
+            if (is_array($parts)) {
+                $parts = array_values(array_filter(array_map('trim', $parts), static function (string $v): bool {
+                    return $v !== '' && $v !== '-';
+                }));
+                if (count($parts) >= 2) {
+                    $desaChips = $parts;
+                }
+            }
+        }
+        $itemDesaCount = count($desaChips) >= 2 ? count($desaChips) : (($desaRaw !== '' && $desaRaw !== '-') ? 1 : 0);
+        $groups[$key]['desa_count'] += $itemDesaCount;
+
+        $groups[$key]['items'][] = array(
+            'desa_raw'   => $desaRaw,
+            'desa_chips' => $desaChips,
+            'radius'     => $radLabel,
+            'radius_key' => $radKey,
+            'jarak'      => trim((string) ($m['jarak'] ?? '')),
+            'biaya'      => trim((string) ($m['biaya'] ?? '')),
+            'subtitle'   => $sub,
+        );
+    }
+
+    foreach ($groups as &$grpRef) {
+        if ($grpRef['desa_count'] <= 0) {
+            $grpRef['desa_count'] = count($grpRef['items']);
+        }
+        $totalDesa += (int) $grpRef['desa_count'];
+    }
+    unset($grpRef);
+
+    $radiiList = array_values($radiiMap);
+    usort($radiiList, 'strnatcasecmp');
+    $totalKec  = count($groups);
+    $mapUid    = 'pa-yur-map-' . wp_rand(100, 9999);
+
     ob_start();
     ?>
-    <div class="pa-ops-wrap">
-        <div class="pa-ops-toolbar">
-            <input type="search" class="pa-ops-search" data-ops-table="pa-table-yurisdiksi" aria-label="Cari kecamatan, desa, atau radius" placeholder="Cari kecamatan, kelurahan/desa, atau radius...">
-            <span class="pa-ops-badge"><?php echo (int) count($rows); ?> Kecamatan</span>
+    <div class="pa-ops-wrap pa-yur-wrap" data-yur-widget="1">
+        <?php if ($showMapBox) : ?>
+            <section class="pa-yur-map-card" id="<?php echo esc_attr($mapUid); ?>" aria-label="<?php echo esc_attr($mapTitle); ?>">
+                <div class="pa-yur-map-head">
+                    <div class="pa-yur-map-title-wrap">
+                        <span class="pa-yur-map-ico" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                        </span>
+                        <div>
+                            <h3 class="pa-yur-map-title"><?php echo esc_html($mapTitle); ?></h3>
+                            <?php if ($mapProv !== '' || !empty($parsedMap['is_fallback_embed'])) : ?>
+                                <p class="pa-yur-map-sub">
+                                    <?php if ($mapProv !== '') : ?>
+                                        <span class="pa-yur-map-prov"><?php echo esc_html($mapProv); ?></span>
+                                    <?php endif; ?>
+                                    <?php if (!empty($parsedMap['is_fallback_embed'])) : ?>
+                                        <span>Pratinjau area satker · gunakan tombol kanan untuk membuka lokasi persis</span>
+                                    <?php endif; ?>
+                                </p>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <div class="pa-yur-map-actions">
+                        <?php if ($hasEmbed && $hasImage) : ?>
+                            <div class="pa-yur-map-tabs" role="group" aria-label="Mode tampilan peta">
+                                <button type="button" class="pa-yur-map-tab-btn is-active" data-yur-map-tab="iframe" aria-pressed="true">Peta Interaktif</button>
+                                <button type="button" class="pa-yur-map-tab-btn" data-yur-map-tab="image" aria-pressed="false">Peta Statis</button>
+                            </div>
+                        <?php endif; ?>
+                        <?php if ($hasOpen) : ?>
+                            <a href="<?php echo esc_url($openUrl); ?>" target="_blank" rel="noopener noreferrer" class="pa-yur-map-ext-btn">Buka di Google Maps ↗</a>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <?php if ($hasEmbed) : ?>
+                    <div class="pa-yur-map-frame-wrap" data-yur-map-pane="iframe">
+                        <iframe
+                            src="<?php echo esc_url($embedUrl); ?>"
+                            class="pa-yur-map-iframe"
+                            title="<?php echo esc_attr($mapTitle); ?>"
+                            loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade"
+                            allowfullscreen
+                            style="height:<?php echo (int) $mapHeight; ?>px;"></iframe>
+                    </div>
+                <?php endif; ?>
+                <?php if ($hasImage) : ?>
+                    <div class="pa-yur-map-frame-wrap" data-yur-map-pane="image" <?php echo $hasEmbed ? 'hidden' : ''; ?>>
+                        <figure class="pa-yur-map-fig">
+                            <a href="<?php echo esc_url($mapImageUrl); ?>" target="_blank" rel="noopener noreferrer">
+                                <img src="<?php echo esc_url($mapImageUrl); ?>" alt="<?php echo esc_attr($mapTitle); ?>" loading="lazy" decoding="async">
+                            </a>
+                            <figcaption>Klik peta untuk memperbesar gambar di tab baru</figcaption>
+                        </figure>
+                    </div>
+                <?php endif; ?>
+                <?php if (!$hasEmbed && !$hasImage && $hasOpen) : ?>
+                    <div class="pa-yur-map-link-fallback">
+                        <p>Peta wilayah yurisdiksi siap dibuka langsung pada layanan peta interaktif Google Maps.</p>
+                        <a href="<?php echo esc_url($openUrl); ?>" target="_blank" rel="noopener noreferrer" class="pa-ops-link-btn">Lihat Peta Wilayah Hukum ↗</a>
+                    </div>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
+
+        <div class="pa-ops-toolbar pa-yur-toolbar">
+            <input type="search" class="pa-ops-search pa-yur-search" data-yur-search="pa-table-yurisdiksi" aria-label="Cari kecamatan, desa/kelurahan, atau radius" placeholder="Cari kecamatan, kelurahan/desa, atau radius...">
+            <div class="pa-ops-meta">
+                <span class="pa-ops-badge pa-yur-summary" data-yur-summary="pa-table-yurisdiksi" data-total-kec="<?php echo (int) $totalKec; ?>" data-total-desa="<?php echo (int) $totalDesa; ?>"><?php echo (int) $totalKec; ?> Kecamatan · <?php echo (int) $totalDesa; ?> Kel./Desa</span>
+            </div>
         </div>
-        <div class="pa-table-scroll">
-            <table class="pa-ops-table" id="pa-table-yurisdiksi">
-                <caption class="screen-reader-text">Wilayah Yurisdiksi Pengadilan Agama</caption>
-                <thead><tr><th scope="col">Kecamatan</th><th scope="col">Radius</th><th scope="col">Desa / Kelurahan</th><th scope="col">Jarak / Ket.</th></tr></thead>
-                <tbody>
-                    <?php if (empty($rows)) : ?>
-                        <tr><td colspan="4">Belum ada data wilayah yurisdiksi. Isi melalui WP Admin → SINOVA Hub → Wilayah Yurisdiksi.</td></tr>
-                    <?php else : foreach ($rows as $r) :
-                        $m = json_decode((string) ($r['meta_json'] ?? ''), true);
-                        if (!is_array($m)) $m = array();
-                    ?>
-                        <tr>
-                            <td><strong><?php echo esc_html((string) $r['title']); ?></strong><?php if (!empty($r['subtitle'])) : ?><br><small><?php echo esc_html((string) $r['subtitle']); ?></small><?php endif; ?></td>
-                            <td><span class="pa-ops-badge"><?php echo esc_html((string) ($r['category'] ?: 'Radius')); ?></span></td>
-                            <td><?php echo esc_html((string) ($m['desa'] ?? '-')); ?></td>
-                            <td><?php echo esc_html(trim(((string) ($m['jarak'] ?? '')) . (!empty($m['biaya']) ? ' · ' . (string) $m['biaya'] : '')) ?: '-'); ?></td>
-                        </tr>
-                    <?php endforeach; endif; ?>
+
+        <?php if (count($radiiList) >= 2) : ?>
+            <div class="pa-yur-rad-filters" role="group" aria-label="Filter menurut Radius wilayah">
+                <button type="button" class="pa-yur-rad-btn is-active" data-rad-filter="" aria-pressed="true">Semua Radius</button>
+                <?php foreach ($radiiList as $radLbl) : ?>
+                    <button type="button" class="pa-yur-rad-btn" data-rad-filter="<?php echo esc_attr(strtolower($radLbl)); ?>" aria-pressed="false"><?php echo esc_html($radLbl); ?></button>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+
+        <div class="pa-table-scroll pa-yur-table-scroll">
+            <table class="pa-ops-table pa-yur-table" id="pa-table-yurisdiksi">
+                <caption class="screen-reader-text">Wilayah Yurisdiksi Pengadilan Agama (dikelompokkan per Kecamatan)</caption>
+                <thead>
+                    <tr>
+                        <th scope="col" style="width:48px;text-align:center;">No</th>
+                        <th scope="col">Kecamatan</th>
+                        <th scope="col">Desa / Kelurahan</th>
+                        <th scope="col">Radius</th>
+                        <th scope="col">Jarak / Ket. Biaya</th>
+                    </tr>
+                </thead>
+                <?php if (empty($groups)) : ?>
+                    <tbody>
+                        <tr><td colspan="5">Belum ada data wilayah yurisdiksi. Isi melalui WP Admin → SINOVA Hub → Wilayah Yurisdiksi.</td></tr>
+                    </tbody>
+                <?php else :
+                    $gIdx = 0;
+                    foreach ($groups as $grp) :
+                        $gIdx++;
+                        $rowSpan   = count($grp['items']);
+                        $kecSearch = strtolower(trim($grp['label'] . ' ' . implode(' ', $grp['subtitles'])));
+                ?>
+                    <tbody class="pa-yur-group" data-kec-search="<?php echo esc_attr($kecSearch); ?>">
+                        <?php foreach ($grp['items'] as $iIdx => $item) :
+                            $radLower = strtolower((string) $item['radius']);
+                            $radClass = 'is-rad-khusus';
+                            if (preg_match('/\b(iii|3)\b/', $radLower)) {
+                                $radClass = 'is-rad-3';
+                            } elseif (preg_match('/\b(ii|2)\b/', $radLower)) {
+                                $radClass = 'is-rad-2';
+                            } elseif (preg_match('/\b(i|1)\b/', $radLower)) {
+                                $radClass = 'is-rad-1';
+                            }
+                            $infoParts = array();
+                            if ($item['jarak'] !== '') {
+                                $infoParts[] = $item['jarak'];
+                            }
+                            if ($item['biaya'] !== '') {
+                                $infoParts[] = $item['biaya'];
+                            }
+                            $desaBadgeCnt = count($item['desa_chips']) >= 2 ? count($item['desa_chips']) : (($item['desa_raw'] !== '' && $item['desa_raw'] !== '-') ? 1 : 0);
+                        ?>
+                            <tr class="pa-yur-row" data-rad="<?php echo esc_attr($item['radius_key']); ?>" data-desa-count="<?php echo (int) $desaBadgeCnt; ?>">
+                                <?php if ($iIdx === 0) : ?>
+                                    <td class="pa-yur-no-cell" rowspan="<?php echo (int) $rowSpan; ?>"><?php echo (int) $gIdx; ?></td>
+                                    <td class="pa-yur-kec-cell" rowspan="<?php echo (int) $rowSpan; ?>">
+                                        <div class="pa-yur-kec-main">
+                                            <div class="pa-yur-kec-name"><?php echo esc_html($grp['label']); ?></div>
+                                            <?php if (!empty($grp['subtitles'])) : ?>
+                                                <div class="pa-yur-kec-sub"><?php echo esc_html(implode(' · ', $grp['subtitles'])); ?></div>
+                                            <?php endif; ?>
+                                        </div>
+                                        <span class="pa-yur-kec-meta"><?php echo (int) $grp['desa_count']; ?> Kel./Desa</span>
+                                    </td>
+                                <?php endif; ?>
+                                <td class="pa-yur-desa-cell" data-label="Desa / Kelurahan">
+                                    <?php if (count($item['desa_chips']) >= 2) : ?>
+                                        <div class="pa-yur-chips">
+                                            <?php foreach ($item['desa_chips'] as $chip) : ?>
+                                                <span class="pa-yur-chip"><?php echo esc_html($chip); ?></span>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    <?php else : ?>
+                                        <span class="pa-yur-desa-name"><?php echo esc_html($item['desa_raw'] !== '' ? $item['desa_raw'] : '-'); ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="pa-yur-rad-cell" data-label="Radius">
+                                    <span class="pa-yur-rad-badge <?php echo esc_attr($radClass); ?>"><?php echo esc_html($item['radius']); ?></span>
+                                </td>
+                                <td class="pa-yur-info-cell" data-label="Jarak / Biaya">
+                                    <?php if (!empty($infoParts)) : ?>
+                                        <?php if ($item['jarak'] !== '') : ?>
+                                            <span class="pa-yur-jarak"><?php echo esc_html($item['jarak']); ?></span>
+                                        <?php endif; ?>
+                                        <?php if ($item['biaya'] !== '') : ?>
+                                            <span class="pa-yur-biaya"><?php echo esc_html(($item['jarak'] !== '' ? ' · ' : '') . $item['biaya']); ?></span>
+                                        <?php endif; ?>
+                                    <?php else : ?>
+                                        <span class="pa-yur-muted">-</span>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                <?php endforeach; endif; ?>
+                <tbody class="pa-yur-empty-state" hidden>
+                    <tr><td colspan="5">Tidak ada wilayah yang cocok dengan pencarian atau filter radius tersebut.</td></tr>
                 </tbody>
             </table>
         </div>
