@@ -78,8 +78,19 @@ add_filter('body_class', static function ($classes) {
     if (is_admin() || pa_sinova_is_adoption_mode()) {
         return $classes;
     }
+    $cfg       = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $logoStyle = sanitize_key((string) ($cfg['logo_bg_style'] ?? 'transparent'));
+    if (!in_array($logoStyle, array('transparent', 'glass', 'white'), true)) {
+        $logoStyle = 'transparent';
+    }
+    $scrollFx = sanitize_key((string) ($cfg['home_scroll_fx'] ?? 'subtle'));
+    if (!in_array($scrollFx, array('subtle', 'parallax', 'reveal', 'off'), true)) {
+        $scrollFx = 'subtle';
+    }
     $classes[] = 'pa-sinova-portal';
     $classes[] = (function_exists('wp_is_block_theme') && wp_is_block_theme()) ? 'pa-sinova-block-shell' : 'pa-sinova-classic-shell';
+    $classes[] = 'pa-logo-style-' . $logoStyle;
+    $classes[] = 'pa-scroll-fx-' . $scrollFx;
     return $classes;
 });
 
@@ -281,10 +292,11 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
     $cfg     = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $cfgAtts = shortcode_atts(array(
         'url'         => (string) ($cfg['sipp_slide_url'] ?? ''),
-        'title'       => 'Jadwal Persidangan & Monitor SIPP',
+        'title'       => 'Jadwal Sidang',
         'height'      => '540',
         'default_tab' => (string) ($cfg['home_schedule_default_tab'] ?? 'auto'),
         'position'    => (string) ($cfg['home_schedule_position'] ?? 'after_hero'),
+        'fit_mode'    => 'auto',
     ), $atts, 'pa_sinova_schedule_dashboard');
 
     $rawUrl   = trim((string) $cfgAtts['url']);
@@ -329,8 +341,20 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
     $hearingHrs  = trim((string) ($cfg['hearing_hours'] ?? ('Senin–Kamis 09.00 ' . $tzZoneSched . ' s.d. selesai')));
     $agendaUrl   = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('agenda-jadwal-persidangan') : home_url('/agenda-jadwal-persidangan/');
     $ghaibUrl    = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
-    $heading     = trim((string) $cfgAtts['title']) ?: 'Jadwal Persidangan & Monitor SIPP';
-    $height      = max(360, min(900, (int) $cfgAtts['height']));
+    $heading     = trim((string) $cfgAtts['title']) ?: 'Jadwal Sidang';
+    $fitModeReq  = sanitize_key((string) ($cfgAtts['fit_mode'] ?? 'auto'));
+    $fitMode     = in_array($fitModeReq, array('auto', '100', '75', '60'), true) ? $fitModeReq : 'auto';
+    $hasPtspTitle = (stripos($heading, 'PTSP') !== false);
+    $liveBadgeText = $hasSipp ? ($hasPtspTitle ? 'LIVE PTSP' : 'LIVE SIPP') : 'AGENDA SIDANG';
+    $displayHeading = $heading;
+    if ($hasSipp) {
+        $stripped = trim((string) preg_replace('/\s*(?:&|dan|\+)?\s*(?:\(\s*)?(?:Live\s+(?:SIPP|PTSP)|Monitor\s+SIPP)(?:\s*\))?\s*$/iu', '', $heading));
+        $stripped = trim((string) preg_replace('/\s*[&+\-–—|:]+\s*$/u', '', $stripped));
+        if ($stripped !== '') {
+            $displayHeading = $stripped;
+        }
+    }
+    $height      = max(320, min(900, (int) $cfgAtts['height']));
     $daysSched   = array('Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu');
     $monsSched   = array(1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember');
     try {
@@ -340,7 +364,7 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
         $todayLabel = wp_date('j F Y');
     }
     $showAgendaTab = (!$hasSipp || $defTabReq === 'agenda');
-    $uid           = 'pa-sched-' . substr(md5($embedUrl . $heading . (string) $totalH), 0, 6);
+    $uid           = 'pa-sched-' . substr(md5($embedUrl . $displayHeading . (string) $totalH), 0, 6);
     $isBelowFold   = in_array((string) $cfgAtts['position'], array('after_services', 'after_welcome'), true);
 
     ob_start();
@@ -349,11 +373,9 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
         <div class="pa-sched-hub" data-pa-sched-hub>
             <div class="pa-sched-head">
                 <div class="pa-sched-head-left">
-                    <div class="pa-sched-badges">
-                        <span class="pa-sipp-live-badge"><span class="pa-sipp-live-dot" aria-hidden="true"></span><?php echo $hasSipp ? 'LIVE SIPP' : 'AGENDA SIDANG'; ?></span>
-                        <span class="pa-sched-date-pill"><?php echo esc_html($todayLabel); ?></span>
-                    </div>
-                    <h2 class="pa-sched-title"><?php echo esc_html($heading); ?></h2>
+                    <h2 class="pa-sched-title"><?php echo esc_html($displayHeading); ?></h2>
+                    <span class="pa-sipp-live-badge"><span class="pa-sipp-live-dot" aria-hidden="true"></span><?php echo esc_html($liveBadgeText); ?></span>
+                    <span class="pa-sched-date-pill"><?php echo esc_html($todayLabel); ?></span>
                 </div>
                 <div class="pa-sched-head-right">
                     <?php if ($hasSipp) : ?>
@@ -373,16 +395,16 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
 
             <?php if ($hasSipp) : ?>
             <div class="pa-sched-panel" role="tabpanel" id="<?php echo esc_attr($uid . '-panel-sipp'); ?>" aria-labelledby="<?php echo esc_attr($uid . '-tab-sipp'); ?>" data-sched-panel="sipp" <?php echo ($showAgendaTab && $activeTab !== 'sipp') ? 'hidden' : ''; ?>>
-                <div class="pa-sipp-frame-wrap">
+                <div class="pa-sipp-frame-wrap" data-sipp-fit="<?php echo esc_attr($fitMode); ?>" data-sipp-h="<?php echo (int) $height; ?>">
                     <iframe
                         class="pa-sipp-frame"
                         src="<?php echo esc_url($embedUrl); ?>"
-                        title="<?php echo esc_attr($heading . ' — ' . $satker); ?>"
+                        title="<?php echo esc_attr($displayHeading . ' — ' . $satker); ?>"
                         loading="lazy"
                         referrerpolicy="strict-origin-when-cross-origin"
                         allow="fullscreen"
                         allowfullscreen
-                        style="height:clamp(420px, 64vh, <?php echo (int) $height; ?>px)"></iframe>
+                        style="height:clamp(300px, 52vh, <?php echo (int) $height; ?>px)"></iframe>
                 </div>
             </div>
             <?php endif; ?>
@@ -731,12 +753,14 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         $embedU = !empty($bCfg['embed_url']) ? (string) $bCfg['embed_url'] : (string) ($cfg['sipp_slide_url'] ?? '');
         $defT   = !empty($bCfg['default_tab']) ? (string) $bCfg['default_tab'] : (string) ($cfg['home_schedule_default_tab'] ?? 'auto');
         $hPx    = !empty($bCfg['height']) ? (int) $bCfg['height'] : 480;
+        $fitM   = !empty($bCfg['fit_mode']) ? (string) $bCfg['fit_mode'] : 'auto';
         return pa_sinova_render_schedule_dashboard(array(
             'url'         => $embedU,
-            'title'       => $title ?: 'Jadwal Persidangan & Monitor SIPP',
+            'title'       => $title ?: 'Jadwal Sidang',
             'height'      => (string) $hPx,
             'default_tab' => $defT,
             'position'    => ($y <= 2) ? 'after_hero' : 'after_services',
+            'fit_mode'    => $fitM,
         ));
     }
 
@@ -1641,14 +1665,43 @@ body.pa-sinova-classic-shell #ast-desktop-header .pa-header-custom-logo-link {
 body.pa-sinova-classic-shell #ast-desktop-header .pa-header-custom-logo,
 .pa-header-custom-logo {
     display: block;
-    height: 46px;
+    height: 50px;
     width: auto;
-    max-width: 180px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.96);
-    padding: 4px 6px;
-    box-shadow: 0 4px 12px rgba(2, 44, 34, 0.18);
+    max-width: 190px;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+    box-shadow: none;
     object-fit: contain;
+    filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.52)) drop-shadow(0 3px 10px rgba(0, 0, 0, 0.34));
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), filter 0.25s ease;
+}
+body.pa-sinova-classic-shell #ast-desktop-header .pa-header-custom-logo-link:hover .pa-header-custom-logo,
+.pa-header-custom-logo:hover {
+    transform: scale(1.04);
+    filter: drop-shadow(0 0 1.5px rgba(229, 193, 88, 0.65)) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.4));
+}
+body.pa-logo-style-glass #ast-desktop-header .pa-header-custom-logo,
+body.pa-logo-style-glass .pa-header-custom-logo,
+body.pa-logo-style-glass .pa-shell-logo-img,
+body.pa-logo-style-glass .pa-footer-logo-img {
+    background: rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(229, 193, 88, 0.35);
+    border-radius: 10px;
+    padding: 4px 7px;
+    box-shadow: 0 4px 14px rgba(2, 44, 34, 0.24);
+}
+body.pa-logo-style-white #ast-desktop-header .pa-header-custom-logo,
+body.pa-logo-style-white .pa-header-custom-logo,
+body.pa-logo-style-white .pa-shell-logo-img,
+body.pa-logo-style-white .pa-footer-logo-img {
+    background: rgba(255, 255, 255, 0.96);
+    border-radius: 10px;
+    padding: 4px 6px;
+    box-shadow: 0 4px 12px rgba(2, 44, 34, 0.2);
+    filter: none;
 }
 body.pa-sinova-classic-shell #ast-desktop-header .pa-unified-search-btn,
 .pa-unified-search-btn {
@@ -1704,7 +1757,9 @@ body.pa-sinova-classic-shell #ast-desktop-header .pa-unified-search-btn:focus-vi
 }
 .ast-mobile-header-wrap .pa-unified-search-btn { display: none !important; }
 .ast-mobile-header-wrap .pa-header-custom-logo-link { display: inline-flex; align-items: center; flex-shrink: 0; margin-right: 8px; }
-.ast-mobile-header-wrap .pa-header-custom-logo { height: 34px; max-width: 120px; padding: 3px; border-radius: 8px; }
+.ast-mobile-header-wrap .pa-header-custom-logo { height: 38px; max-width: 130px; padding: 0; border-radius: 0; }
+body.pa-logo-style-glass .ast-mobile-header-wrap .pa-header-custom-logo,
+body.pa-logo-style-white .ast-mobile-header-wrap .pa-header-custom-logo { padding: 3px; border-radius: 8px; }
 
 body.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-right {
     width: 100% !important;
@@ -2641,7 +2696,8 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
 .pa-shell-masthead { background: linear-gradient(125deg, #033022 0%, #05583f 54%, #066c4e 100%); color: #fff; padding: 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.09); }
 .pa-shell-brand { display: flex; align-items: center; gap: 14px; text-decoration: none; color: #fff; }
 .pa-shell-emblem { width: 48px; height: 48px; border-radius: 12px; background: linear-gradient(135deg, #C9A227 0%, #E5C158 100%); color: #022c22; font-weight: 900; font-size: 17px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.pa-shell-logo-img { height: 48px; width: auto; max-width: 160px; border-radius: 10px; background: rgba(255, 255, 255, 0.96); padding: 4px 6px; object-fit: contain; flex-shrink: 0; box-shadow: 0 4px 12px rgba(2, 44, 34, 0.2); }
+.pa-shell-logo-img { height: 50px; width: auto; max-width: 170px; border-radius: 0; background: transparent; padding: 0; object-fit: contain; flex-shrink: 0; box-shadow: none; filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.52)) drop-shadow(0 3px 10px rgba(0, 0, 0, 0.34)); transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), filter 0.25s ease; }
+.pa-shell-brand:hover .pa-shell-logo-img { transform: scale(1.04); filter: drop-shadow(0 0 1.5px rgba(229, 193, 88, 0.65)) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.4)); }
 .pa-shell-brand-title { margin: 0; font-size: clamp(1.05rem, 2vw, 1.4rem); font-weight: 800; color: #fff; line-height: 1.2; }
 .pa-shell-brand-sub { margin: 2px 0 0; font-size: 12.5px; color: #d1fae5; }
 .pa-shell-badge { padding: 6px 12px; border-radius: 999px; background: rgba(201, 162, 39, 0.16); border: 1px solid #C9A227; color: #E5C158; font-size: 12px; font-weight: 700; }
@@ -2803,9 +2859,26 @@ html[data-pa-theme="dark"] .pa-ticker-link { color: #E5C158 !important; }
 .pa-hero-banner.is-split .pa-hero-content { text-align: left; }
 .pa-hero-banner.is-split .pa-hero-lead { margin: 0 0 16px; max-width: 100%; }
 .pa-hero-banner.is-split .pa-hero-actions { justify-content: flex-start; }
-.pa-hero-split-media { margin: 0; display: flex; flex-direction: column; gap: 6px; }
-.pa-hero-media-frame { position: relative; border-radius: 14px; overflow: hidden; border: 2px solid rgba(229, 193, 88, 0.65); background: #012119; box-shadow: 0 16px 32px rgba(0, 0, 0, 0.3); aspect-ratio: 16 / 10; }
-.pa-hero-media-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pa-hero-split-media { margin: 0; display: flex; flex-direction: column; gap: 6px; transition: transform 0.08s linear; }
+body.pa-scroll-fx-parallax .pa-hero-split-media { transform: translate3d(0, var(--pa-py-media, 0px), 0); will-change: transform; }
+.pa-hero-media-frame { position: relative; border-radius: 14px; overflow: hidden; border: 2px solid rgba(229, 193, 88, 0.65); background: #012119; box-shadow: 0 16px 32px rgba(0, 0, 0, 0.3); aspect-ratio: 16 / 10; transition: border-color 0.28s ease, box-shadow 0.28s ease; }
+.pa-hero-media-frame img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; }
+.pa-hero-media-frame:hover,
+.pa-hero-media-frame:focus-within { border-color: rgba(229, 193, 88, 0.92); box-shadow: 0 20px 38px rgba(0, 0, 0, 0.38); }
+.pa-hero-media-frame:hover img,
+.pa-hero-media-frame:focus-within img { transform: scale(1.07); }
+/* Efek Muncul Lembut saat Scroll Beranda (GPU-only, 0 beban server) */
+html.pa-fx-ready body:not(.pa-scroll-fx-off) .pa-fx-reveal {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+    transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1), transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity, transform;
+}
+html.pa-fx-ready body:not(.pa-scroll-fx-off) .pa-fx-reveal.is-inview {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    will-change: auto;
+}
 .pa-hero-media-badge { position: absolute; top: 10px; right: 10px; padding: 4px 10px; border-radius: 999px; background: rgba(2, 44, 34, 0.88); border: 1px solid #E5C158; color: #E5C158; font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; }
 .pa-hero-split-media figcaption { font-size: 11.5px; color: #a7f3d0; text-align: center; }
 @media (max-width: 860px) {
@@ -3022,26 +3095,23 @@ html[data-pa-theme="dark"] .pa-ann-tab.is-active { background: #C9A227; border-c
 .pa-sched-head,
 .pa-sipp-card-head {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px 16px;
-    padding: 15px 20px;
+    gap: 8px 12px;
+    padding: 11px 16px;
     background: linear-gradient(125deg, #033022 0%, #05583f 58%, #066c4e 100%);
     color: #ffffff;
     border-bottom: 1px solid rgba(229, 193, 88, 0.35);
 }
 .pa-sched-head-left {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-}
-.pa-sched-badges {
-    display: flex;
+    flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px 10px;
+    min-width: 0;
+    flex: 1 1 auto;
 }
 .pa-sched-date-pill {
     display: inline-flex;
@@ -3051,21 +3121,29 @@ html[data-pa-theme="dark"] .pa-ann-tab.is-active { background: #C9A227; border-c
     background: rgba(255, 255, 255, 0.12);
     border: 1px solid rgba(255, 255, 255, 0.22);
     color: #e6f4ee;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 700;
+    white-space: nowrap;
 }
 .pa-sched-title {
     margin: 0 !important;
-    font-size: clamp(1.05rem, 1.8vw, 1.25rem) !important;
+    font-size: clamp(0.98rem, 1.45vw, 1.15rem) !important;
     font-weight: 800 !important;
     color: #ffffff !important;
     line-height: 1.25 !important;
+    white-space: nowrap;
 }
 .pa-sched-head-right {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 8px;
+    flex-shrink: 0;
+}
+@media (max-width: 640px) {
+    .pa-sched-head { flex-wrap: wrap; padding: 11px 14px; }
+    .pa-sched-title { white-space: normal; font-size: 1rem !important; }
 }
 .pa-sched-tabs {
     display: inline-flex;
@@ -3302,12 +3380,14 @@ html[data-pa-theme="dark"] .pa-sched-empty {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 7px 14px;
+    padding: 6px 13px;
     border-radius: 999px;
     background: linear-gradient(135deg, #C9A227 0%, #E5C158 100%);
     color: #022c22 !important;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 800;
+    white-space: nowrap;
+    flex-shrink: 0;
     text-decoration: none !important;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
     transition: transform 0.16s ease, filter 0.16s ease;
@@ -3323,13 +3403,27 @@ html[data-pa-theme="dark"] .pa-sched-empty {
     background: #ffffff;
     color-scheme: only light;
 }
+.pa-sipp-frame-wrap.is-scaled {
+    overflow: hidden;
+}
+.pa-sipp-frame-wrap.is-scaled .pa-sipp-frame {
+    transform-origin: top left;
+    max-width: none !important;
+    min-height: 0 !important;
+}
 .pa-sipp-frame {
     display: block;
     width: 100%;
-    min-height: 400px;
+    min-height: 300px;
     border: 0;
     background: #ffffff;
     color-scheme: only light;
+}
+@media (max-width: 640px) {
+    .pa-sipp-frame-wrap:not(.is-scaled) .pa-sipp-frame {
+        min-height: 250px !important;
+        max-height: 360px !important;
+    }
 }
 .pa-sipp-card-foot {
     display: flex;
@@ -3434,7 +3528,10 @@ html[data-pa-theme="dark"] .pa-aco-btn:focus-visible { background: #1e382b; bord
 .pa-welcome-card:hover { transform: translateY(-2px); border-color: #C9A227; }
 .pa-wc-kicker { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #056e4f; color: #fff; font-size: 11px; font-weight: 800; margin-bottom: 10px; }
 .pa-wc-profile { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
-.pa-wc-photo { width: 72px; height: 84px; border-radius: 12px; object-fit: cover; border: 2px solid var(--pa-gold, #C9A227); background: #043927; flex-shrink: 0; box-shadow: 0 6px 16px rgba(2, 44, 34, 0.15); }
+.pa-wc-photo { position: relative; z-index: 2; width: 72px; height: 84px; border-radius: 12px; object-fit: cover; border: 2px solid var(--pa-gold, #C9A227); background: #043927; flex-shrink: 0; box-shadow: 0 6px 16px rgba(2, 44, 34, 0.15); transform-origin: center center; transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, border-color 0.25s ease; }
+.pa-welcome-card:hover .pa-wc-photo { transform: scale(1.08); }
+.pa-wc-photo:hover,
+.pa-wc-photo:focus-visible { transform: scale(1.22); border-color: #E5C158; box-shadow: 0 14px 28px rgba(2, 44, 34, 0.28); z-index: 8; }
 .pa-wc-headtext { min-width: 0; flex: 1 1 0%; }
 .pa-welcome-card h3 { margin: 0 0 3px; color: #043927; font-size: 1.12rem; font-weight: 800; }
 .pa-wc-role { display: block; font-size: 12px; font-weight: 700; color: #056e4f; }
@@ -3892,9 +3989,16 @@ html[data-pa-theme="dark"] #pa-aco-float {
     box-shadow: -4px 8px 22px rgba(0, 0, 0, 0.38);
 }
 @media (prefers-reduced-motion: reduce) {
-    .pa-hero-banner::before, .pa-hero-banner::after, .pa-hero-content { transform: none !important; transition: none !important; }
+    .pa-hero-banner::before, .pa-hero-banner::after, .pa-hero-content, .pa-hero-split-media,
+    .pa-hero-media-frame img, .pa-wc-photo, .pa-pegawai-avatar img,
+    .pa-header-custom-logo, .pa-shell-logo-img, .pa-footer-logo-img, .pa-fx-reveal { transform: none !important; transition: none !important; opacity: 1 !important; }
     * { scroll-behavior: auto !important; }
 }
+html[data-pa-nomotion="1"] .pa-hero-media-frame img,
+html[data-pa-nomotion="1"] .pa-wc-photo,
+html[data-pa-nomotion="1"] .pa-pegawai-avatar img,
+html[data-pa-nomotion="1"] .pa-hero-split-media,
+html[data-pa-nomotion="1"] .pa-fx-reveal { transform: none !important; transition: none !important; opacity: 1 !important; }
 @media print {
     #pa-a11y-dock, #pa-btn-top, #pa-aco-float, #pa-scroll-progress, .pa-emergency-bar, .pa-shell-topbar, .pa-shell-navwrap, #ast-desktop-header, .pa-inner-sidebar { display: none !important; }
 }
@@ -3907,7 +4011,8 @@ html[data-pa-theme="dark"] #pa-aco-float {
 .pa-footer-col h4 { margin: 0 0 10px; color: #E5C158; font-size: 14px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.03em; }
 .pa-footer-brand-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .pa-footer-brand-head h4 { margin: 0; }
-.pa-footer-logo-img { height: 38px; width: auto; max-width: 110px; border-radius: 8px; background: rgba(255, 255, 255, 0.96); padding: 3px 5px; object-fit: contain; flex-shrink: 0; }
+.pa-footer-logo-img { height: 44px; width: auto; max-width: 128px; border-radius: 0; background: transparent; padding: 0; object-fit: contain; flex-shrink: 0; filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.5)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.34)); transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
+.pa-footer-brand-head:hover .pa-footer-logo-img { transform: scale(1.04); }
 .pa-footer-col p { margin: 0 0 8px; line-height: 1.55; color: #e2e8f0; font-size: 12.5px; }
 .pa-footer-col ul { list-style: none; margin: 0; padding: 0; }
 .pa-footer-col li { margin-bottom: 6px; }
@@ -3917,19 +4022,20 @@ html[data-pa-theme="dark"] #pa-aco-float {
 .pa-footer-vis-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
 .pa-footer-vis-row:last-child { margin-bottom: 0; }
 .pa-footer-vis-row strong { color: #E5C158; font-variant-numeric: tabular-nums; }
-.pa-shell-footer-bottom { max-width: 1180px; margin: 0 auto; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.14); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; font-size: 12px; }
-.pa-footer-credit-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; color: #d1fae5; line-height: 1.5; }
+.pa-shell-footer-bottom { max-width: 1180px; margin: 0 auto; padding: 16px 150px 6px; border-top: 1px solid rgba(255, 255, 255, 0.14); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; text-align: center; gap: 8px 14px; font-size: 12px; }
+@media (max-width: 760px) { .pa-shell-footer-bottom { padding: 16px 12px 58px; } }
+.pa-footer-credit-line { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; max-width: 100%; color: #d1fae5; line-height: 1.5; }
 .pa-footer-ver-wrap { position: relative; display: inline-flex; align-items: center; }
 .pa-shell-footer .pa-footer-ver-trigger { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; background: rgba(229, 193, 88, 0.14); border: 1px solid rgba(229, 193, 88, 0.45); color: #E5C158; font-size: 11px; font-weight: 800; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; text-decoration: none; transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease; }
 .pa-shell-footer .pa-footer-ver-trigger:hover,
 .pa-shell-footer .pa-footer-ver-trigger:focus-visible { background: #E5C158; border-color: #E5C158; color: #022c22; text-decoration: none; }
 .pa-shell-footer .pa-footer-ver-trigger:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
-.pa-footer-credit-popover { position: absolute; left: 0; bottom: 100%; padding-bottom: 10px; width: max-content; max-width: min(350px, calc(100vw - 32px)); opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(6px); transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease; z-index: 9999; }
+.pa-footer-credit-popover { position: absolute; left: 50%; bottom: 100%; padding-bottom: 10px; width: max-content; max-width: min(330px, calc(100vw - 32px)); opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 6px); transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease; z-index: 9999; }
 .pa-footer-ver-wrap:hover .pa-footer-credit-popover,
-.pa-footer-ver-wrap:focus-within .pa-footer-credit-popover { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0); }
+.pa-footer-ver-wrap:focus-within .pa-footer-credit-popover { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); }
 .pa-footer-ver-wrap.is-dismissed .pa-footer-credit-popover { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
-.pa-footer-credit-card { position: relative; background: #012119; color: #ecfdf5; border: 1px solid #C9A227; border-radius: 12px; padding: 10px 14px; box-shadow: 0 14px 30px rgba(0, 0, 0, 0.36); text-align: left; line-height: 1.45; }
-.pa-footer-credit-card::after { content: ''; position: absolute; left: 18px; top: 100%; border-width: 6px 6px 0; border-style: solid; border-color: #C9A227 transparent transparent; }
+.pa-footer-credit-card { position: relative; background: #012119; color: #ecfdf5; border: 1px solid #C9A227; border-radius: 12px; padding: 9px 14px; box-shadow: 0 14px 30px rgba(0, 0, 0, 0.36); text-align: left; line-height: 1.45; }
+.pa-footer-credit-card::after { content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border-width: 6px 6px 0; border-style: solid; border-color: #C9A227 transparent transparent; }
 .pa-footer-credit-main { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12.5px; color: #ffffff; font-weight: 700; }
 .pa-heart-ico { color: #fb7185; flex-shrink: 0; display: inline-block; vertical-align: middle; filter: drop-shadow(0 0 6px rgba(251, 113, 133, 0.45)); animation: paHeartBeat 1.8s ease-in-out infinite; }
 @keyframes paHeartBeat { 0%, 100% { transform: scale(1); } 18% { transform: scale(1.18); } 34% { transform: scale(0.98); } 50% { transform: scale(1.14); } }
@@ -4703,6 +4809,11 @@ html[data-pa-theme="dark"] .pa-cmdk-foot kbd { background: #182a20; border-color
     aspect-ratio: 1 / 1;
     object-fit: cover;
     object-position: center top;
+    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pa-pegawai-card:hover .pa-pegawai-avatar img,
+.pa-pegawai-avatar:hover img {
+    transform: scale(1.12);
 }
 .pa-pegawai-info {
     min-inline-size: 0;
@@ -5887,6 +5998,8 @@ add_action('wp_footer', static function () {
     $creditMain    = trim((string) ($cfg['footer_credit_text'] ?? 'Pengadilan Agama Devlpr Community')) ?: 'Pengadilan Agama Devlpr Community';
     $creditSuffix  = trim((string) ($cfg['footer_credit_suffix'] ?? 'Portal Keterbukaan Informasi Publik'));
     $creditHover   = trim((string) ($cfg['footer_hover_text'] ?? 'Developed with ♥ by PA Devlpr Community')) ?: 'Developed with ♥ by PA Devlpr Community';
+    $hoverSubRaw   = trim((string) ($cfg['footer_hover_subtext'] ?? ''));
+    $hoverSub      = $hoverSubRaw !== '' ? $hoverSubRaw : ('Laman Resmi ' . $satker);
     $creditUrl     = esc_url_raw(trim((string) ($cfg['footer_credit_url'] ?? '')), array('http', 'https'));
     if ($creditUrl === '') {
         $creditUrl = $starterRepo;
@@ -5912,9 +6025,8 @@ add_action('wp_footer', static function () {
                         <div class="pa-footer-credit-main"><?php echo $hoverRendered; ?></div>
                         <div class="pa-footer-credit-meta">
                             <span class="pa-footer-pop-ver"><?php echo esc_html($starterVerLbl); ?></span>
-                            <span><?php echo esc_html($satker); ?></span>
+                            <span><?php echo esc_html($hoverSub); ?></span>
                         </div>
-                        <div class="pa-footer-credit-legal">Lisensi MIT &middot; Gratis &amp; Open-Source &middot; Portal resmi hanya pada domain <strong>.go.id</strong></div>
                     </div>
                 </div>
             </div>
@@ -6539,10 +6651,15 @@ add_action('wp_footer', static function () {
         root.classList.toggle('pa-is-scrolled', y > 50);
         root.classList.toggle('pa-nav-stuck', y >= navStickThreshold);
         if(btnTop) btnTop.classList.toggle('is-visible', y > 360);
-        if(heroEl && !reduceMotion && root.getAttribute('data-pa-nomotion') !== '1' && y <= heroHeight){
+        var bEl = document.body;
+        var allowParallax = bEl && !bEl.classList.contains('pa-scroll-fx-off') && !bEl.classList.contains('pa-scroll-fx-reveal') && window.innerWidth >= 768;
+        if(heroEl && allowParallax && !reduceMotion && root.getAttribute('data-pa-nomotion') !== '1' && y <= heroHeight){
             heroEl.style.setProperty('--pa-py', (y * 0.22).toFixed(1) + 'px');
             heroEl.style.setProperty('--pa-py-rev', (-y * 0.14).toFixed(1) + 'px');
             heroEl.style.setProperty('--pa-py-fg', (y * 0.06).toFixed(1) + 'px');
+            if(bEl.classList.contains('pa-scroll-fx-parallax')){
+                heroEl.style.setProperty('--pa-py-media', (-Math.min(28, y * 0.05)).toFixed(1) + 'px');
+            }
         }
     }
     window.addEventListener('scroll', function(){
@@ -7540,6 +7657,89 @@ add_action('wp_footer', static function () {
                 });
         });
     });
+    });
+
+    safeInit(function(){
+    var bEl = document.body;
+    if(!bEl || bEl.classList.contains('pa-scroll-fx-off') || reduceMotion || root.getAttribute('data-pa-nomotion') === '1'){
+        return;
+    }
+    var targets = Array.prototype.slice.call(document.querySelectorAll('.pa-home-grid-12 > .pa-hg-slot, .pa-home-grid-12 ~ .pa-section-block'));
+    if(!targets.length || !('IntersectionObserver' in window)){
+        return;
+    }
+    var vh = window.innerHeight || 800;
+    var obsList = [];
+    targets.forEach(function(el, idx){
+        if(idx < 2) return;
+        var rect = el.getBoundingClientRect();
+        if(rect.top < vh * 0.92) return;
+        el.classList.add('pa-fx-reveal');
+        obsList.push(el);
+    });
+    if(!obsList.length) return;
+    root.classList.add('pa-fx-ready');
+    var io = new IntersectionObserver(function(entries){
+        entries.forEach(function(entry){
+            if(entry.isIntersecting){
+                entry.target.classList.add('is-inview');
+                io.unobserve(entry.target);
+            }
+        });
+    }, { threshold: 0.05, rootMargin: '0px 0px -24px 0px' });
+    obsList.forEach(function(el){ io.observe(el); });
+    setTimeout(function(){
+        obsList.forEach(function(el){
+            if(!el.classList.contains('is-inview')) el.classList.add('is-inview');
+        });
+    }, 1400);
+    });
+
+    safeInit(function(){
+    var wraps = document.querySelectorAll('.pa-sipp-frame-wrap[data-sipp-fit]');
+    if(!wraps.length) return;
+    function fitOneWrap(wrap){
+        var iframe = wrap.querySelector('.pa-sipp-frame');
+        if(!iframe) return;
+        var mode = wrap.getAttribute('data-sipp-fit') || 'auto';
+        var baseH = parseInt(wrap.getAttribute('data-sipp-h') || '480', 10) || 480;
+        var w = wrap.clientWidth || wrap.getBoundingClientRect().width || 0;
+        if(w <= 0) return;
+        var scale = 1;
+        if(mode === '75') scale = 0.75;
+        else if(mode === '60') scale = 0.60;
+        else if(mode === 'auto'){
+            if(w < 980){
+                scale = Math.max(0.42, Math.min(1, w / 1040));
+            } else {
+                scale = 1;
+            }
+        }
+        if(scale < 0.99){
+            var visH = (w < 640) ? Math.max(240, Math.min(baseH, Math.round(w * 0.85))) : baseH;
+            wrap.style.height = visH + 'px';
+            wrap.classList.add('is-scaled');
+            iframe.style.width = (100 / scale).toFixed(2) + '%';
+            iframe.style.height = Math.round(visH / scale) + 'px';
+            iframe.style.transform = 'scale(' + scale.toFixed(4) + ')';
+        } else {
+            wrap.classList.remove('is-scaled');
+            wrap.style.height = '';
+            iframe.style.width = '';
+            iframe.style.height = 'clamp(300px, 52vh, ' + baseH + 'px)';
+            iframe.style.transform = '';
+        }
+    }
+    wraps.forEach(fitOneWrap);
+    if('ResizeObserver' in window){
+        try{
+            var ro = new ResizeObserver(function(entries){
+                entries.forEach(function(e){ fitOneWrap(e.target); });
+            });
+            wraps.forEach(function(wrap){ ro.observe(wrap); });
+        }catch(e){}
+    }
+    window.addEventListener('resize', function(){ wraps.forEach(fitOneWrap); }, { passive: true });
     });
 
     var footerCredit = document.querySelector('.pa-footer-ver-wrap');

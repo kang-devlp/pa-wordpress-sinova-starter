@@ -86,8 +86,11 @@ v3.0 — Canopus
   - **Zona 4:** Pojok Edukasi & Artikel Hukum via shortcode baru **`[pa_sinova_articles]`** dan **`[pa_central_feeds]`**.
 - Disediakan **3 Preset 4 Zona v3.0** (`bento_v3`, `citizen_v3`, `magazine_v3`) plus opsi **`classic_v2`**, lengkap dengan **cadangan otomatis** sebelum reset/terapkan preset serta tombol **Pulihkan Tata Letak Sebelumnya**.
 
-### 4. Slider Media Hero Split & Pengatur Ukuran Berita Satker
-- **Hero Split Slider (`hero_slider`):** Mendukung beberapa slide gambar gedung/layanan dengan pergantian otomatis (`autoplay_sec`) pada bingkai Hero Beranda.
+### 4. Slider Media Hero Split, Zoom Foto, Logo Transparan, Jadwal 1 Baris & Footer Ringkas
+- **Hero Split Slider (`hero_slider`) & Zoom Halus:** Mendukung beberapa slide foto gedung/layanan dengan pergantian otomatis (`autoplay_sec`), ditambah efek zoom halus saat kursor menyorot foto gedung, foto pimpinan, maupun foto pegawai.
+- **Logo PNG Menyatu Transparan (`logo_bg_style`):** Logo resmi berlatar transparan otomatis tampil menyatu berwibawa dengan latar header/footer (opsional pilih mode Transparan, Kaca Halus, atau Kotak Putih Klasik).
+- **Jadwal Sidang 1 Baris + Auto-Fit Layar SIPP (`fit_mode`):** Label **LIVE SIPP / LIVE PTSP** tampil 1 kali saja dalam 1 baris sejajar tanggal dan tombol **Layar Penuh ↗**, dilengkapi skala otomatis agar layar SIPP tidak terlalu besar atau terpotong.
+- **Footer Tengah Ringkas & Kontrol Efek Scroll (`home_scroll_fx`):** Keterangan sorot versi di footer dibuat singkat dan dapat dikustomisasi penuh serta ditempatkan di tengah agar tidak tertutup tombol **Aksesibilitas**, ditambah 4 mode efek scroll/parallax GPU ringan (`subtle`, `parallax`, `reveal`, `off`).
 - **Kontrol Ukuran Berita Satker (`news` & `[pa_sinova_latest_posts]`):** Tersedia pilihan ukuran kartu (`compact` 16:9, `normal`, `large`) dan gaya tata letak (`grid` maupun `bento`).
 
 ### 5. Sistem Generasi Bintang Aman-Updater & Pengingat Prinsip Portal

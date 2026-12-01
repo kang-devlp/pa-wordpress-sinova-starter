@@ -221,10 +221,16 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
             </style>
         <?php endif; ?>
 
-        <section class="pa-slp-wrap" id="<?php echo esc_attr($uid); ?>" aria-label="<?php echo esc_attr((string) $a['title']); ?>">
+        <?php
+        $slpHeading = trim((string) preg_replace('/\s*(?:\(\s*Live\s+SIPP\s*\)|(?:&|dan)?\s*Live\s+SIPP)\s*$/iu', '', (string) $a['title']));
+        if ($slpHeading === '') {
+            $slpHeading = (string) $a['title'];
+        }
+        ?>
+        <section class="pa-slp-wrap" id="<?php echo esc_attr($uid); ?>" aria-label="<?php echo esc_attr($slpHeading); ?>">
             <div class="pa-slp-head">
                 <div class="pa-slp-title-grp">
-                    <h2 class="pa-slp-title"><?php echo esc_html((string) $a['title']); ?></h2>
+                    <h2 class="pa-slp-title"><?php echo esc_html($slpHeading); ?></h2>
                     <span class="pa-slp-live">● Live SIPP</span>
                 </div>
                 <?php if ($sippUrl !== '') : ?>

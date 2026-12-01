@@ -1,8 +1,8 @@
 {
   "version": "3.0",
   "codename": "Canopus",
-  "build": "20261201-5",
-  "released_at": "2026-12-01",
+  "build": "20261202-1",
+  "released_at": "2026-12-02",
   "requires_php": "8.1",
   "requires_wp": "6.2",
   "tested_wp": "7.0",
@@ -17,5 +17,5 @@
     "Slider Hero & ukuran Berita",
     "100% aman tata letak lama"
   ],
-  "changelog": "v3.0 — Canopus (Generasi Sekarang): Perbaikan menyeluruh menu & sub-menu mobile (kontras emerald solid, tombol hamburger terlihat, perluasan sub-menu tanpa menutup drawer, tanpa tumpang tindih ikon aksesibilitas/ACO), harmonisasi Arsitektur 4 Zona opsional dengan 3 preset 1-klik + cadangan otomatis tanpa menimpa pengaturan satker yang sudah ada, perbaikan klik tab Pengumuman MA RI/Badilag (+ opsi PTA) pada mode CSP Strict / Trusted Types, Slider Media Hero Split, pengatur ukuran kartu Berita Satker (compact/normal/large & grid/bento), serta modul Artikel & Edukasi Hukum ([pa_sinova_articles]) dan [pa_central_feeds]."
+  "changelog": "v3.0 — Canopus (Generasi Sekarang): Perbaikan menyeluruh menu & sub-menu mobile (kontras emerald solid, tombol hamburger terlihat, perluasan sub-menu tanpa menutup drawer, tanpa tumpang tindih ikon aksesibilitas/ACO), harmonisasi Arsitektur 4 Zona opsional dengan 3 preset 1-klik + cadangan otomatis tanpa menimpa pengaturan satker yang sudah ada, perbaikan klik tab Pengumuman MA RI/Badilag (+ opsi PTA) pada mode CSP Strict / Trusted Types, Slider Media Hero Split + zoom halus foto gedung & pimpinan, logo PNG menyatu transparan (opsi Transparan/Kaca/Putih), header Jadwal Sidang 1 baris dengan label LIVE tunggal & auto-fit layar SIPP, footer tengah ringkas dapat dikustomisasi (bebas tumpang tindih tombol Aksesibilitas), opsi efek scroll/parallax GPU ringan, pengatur ukuran kartu Berita Satker, serta modul Artikel & Edukasi Hukum ([pa_sinova_articles]) dan [pa_central_feeds]."
 }

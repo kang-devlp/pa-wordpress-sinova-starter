@@ -13,7 +13,7 @@ Seluruh rilis **PA SINOVA Starter Kit** dikelompokkan ke dalam empat generasi pe
 
 ---
 
-## [3.0] — Canopus (2026-12-01) · Generasi Sekarang
+## [3.0] — Canopus (2026-12-02) · Generasi Sekarang
 
 ### Ditambahkan
 - **Pemetaan Generasi Bintang Aman-Updater:** Konstanta `PA_SINOVA_STARTER_CODENAME = 'Canopus'` dan `PA_THEME_CODENAME = 'Canopus'` dipisahkan dari versi numerik `'3.0'`, dilengkapi fungsi `pa_sinova_version_codename()` dan `pa_sinova_format_version_label()` (`1.x -> Altair`, `2.x -> Baham`, `3.x -> Canopus`, `4.x -> Dubhe`) untuk footer admin, header SINOVA Hub, dan dokumentasi.
@@ -23,11 +23,15 @@ Seluruh rilis **PA SINOVA Starter Kit** dikelompokkan ke dalam empat generasi pe
   - Zona 3: Kabar Pusat Terintegrasi (`[pa_central_feeds]` — MA RI, Badilag, dan opsional **PTA** via pengaturan `rss_pta_url` / `rss_pta_label`).
   - Zona 4: Pojok Edukasi & Artikel Hukum (`[pa_sinova_articles]` dengan mode `grid`/`editorial`/`guide`, plus seeder laman `artikel-hukum` untuk instalasi baru atau saat reset).
   - Tersedia 3 preset **v3.0 — Canopus** (`bento_v3`, `citizen_v3`, `magazine_v3`) dan opsi **`classic_v2`**, lengkap dengan **cadangan otomatis** tata letak satker sebelumnya dan tombol **Pulihkan Tata Letak Sebelumnya**.
-- **Slider Media Hero Split (`hero_slider`):** Dukungan `config.slides` dan `autoplay_sec` pada kartu Hero agar admin satker dapat memutar foto gedung, banner zona integritas, dan info layanan unggulan langsung di frame Hero Beranda.
-- **Kontrol Ukuran & Layout Berita Satker:** Pengaturan `size` (`compact` 16:9, `normal`, `large`) dan `layout` (`grid`, `bento`) pada blok Beranda `news` serta shortcode `[pa_sinova_latest_posts]`.
+- **Slider Media Hero Split (`hero_slider`) + Zoom Halus Foto Gedung, Pimpinan & Pegawai:** Dukungan `config.slides` dan `autoplay_sec` pada kartu Hero agar admin satker dapat memutar foto gedung, disertai efek zoom halus saat kursor menyorot foto gedung (`.pa-hero-media-frame`), foto pimpinan (`.pa-wc-photo`), maupun foto pegawai (`.pa-pegawai-avatar`).
+- **Opsi Latar Logo Satker (`logo_bg_style`) & Penyesuaian PNG Transparan:** Logo PNG transparan kini menyatu mulus dan berwibawa dengan header/footer via `drop-shadow` optik halus (bisa diubah ke `glass` atau `white` di `Identitas Satker & Footer`).
+- **Opsi Efek Scroll & Parallax Beranda (`home_scroll_fx`):** Tersedia 4 mode ringan berbasis GPU murni (`subtle` Rekomendasi, `parallax`, `reveal`, atau `off` untuk menonaktifkan penuh; otomatis menghormati preferensi aksesibilitas *Kurangi Gerakan*).
+- **Kontrol Ukuran & Layout Berita Satker + Skala Layar SIPP (`fit_mode`):** Pengaturan `size` (`compact` 16:9, `normal`, `large`) dan `layout` (`grid`, `bento`) pada blok Beranda `news` serta shortcode `[pa_sinova_latest_posts]`, plus opsi skala otomatis/manual (`auto`/`100`/`75`/`60`) pada modul **Jadwal Sidang**.
 - **Pengingat Filosofi Desain Satu Kali (`#pa-v3-motto-toast`):** Toast pengingat prinsip portal layanan cepat dengan animasi ketik halus di SINOVA Hub (muncul satu kali, dapat ditutup atau otomatis menghilang, status disimpan via `wp_ajax_pa_sinova_dismiss_v3_motto`).
 
 ### Diperbaiki
+- **Footer Tengah Ringkas & Kustomisasi Penuh:** Posisi baris bawah footer dipusatkan agar bersih dari tombol **Aksesibilitas** kiri bawah, serta popover sorot versi dipersingkat (tanpa teks panjang lisensi/open-source) dan dapat dikustomisasi melalui bidang `footer_hover_text` & `footer_hover_subtext`.
+- **Header Jadwal Sidang 1 Baris & Auto-Fit Layar SIPP:** Judul, badge tunggal `LIVE SIPP`/`LIVE PTSP` (tanpa duplikasi), tanggal hari ini, dan tombol **Layar Penuh ↗** tertata rapi 1 baris, dengan penskalaan `ResizeObserver` otomatis agar sematan `Slide_sidang` tidak terlalu besar atau terpotong.
 - **Menu & Sub-Menu Mobile Astra / Block Theme:** Memperbaiki teks menu yang tidak terlihat (putih di atas latar `#FFFFFF` inline Astra) dengan panel *emerald* gelap solid berkontras tinggi (`#032d20`), memunculkan ikon tombol hamburger berwarna emas kontras, memperbaiki ketukan induk menu yang sebelumnya justru menutup drawer sebelum sub-menu dibuka, serta merapikan posisi `#pa-aco-float` dan `#pa-a11y-dock` agar tidak menumpuk di atas header/drawer.
 - **Bug Tab Pengumuman MA RI & Badilag pada Mode CSP Strict / Trusted Types:** Mengganti seluruh penggunaan `innerHTML` di JavaScript frontend (`pa-ui-performance-a11y.php`) menjadi konstruksi DOM aman (`document.createElementNS` / `textContent`), mengisolasi inisialisasi modul dengan `safeInit()`, serta mendukung hidrasi multi-target `[data-pa-ann-hydrate="1"]` dan tab **PTA**.
 - **Peringatan `manifest.webmanifest` & Header `Permissions-Policy`:** Menambahkan rute fallback `?pa_manifest=1` untuk situs ber-permalink `index.php` dan menghapus direktif usang `interest-cohort=()`.
