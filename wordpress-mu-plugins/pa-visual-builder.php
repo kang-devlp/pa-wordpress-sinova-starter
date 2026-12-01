@@ -81,9 +81,10 @@ if (!function_exists('pa_kd_builder_compile_block')) {
         $inner = '';
         switch ($type) {
             case 'heading':
-                $tag = in_array((string) ($data['tag'] ?? 'h2'), array('h1', 'h2', 'h3', 'h4'), true) ? (string) $data['tag'] : 'h2';
-                $txt = (string) ($data['text'] ?? 'Judul Bagian');
-                $inner = '<' . $tag . ' class="pa-kd-heading">' . esc_html($txt) . '</' . $tag . '>';
+                $tagRaw = (string) ($data['tag'] ?? 'h2');
+                $tag    = in_array($tagRaw, array('h1', 'h2', 'h3', 'h4'), true) ? $tagRaw : 'h2';
+                $txt    = (string) ($data['text'] ?? 'Judul Bagian');
+                $inner  = '<' . $tag . ' class="pa-kd-heading">' . esc_html($txt) . '</' . $tag . '>';
                 break;
 
             case 'text':
@@ -109,19 +110,21 @@ if (!function_exists('pa_kd_builder_compile_block')) {
                 break;
 
             case 'button':
-                $label = (string) ($data['label'] ?? 'Selengkapnya');
-                $url   = esc_url((string) ($data['url'] ?? '#'));
-                $btnSt = in_array((string) ($data['btnStyle'] ?? 'green'), array('green', 'gold', 'outline', 'dark'), true) ? (string) $data['btnStyle'] : 'green';
-                $newTab = !empty($data['newTab']) ? ' target="_blank" rel="noopener noreferrer"' : '';
-                $inner = '<a class="pa-kd-btn is-' . esc_attr($btnSt) . '" href="' . $url . '"' . $newTab . '>' . esc_html($label) . '</a>';
+                $label    = (string) ($data['label'] ?? 'Selengkapnya');
+                $url      = esc_url((string) ($data['url'] ?? '#'));
+                $btnStRaw = (string) ($data['btnStyle'] ?? 'green');
+                $btnSt    = in_array($btnStRaw, array('green', 'gold', 'outline', 'dark'), true) ? $btnStRaw : 'green';
+                $newTab   = !empty($data['newTab']) ? ' target="_blank" rel="noopener noreferrer"' : '';
+                $inner    = '<a class="pa-kd-btn is-' . esc_attr($btnSt) . '" href="' . $url . '"' . $newTab . '>' . esc_html($label) . '</a>';
                 break;
 
             case 'card':
-                $title  = (string) ($data['title'] ?? 'Informasi Penting');
-                $icon   = (string) ($data['icon'] ?? '📌');
-                $body   = (string) ($data['body'] ?? '');
-                $accent = in_array((string) ($data['accent'] ?? 'green'), array('green', 'gold', 'blue', 'red'), true) ? (string) $data['accent'] : 'green';
-                $inner  = '<div class="pa-kd-card is-' . esc_attr($accent) . '">'
+                $title     = (string) ($data['title'] ?? 'Informasi Penting');
+                $icon      = (string) ($data['icon'] ?? '📌');
+                $body      = (string) ($data['body'] ?? '');
+                $accentRaw = (string) ($data['accent'] ?? 'green');
+                $accent    = in_array($accentRaw, array('green', 'gold', 'blue', 'red'), true) ? $accentRaw : 'green';
+                $inner     = '<div class="pa-kd-card is-' . esc_attr($accent) . '">'
                     . '<div class="pa-kd-card-head"><span>' . esc_html($icon) . '</span><strong>' . esc_html($title) . '</strong></div>'
                     . '<div class="pa-kd-card-body">' . wpautop($cleanHtml($body)) . '</div>'
                     . '</div>';

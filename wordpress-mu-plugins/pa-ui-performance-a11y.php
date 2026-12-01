@@ -777,9 +777,10 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     }
 
     if ($type === 'news') {
-        $cnt  = !empty($bCfg['count']) ? (int) $bCfg['count'] : 4;
-        $sz   = in_array((string) ($bCfg['card_size'] ?? 'normal'), array('compact', 'normal', 'large'), true) ? (string) $bCfg['card_size'] : 'normal';
-        $nLay = (($bCfg['news_layout'] ?? 'grid') === 'bento') ? 'bento' : 'grid';
+        $cnt   = !empty($bCfg['count']) ? (int) $bCfg['count'] : 4;
+        $szRaw = (string) ($bCfg['card_size'] ?? 'normal');
+        $sz    = in_array($szRaw, array('compact', 'normal', 'large'), true) ? $szRaw : 'normal';
+        $nLay  = (($bCfg['news_layout'] ?? 'grid') === 'bento') ? 'bento' : 'grid';
         return pa_ui_safe_shortcode('pa_sinova_latest_posts', '[pa_sinova_latest_posts count="' . $cnt . '" size="' . esc_attr($sz) . '" layout="' . esc_attr($nLay) . '" title="' . esc_attr($title ?: 'BERITA TERKINI SATKER') . '"]');
     }
 
@@ -790,9 +791,10 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     }
 
     if ($type === 'articles') {
-        $aCnt = !empty($bCfg['count']) ? (int) $bCfg['count'] : 4;
-        $aLay = in_array((string) ($bCfg['article_layout'] ?? 'grid'), array('grid', 'editorial', 'guide'), true) ? (string) $bCfg['article_layout'] : 'grid';
-        $aCat = trim((string) ($bCfg['article_cat'] ?? 'artikel,edukasi,opini,tulisan-hukum'));
+        $aCnt    = !empty($bCfg['count']) ? (int) $bCfg['count'] : 4;
+        $aLayRaw = (string) ($bCfg['article_layout'] ?? 'grid');
+        $aLay    = in_array($aLayRaw, array('grid', 'editorial', 'guide'), true) ? $aLayRaw : 'grid';
+        $aCat    = trim((string) ($bCfg['article_cat'] ?? 'artikel,edukasi,opini,tulisan-hukum'));
         return pa_ui_safe_shortcode('pa_sinova_articles', '[pa_sinova_articles count="' . $aCnt . '" layout="' . esc_attr($aLay) . '" category="' . esc_attr($aCat) . '" title="' . esc_attr($title ?: 'Pojok Edukasi & Artikel Hukum') . '"]');
     }
 
