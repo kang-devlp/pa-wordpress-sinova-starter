@@ -173,6 +173,7 @@ add_action('wp_loaded', static function () {
             }
             header('Content-Type: text/plain; charset=UTF-8');
             header('Cache-Control: public, max-age=86400');
+            header('X-LiteSpeed-Cache-Control: public,max-age=86400');
         }
         $cfg   = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
         $email = sanitize_email((string) ($cfg['email'] ?? '')) ?: 'admin@pengadilan.go.id';
@@ -185,6 +186,66 @@ add_action('wp_loaded', static function () {
         exit;
     }
 
+    if ($path === 'llms.txt') {
+        if (!headers_sent()) {
+            status_header(200);
+            if (function_exists('pa_starter_emit_security_headers')) {
+                pa_starter_emit_security_headers(false);
+            }
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('Cache-Control: public, max-age=86400');
+            header('X-LiteSpeed-Cache-Control: public,max-age=86400');
+        }
+        $satker  = function_exists('pa_sinova_satker_name') ? pa_sinova_satker_name() : (get_bloginfo('name') ?: 'Pengadilan Agama');
+        $cfg     = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+        $tzInfo  = function_exists('pa_sinova_timezone_info') ? pa_sinova_timezone_info() : array('zone' => 'WIB');
+        $tzZone  = (string) ($tzInfo['zone'] ?? 'WIB');
+        $addr    = trim((string) ($cfg['address'] ?? ''));
+        $phone   = trim((string) ($cfg['phone'] ?? ''));
+        $email   = trim((string) ($cfg['email'] ?? ''));
+        $resolve = static function (string $slug): string {
+            return function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url($slug) : home_url('/' . ltrim($slug, '/') . '/');
+        };
+        echo "# {$satker}\n\n";
+        echo "> Portal Resmi Keterbukaan Informasi Publik & Layanan Peradilan ({$satker}).\n\n";
+        echo "## Informasi Kontak & Layanan\n";
+        echo '- Situs Resmi: ' . esc_url_raw(home_url('/')) . "\n";
+        if ($addr !== '') {
+            echo "- Alamat: {$addr}\n";
+        }
+        if ($phone !== '') {
+            echo "- Telepon / WA PTSP: {$phone}\n";
+        }
+        if ($email !== '') {
+            echo "- Email Resmi: {$email}\n";
+        }
+        echo "- Jam Layanan PTSP: Senin–Kamis 08.00–16.30 {$tzZone} | Jumat 08.00–17.00 {$tzZone}\n\n";
+        echo "## Layanan Publik Utama\n";
+        $services = array(
+            'Jadwal Sidang & SIPP'      => 'agenda-jadwal-persidangan',
+            'Pendaftaran e-Court'       => 'e-court',
+            'Direktori Putusan'         => 'direktori-putusan',
+            'Panjar & Radius Biaya'     => 'biaya-proses-berperkara',
+            'Panggilan Ghaib'           => 'panggilan-ghaib',
+            'Pengumuman Resmi'          => 'pengumuman-resmi',
+            'Wilayah Yurisdiksi'        => 'wilayah-yurisdiksi',
+            'Survei Pelayanan'          => 'survei-pelayanan',
+            'Zona Integritas WBK/WBBM'  => 'zona-integritas',
+        );
+        foreach ($services as $lbl => $sl) {
+            echo '- [' . $lbl . '](' . esc_url_raw($resolve($sl)) . ")\n";
+        }
+        echo "\n## Peta Situs & Kebijakan\n";
+        echo '- Sitemap XML: ' . esc_url_raw(home_url('/wp-sitemap.xml')) . "\n";
+        echo '- Security Policy: ' . esc_url_raw(home_url('/.well-known/security.txt')) . "\n";
+        exit;
+    }
+
+    if ($path === 'sitemap.xml' && get_option('blog_public', '1') !== '0') {
+        wp_safe_redirect(home_url('/wp-sitemap.xml'), 301);
+        exit;
+    }
+
     if ($path === 'manifest.webmanifest' || (isset($_GET['pa_manifest']) && $_GET['pa_manifest'] === '1')) {
         if (!headers_sent()) {
             status_header(200);
@@ -193,6 +254,7 @@ add_action('wp_loaded', static function () {
             }
             header('Content-Type: application/manifest+json; charset=UTF-8');
             header('Cache-Control: public, max-age=86400');
+            header('X-LiteSpeed-Cache-Control: public,max-age=86400');
         }
         $satker = function_exists('pa_sinova_satker_name') ? pa_sinova_satker_name() : (get_bloginfo('name') ?: 'Pengadilan Agama');
         $cfg    = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
@@ -235,6 +297,7 @@ add_action('wp_loaded', static function () {
             }
             header('Content-Type: image/svg+xml; charset=UTF-8');
             header('Cache-Control: public, max-age=604800');
+            header('X-LiteSpeed-Cache-Control: public,max-age=86400');
         }
         echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#043927"/><path d="M32 8L52 15V31C52 44 43.2 53.2 32 57C20.8 53.2 12 44 12 31V15L32 8Z" fill="#056e4f" stroke="#E5C158" stroke-width="3"/><path d="M32 18V43M21 25H43M21 25L17 34H25L21 25ZM43 25L39 34H47L43 25ZM26 43H38" stroke="#E5C158" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
         exit;

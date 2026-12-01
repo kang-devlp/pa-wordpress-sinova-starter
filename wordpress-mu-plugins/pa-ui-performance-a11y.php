@@ -74,6 +74,210 @@ function pa_sinova_is_adoption_mode(): bool {
     return !empty($cfg['preserve_existing_design']) && (string) $cfg['preserve_existing_design'] === '1';
 }
 
+function pa_sinova_write_cached_asset(string $filename, string $content): string {
+    $safe = sanitize_file_name(basename($filename));
+    if ($safe === '' || $content === '' || !defined('WP_CONTENT_DIR')) {
+        return '';
+    }
+    $dir = rtrim(WP_CONTENT_DIR, '/\\') . '/cache/pa-assets';
+    if (!is_dir($dir)) {
+        if (function_exists('wp_mkdir_p')) {
+            wp_mkdir_p($dir);
+        } else {
+            @mkdir($dir, 0755, true);
+        }
+    }
+    if (!is_dir($dir) || !is_writable($dir)) {
+        return '';
+    }
+    $dest = $dir . '/' . $safe;
+    if (!is_file($dest) || (int) @filesize($dest) !== strlen($content)) {
+        $pid = function_exists('getmypid') ? (int) getmypid() : wp_rand(100, 999);
+        $tmp = $dest . '.tmp.' . $pid;
+        if (@file_put_contents($tmp, $content, LOCK_EX) === false || !@rename($tmp, $dest)) {
+            @unlink($tmp);
+            if (@file_put_contents($dest, $content, LOCK_EX) === false) {
+                return '';
+            }
+        }
+    }
+    if (!is_file($dest)) {
+        return '';
+    }
+    return set_url_scheme(content_url('/cache/pa-assets/' . $safe));
+}
+
+function pa_sinova_optimize_local_image_url(string $url, int $maxW = 760, int $quality = 80): string {
+    $url = trim($url);
+    if ($url === '' || !preg_match('/\.(jpe?g|png)(?:\?[^#]*)?$/i', $url)) {
+        return $url;
+    }
+    if (!function_exists('wp_upload_dir') || !defined('WP_CONTENT_DIR')) {
+        return $url;
+    }
+    $up      = wp_upload_dir();
+    $baseUrl = rtrim((string) ($up['baseurl'] ?? ''), '/');
+    $baseDir = rtrim((string) ($up['basedir'] ?? ''), '/\\');
+    if ($baseUrl === '' || $baseDir === '') {
+        return $url;
+    }
+    $cleanUrl = (string) strtok($url, '?');
+    $normUrl  = preg_replace('#^https?://#i', '//', $cleanUrl);
+    $normBase = preg_replace('#^https?://#i', '//', $baseUrl);
+    if (!is_string($normUrl) || !is_string($normBase) || stripos($normUrl, $normBase . '/') !== 0) {
+        return $url;
+    }
+    $rel      = ltrim(substr($normUrl, strlen($normBase)), '/');
+    $baseReal = realpath($baseDir);
+    $srcReal  = realpath($baseDir . DIRECTORY_SEPARATOR . $rel);
+    if (!$baseReal || !$srcReal || strpos($srcReal, $baseReal . DIRECTORY_SEPARATOR) !== 0 || !is_file($srcReal)) {
+        return $url;
+    }
+    $srcSize = (int) @filesize($srcReal);
+    if ($srcSize < 24576) {
+        return $url;
+    }
+
+    $maxW    = max(120, min(1600, $maxW));
+    $quality = max(55, min(92, $quality));
+    $mtime   = (int) @filemtime($srcReal);
+    $hash    = md5($rel . '|' . $mtime . '|' . $maxW . '|' . $quality) . '.webp';
+    $imgDir  = rtrim(WP_CONTENT_DIR, '/\\') . '/cache/pa-img';
+    $dest    = $imgDir . '/' . $hash;
+
+    if (is_file($dest)) {
+        $cachedSz = (int) @filesize($dest);
+        if ($cachedSz > 0 && $cachedSz < $srcSize) {
+            return set_url_scheme(content_url('/cache/pa-img/' . $hash));
+        }
+        return $url;
+    }
+
+    if (!function_exists('imagewebp') || !function_exists('getimagesize')) {
+        return $url;
+    }
+    static $encodedCount = 0;
+    if ($encodedCount >= 8) {
+        return $url;
+    }
+
+    $info = @getimagesize($srcReal);
+    if (!is_array($info) || empty($info[0]) || empty($info[1]) || empty($info[2])) {
+        return $url;
+    }
+    $type = (int) $info[2];
+    if ($type === IMAGETYPE_JPEG && function_exists('imagecreatefromjpeg')) {
+        $img = @imagecreatefromjpeg($srcReal);
+        if ($img && function_exists('exif_read_data') && function_exists('imagerotate')) {
+            $exif = @exif_read_data($srcReal);
+            $ori  = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
+            if ($ori === 3) {
+                $rot = @imagerotate($img, 180, 0);
+                if ($rot) { @imagedestroy($img); $img = $rot; }
+            } elseif ($ori === 6) {
+                $rot = @imagerotate($img, -90, 0);
+                if ($rot) { @imagedestroy($img); $img = $rot; }
+            } elseif ($ori === 8) {
+                $rot = @imagerotate($img, 90, 0);
+                if ($rot) { @imagedestroy($img); $img = $rot; }
+            }
+        }
+    } elseif ($type === IMAGETYPE_PNG && function_exists('imagecreatefrompng')) {
+        $img = @imagecreatefrompng($srcReal);
+        if ($img && function_exists('imagepalettetotruecolor') && !imageistruecolor($img)) {
+            @imagepalettetotruecolor($img);
+        }
+    } else {
+        return $url;
+    }
+    if (!$img) {
+        return $url;
+    }
+
+    $srcW = (int) imagesx($img);
+    $srcH = (int) imagesy($img);
+    if ($srcW < 1 || $srcH < 1) {
+        @imagedestroy($img);
+        return $url;
+    }
+    if ($srcW > $maxW) {
+        $dstW = $maxW;
+        $dstH = max(1, (int) round($srcH * ($maxW / $srcW)));
+    } else {
+        $dstW = $srcW;
+        $dstH = $srcH;
+    }
+
+    $canvas = @imagecreatetruecolor($dstW, $dstH);
+    if (!$canvas) {
+        @imagedestroy($img);
+        return $url;
+    }
+    if ($type === IMAGETYPE_PNG) {
+        @imagealphablending($canvas, false);
+        @imagesavealpha($canvas, true);
+        $trans = @imagecolorallocatealpha($canvas, 0, 0, 0, 127);
+        if ($trans !== false) {
+            @imagefilledrectangle($canvas, 0, 0, $dstW, $dstH, $trans);
+        }
+    }
+    @imagecopyresampled($canvas, $img, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+
+    if (!is_dir($imgDir)) {
+        if (function_exists('wp_mkdir_p')) {
+            wp_mkdir_p($imgDir);
+        } else {
+            @mkdir($imgDir, 0755, true);
+        }
+    }
+    $encodedCount++;
+    $okUrl = $url;
+    if (is_dir($imgDir) && is_writable($imgDir)) {
+        $pid = function_exists('getmypid') ? (int) getmypid() : wp_rand(100, 999);
+        $tmp = $dest . '.tmp.' . $pid;
+        if (@imagewebp($canvas, $tmp, $quality) && is_file($tmp)) {
+            $newSz = (int) @filesize($tmp);
+            if ($newSz > 0 && $newSz < $srcSize && @rename($tmp, $dest)) {
+                $okUrl = set_url_scheme(content_url('/cache/pa-img/' . $hash));
+            } else {
+                @unlink($tmp);
+            }
+        } else {
+            @unlink($tmp);
+        }
+    }
+    @imagedestroy($canvas);
+    @imagedestroy($img);
+    return $okUrl;
+}
+
+add_action('wp_head', static function () {
+    if (is_admin() || !function_exists('is_front_page') || !is_front_page() || pa_sinova_is_adoption_mode()) {
+        return;
+    }
+    $cfg        = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $heroLayout = sanitize_key((string) ($cfg['hero_layout'] ?? 'split'));
+    if ($heroLayout !== 'split') {
+        return;
+    }
+    $heroUrl = trim((string) ($cfg['hero_photo_url'] ?? ''));
+    if (function_exists('pa_sinova_get_home_blocks')) {
+        foreach (pa_sinova_get_home_blocks() as $b) {
+            if (($b['type'] ?? '') === 'hero_slider' && !empty($b['enabled']) && !empty($b['config']['slides'][0]['image_url'])) {
+                $heroUrl = trim((string) $b['config']['slides'][0]['image_url']);
+                break;
+            }
+        }
+    }
+    if ($heroUrl === '' || preg_match('/\.svg(?:$|\?)/i', $heroUrl)) {
+        return;
+    }
+    $opt = pa_sinova_optimize_local_image_url($heroUrl, 960, 80);
+    if ($opt !== '') {
+        echo '<link rel="preload" as="image" href="' . esc_url($opt) . '" fetchpriority="high">' . "\n";
+    }
+}, 5);
+
 add_filter('body_class', static function ($classes) {
     if (is_admin() || pa_sinova_is_adoption_mode()) {
         return $classes;
@@ -212,6 +416,8 @@ add_shortcode('pa_sinova_welcome_section', static function () {
     $leaderPhoto = trim((string) ($cfg['leader_photo_url'] ?? ''));
     if ($leaderPhoto === '' && function_exists('pa_sinova_asset_url')) {
         $leaderPhoto = pa_sinova_asset_url('dummy-pimpinan.svg');
+    } else {
+        $leaderPhoto = pa_sinova_optimize_local_image_url($leaderPhoto, 240, 82);
     }
     $leaderMotto = trim((string) ($cfg['leader_motto'] ?? ''));
     $welcome     = $cfg['leader_welcome'] ?? 'Selamat datang di portal keterbukaan informasi resmi satuan kerja Pengadilan Agama.';
@@ -225,7 +431,7 @@ add_shortcode('pa_sinova_welcome_section', static function () {
             <span class="pa-wc-kicker">Sambutan Pimpinan</span>
             <div class="pa-wc-profile">
                 <?php if ($leaderPhoto !== '') : ?>
-                    <img class="pa-wc-photo" src="<?php echo esc_url($leaderPhoto); ?>" alt="<?php echo esc_attr($leader); ?>" loading="lazy" decoding="async">
+                    <img class="pa-wc-photo" src="<?php echo esc_url($leaderPhoto); ?>" alt="<?php echo esc_attr($leader); ?>" width="72" height="84" loading="lazy" decoding="async">
                 <?php endif; ?>
                 <div class="pa-wc-headtext">
                     <h3><?php echo esc_html($leader); ?></h3>
@@ -396,14 +602,22 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
             <?php if ($hasSipp) : ?>
             <div class="pa-sched-panel" role="tabpanel" id="<?php echo esc_attr($uid . '-panel-sipp'); ?>" aria-labelledby="<?php echo esc_attr($uid . '-tab-sipp'); ?>" data-sched-panel="sipp" <?php echo ($showAgendaTab && $activeTab !== 'sipp') ? 'hidden' : ''; ?>>
                 <div class="pa-sipp-frame-wrap" data-sipp-fit="<?php echo esc_attr($fitMode); ?>" data-sipp-h="<?php echo (int) $height; ?>">
+                    <div class="pa-sipp-facade" data-pa-sipp-facade>
+                        <div class="pa-sipp-facade-inner">
+                            <span class="pa-sipp-facade-badge">● <?php echo esc_html($liveBadgeText); ?></span>
+                            <strong>Layar Jadwal Persidangan Real-Time</strong>
+                            <p>Otomatis dimuat saat halaman digulir, atau klik tombol di bawah untuk membuka langsung.</p>
+                            <button type="button" class="pa-sipp-facade-btn" data-pa-sipp-load>Muat Layar <?php echo esc_html($hasPtspTitle ? 'Live PTSP' : 'Live SIPP'); ?></button>
+                        </div>
+                    </div>
                     <iframe
                         class="pa-sipp-frame"
-                        src="<?php echo esc_url($embedUrl); ?>"
+                        src="about:blank"
+                        data-pa-defer-src="<?php echo esc_url($embedUrl); ?>"
                         title="<?php echo esc_attr($displayHeading . ' — ' . $satker); ?>"
                         loading="lazy"
                         referrerpolicy="strict-origin-when-cross-origin"
                         allow="fullscreen"
-                        allowfullscreen
                         style="height:clamp(300px, 52vh, <?php echo (int) $height; ?>px)"></iframe>
                 </div>
             </div>
@@ -594,7 +808,7 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
                             ?>
                                 <figure class="pa-hsp-slide<?php echo $hsIdx === 0 ? ' is-active' : ''; ?>" data-hs-slide="<?php echo (int) $hsIdx; ?>" <?php echo $hsIdx > 0 ? 'hidden' : ''; ?>>
                                     <?php if ($hs['link_url'] !== '') : ?><a href="<?php echo esc_url($hs['link_url']); ?>" target="_blank" rel="noopener noreferrer"><?php endif; ?>
-                                    <img src="<?php echo esc_url($hs['image_url']); ?>" alt="<?php echo esc_attr($hsAlt); ?>" <?php echo $hsIdx === 0 ? 'fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"'; ?>>
+                                    <img src="<?php echo esc_url(pa_sinova_optimize_local_image_url($hs['image_url'], 960, 80)); ?>" alt="<?php echo esc_attr($hsAlt); ?>" width="640" height="400" <?php echo $hsIdx === 0 ? 'fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"'; ?>>
                                     <?php if ($hs['link_url'] !== '') : ?></a><?php endif; ?>
                                     <span class="pa-hero-media-badge">WBK / WBBM · KIP</span>
                                     <?php if ($hs['title'] !== '') : ?>
@@ -618,13 +832,14 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
                     </div>
                 <?php elseif (count($hSlides) === 1 || $heroPhoto !== '') :
                     $singleImg = count($hSlides) === 1 ? $hSlides[0]['image_url'] : $heroPhoto;
+                    $singleImg = pa_sinova_optimize_local_image_url($singleImg, 960, 80);
                     $singleCap = (count($hSlides) === 1 && $hSlides[0]['title'] !== '') ? $hSlides[0]['title'] : $heroCap;
                     $singleLnk = count($hSlides) === 1 ? $hSlides[0]['link_url'] : '';
                 ?>
                     <figure class="pa-hero-split-media">
                         <div class="pa-hero-media-frame">
                             <?php if ($singleLnk !== '') : ?><a href="<?php echo esc_url($singleLnk); ?>" target="_blank" rel="noopener noreferrer"><?php endif; ?>
-                            <img src="<?php echo esc_url($singleImg); ?>" alt="<?php echo esc_attr('Gedung ' . $satker); ?>" fetchpriority="high" decoding="async">
+                            <img src="<?php echo esc_url($singleImg); ?>" alt="<?php echo esc_attr('Gedung ' . $satker); ?>" width="640" height="400" fetchpriority="high" decoding="async">
                             <?php if ($singleLnk !== '') : ?></a><?php endif; ?>
                             <span class="pa-hero-media-badge">WBK / WBBM · KIP</span>
                         </div>
@@ -1318,12 +1533,14 @@ add_shortcode('pa_sinova_latest_posts', static function ($atts) {
                 $thumbUrl  = function_exists('pa_portal_extract_post_thumb') ? pa_portal_extract_post_thumb($p, 'medium_large') : (string) get_the_post_thumbnail_url($p->ID, 'medium_large');
                 if ($thumbUrl === '' && function_exists('pa_sinova_asset_url')) {
                     $thumbUrl = pa_sinova_asset_url('dummy-berita-' . (($pIdx % 3) + 1) . '.svg');
+                } elseif ($thumbUrl !== '') {
+                    $thumbUrl = pa_sinova_optimize_local_image_url($thumbUrl, 640, 78);
                 }
             ?>
                 <article class="pa-news-card<?php echo ($layout === 'bento' && $pIdx === 0) ? ' is-bento-lead' : ''; ?>">
                     <a class="pa-news-thumb" href="<?php echo esc_url((string) $permalink); ?>" aria-hidden="true" tabindex="-1">
                         <?php if ($thumbUrl !== '') : ?>
-                            <img src="<?php echo esc_url($thumbUrl); ?>" alt="" loading="lazy" decoding="async">
+                            <img src="<?php echo esc_url($thumbUrl); ?>" alt="" width="640" height="360" loading="lazy" decoding="async">
                         <?php else : ?>
                             <span class="pa-news-thumb-ph">
                                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
@@ -1352,6 +1569,9 @@ add_action('astra_render_header_column', static function ($row, $section) {
     $cfg     = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $satker  = trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: 'Pengadilan Agama');
     $logoUrl = trim((string) ($cfg['logo_url'] ?? ''));
+    if ($logoUrl !== '') {
+        $logoUrl = pa_sinova_optimize_local_image_url($logoUrl, 220, 86);
+    }
     ?>
     <button type="button" id="pa-cmdk-open" class="pa-unified-search-btn" aria-haspopup="dialog" aria-label="Cari layanan, dokumen, dan berita">
         <span class="pa-us-left">
@@ -1362,7 +1582,7 @@ add_action('astra_render_header_column', static function ($row, $section) {
     </button>
     <?php if ($logoUrl !== '') : ?>
         <a class="pa-header-custom-logo-link" href="<?php echo esc_url(home_url('/')); ?>" aria-label="<?php echo esc_attr($satker); ?>">
-            <img src="<?php echo esc_url($logoUrl); ?>" alt="Logo <?php echo esc_attr($satker); ?>" class="pa-header-custom-logo" height="46" fetchpriority="high" decoding="async">
+            <img src="<?php echo esc_url($logoUrl); ?>" alt="Logo <?php echo esc_attr($satker); ?>" class="pa-header-custom-logo" width="46" height="46" fetchpriority="high" decoding="async">
         </a>
     <?php endif;
 }, 20, 2);
@@ -1448,8 +1668,8 @@ add_action('wp_head', static function () {
     $greenDeep = ($palette === 'emerald_silver') ? '#011e17' : '#022c22';
     $goldHex   = ($palette === 'badilag_orange') ? '#ff9900' : (($palette === 'emerald_silver') ? '#94a3b8' : '#C9A227');
     $goldLight = ($palette === 'badilag_orange') ? '#ffb84d' : (($palette === 'emerald_silver') ? '#e2e8f0' : '#E5C158');
+    ob_start();
     ?>
-<style id="pa-sinova-starter-ui-css">
 :root {
     --pa-green: <?php echo esc_html($greenHex); ?>;
     --pa-green-dark: <?php echo esc_html($greenDk); ?>;
@@ -3420,6 +3640,66 @@ html[data-pa-theme="dark"] .pa-sched-empty {
     border: 0;
     background: #ffffff;
     color-scheme: only light;
+}
+.pa-sipp-facade {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: linear-gradient(155deg, #f4faf7 0%, #ffffff 55%, #ecfdf5 100%);
+    text-align: center;
+    transition: opacity 0.24s ease;
+}
+.pa-sipp-facade[hidden] {
+    display: none !important;
+}
+.pa-sipp-facade-inner {
+    max-width: 380px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+.pa-sipp-facade-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: #043927;
+    color: #E5C158;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+}
+.pa-sipp-facade-inner strong {
+    font-size: 15px;
+    color: #043927;
+}
+.pa-sipp-facade-inner p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #475569;
+}
+.pa-sipp-facade-btn {
+    margin-top: 4px;
+    padding: 9px 18px;
+    border-radius: 999px;
+    border: 0;
+    background: linear-gradient(135deg, #043927 0%, #056e4f 100%);
+    color: #ffffff;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(4, 57, 39, 0.2);
+}
+.pa-sipp-facade-btn:hover,
+.pa-sipp-facade-btn:focus-visible {
+    filter: brightness(1.08);
 }
 @media (max-width: 640px) {
     .pa-sipp-frame-wrap:not(.is-scaled) .pa-sipp-frame {
@@ -5761,8 +6041,19 @@ html[data-pa-theme="dark"] .pa-art-cat { background: #0f2419; color: #6ee7b7; }
     .pa-starter-showcase { padding: 0 2px; }
     .pa-grid-panel { padding: 14px; border-radius: 14px; }
 }
-</style>
-    <?php
+<?php
+    $cssRaw = (string) ob_get_clean();
+    $cssMin = (string) preg_replace('/\/\*[\s\S]*?\*\//', '', $cssRaw);
+    $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
+    $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
+    $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.0') . '|' . $palette . '|' . (pa_sinova_is_adoption_mode() ? '1' : '0') . '|' . strlen($cssMin)), 0, 10);
+    $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
+    if ($cssUrl !== '') : ?>
+<link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
+    <?php else : ?>
+<style id="pa-sinova-starter-ui-css"><?php echo $cssMin; ?></style>
+    <?php endif;
 }, 90);
 
 // 8. Topbar Institusional (Semua Tema) + Shell Header/Menu Saat Memakai Tema Blok WordPress
@@ -5837,12 +6128,15 @@ add_action('wp_body_open', static function () {
         }
     }
     $logoUrl = trim((string) ($cfg['logo_url'] ?? ''));
+    if ($logoUrl !== '') {
+        $logoUrl = pa_sinova_optimize_local_image_url($logoUrl, 220, 86);
+    }
     ?>
 <header class="pa-shell-masthead" role="banner">
     <div class="pa-shell-inner">
         <a class="pa-shell-brand" href="<?php echo esc_url(home_url('/')); ?>">
             <?php if ($logoUrl !== '') : ?>
-                <img class="pa-shell-logo-img" src="<?php echo esc_url($logoUrl); ?>" alt="Logo <?php echo esc_attr($satker); ?>" fetchpriority="high" decoding="async">
+                <img class="pa-shell-logo-img" src="<?php echo esc_url($logoUrl); ?>" alt="Logo <?php echo esc_attr($satker); ?>" width="50" height="50" fetchpriority="high" decoding="async">
             <?php else : ?>
                 <span class="pa-shell-emblem">PA</span>
             <?php endif; ?>
@@ -5921,6 +6215,9 @@ add_action('wp_footer', static function () {
     $cfg     = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $satker  = $cfg['satker_name'] ?? (get_bloginfo('name') ?: 'Pengadilan Agama');
     $logoUrl = trim((string) ($cfg['logo_url'] ?? ''));
+    if ($logoUrl !== '') {
+        $logoUrl = pa_sinova_optimize_local_image_url($logoUrl, 220, 86);
+    }
     $tzInfo = function_exists('pa_sinova_timezone_info') ? pa_sinova_timezone_info() : array('zone' => 'WIB', 'offset' => 7);
     $vStats  = pa_starter_get_visitor_stats();
     if (!pa_sinova_is_adoption_mode()) :
@@ -5932,7 +6229,7 @@ add_action('wp_footer', static function () {
         <div class="pa-footer-col">
             <?php if ($logoUrl !== '') : ?>
                 <div class="pa-footer-brand-head">
-                    <img class="pa-footer-logo-img" src="<?php echo esc_url($logoUrl); ?>" alt="Logo <?php echo esc_attr($satker); ?>" loading="lazy" decoding="async">
+                    <img class="pa-footer-logo-img" src="<?php echo esc_url($logoUrl); ?>" alt="Logo <?php echo esc_attr($satker); ?>" width="44" height="44" loading="lazy" decoding="async">
                     <h4><?php echo esc_html($satker); ?></h4>
                 </div>
             <?php else : ?>
@@ -6146,9 +6443,26 @@ add_action('wp_footer', static function () {
 ), JSON_UNESCAPED_SLASHES); ?>
 </script>
 <?php endif; ?>
-<script id="pa-a11y-js">
+<?php
+    $paJsCfg = array(
+        'tzOffset'  => (int) ($tzInfo['offset'] ?? 7),
+        'tzLabel'   => (string) ($tzInfo['zone'] ?? 'WIB'),
+        'visitUrl'  => (string) rest_url('pa-portal/v1/visit'),
+        'feedsUrl'  => (string) rest_url('pa-portal/v1/official-feeds'),
+        'dirputUrl' => (string) rest_url('pa-portal/v1/dirput'),
+        'quickUrl'  => (string) rest_url('pa-portal/v1/quick-search'),
+        'caseUrl'   => (string) rest_url('pa-portal/v1/case-lookup'),
+    );
+?>
+<script id="pa-a11y-cfg" type="application/json"><?php echo wp_json_encode($paJsCfg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?></script>
+<?php ob_start(); ?>
 (function(){
     function safeInit(fn){ try{ fn(); }catch(e){} }
+    var paCfg = {};
+    try {
+        var paCfgEl = document.getElementById('pa-a11y-cfg');
+        if(paCfgEl) paCfg = JSON.parse(paCfgEl.textContent || '{}') || {};
+    } catch(e){}
     var root = document.documentElement;
     var a11yToggle = document.getElementById('pa-a11y-toggle');
     var a11yPanel = document.getElementById('pa-a11y-panel');
@@ -6195,8 +6509,8 @@ add_action('wp_footer', static function () {
         var bulan = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
         var pad = function(n){ return n < 10 ? '0' + n : '' + n; };
         var lastPtspOpen = null;
-        var tzOffset = <?php echo (int) ($tzInfo['offset'] ?? 7); ?>;
-        var tzLabel = <?php echo json_encode($tzInfo['zone'] ?? 'WIB'); ?>;
+        var tzOffset = (typeof paCfg.tzOffset === 'number') ? paCfg.tzOffset : 7;
+        var tzLabel = paCfg.tzLabel || 'WIB';
         var tickClock = function(){
             if(document.hidden) return;
             var d = new Date(Date.now() + tzOffset * 3600000);
@@ -6678,8 +6992,8 @@ add_action('wp_footer', static function () {
     }
 
     function pingVisit(){
-        if(!window.fetch) return;
-        fetch(<?php echo wp_json_encode(rest_url('pa-portal/v1/visit')); ?>, { method: 'POST', credentials: 'same-origin' })
+        if(!window.fetch || !paCfg.visitUrl) return;
+        fetch(paCfg.visitUrl, { method: 'POST', credentials: 'same-origin' })
             .then(function(r){ return r.ok ? r.json() : null; })
             .then(function(d){
                 if(!d || typeof d.total === 'undefined') return;
@@ -7118,8 +7432,8 @@ add_action('wp_footer', static function () {
     safeInit(function(){
     var feedSec = document.querySelector('.pa-feeds-section[data-pa-feeds-hydrate="1"]');
     var annSecs = document.querySelectorAll('[data-pa-ann-hydrate="1"]');
-    if((feedSec || annSecs.length) && window.fetch){
-        fetch(<?php echo wp_json_encode(rest_url('pa-portal/v1/official-feeds')); ?>, { credentials: 'same-origin' })
+    if((feedSec || annSecs.length) && window.fetch && paCfg.feedsUrl){
+        fetch(paCfg.feedsUrl, { credentials: 'same-origin' })
             .then(function(r){ return r.ok ? r.json() : null; })
             .then(function(d){
                 if(!d) return;
@@ -7166,8 +7480,8 @@ add_action('wp_footer', static function () {
 
     // Hydrate Direktori Putusan Satker RSS via DOM API (Trusted Types Safe)
     var dirputSecs = document.querySelectorAll('.pa-dirput-card[data-pa-dirput-hydrate="1"]');
-    if(dirputSecs.length && window.fetch){
-        fetch(<?php echo wp_json_encode(rest_url('pa-portal/v1/dirput')); ?>, { credentials: 'same-origin' })
+    if(dirputSecs.length && window.fetch && paCfg.dirputUrl){
+        fetch(paCfg.dirputUrl, { credentials: 'same-origin' })
             .then(function(r){ return r.ok ? r.json() : null; })
             .then(function(d){
                 if(!d || !Array.isArray(d.items) || !d.items.length) return;
@@ -7227,7 +7541,7 @@ add_action('wp_footer', static function () {
     var cmdRes = document.getElementById('pa-cmdk-results');
     var cmdClose = document.getElementById('pa-cmdk-close');
     var cmdTimer = null;
-    var quickUrl = <?php echo wp_json_encode(rest_url('pa-portal/v1/quick-search')); ?>;
+    var quickUrl = paCfg.quickUrl || '';
 
     function getMenuMatches(q){
         var needle = (q || '').trim().toLowerCase();
@@ -7607,7 +7921,8 @@ add_action('wp_footer', static function () {
             loading.className = 'pa-st-empty';
             loading.textContent = 'Menelusuri perkara "' + q + '"...';
             resBox.replaceChildren(loading);
-            fetch(<?php echo wp_json_encode(rest_url('pa-portal/v1/case-lookup')); ?> + '?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+            if(!paCfg.caseUrl) return;
+            fetch(paCfg.caseUrl + '?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
                 .then(function(r){ return r.ok ? r.json() : null; })
                 .then(function(d){
                     var frag = document.createDocumentFragment();
@@ -7752,6 +8067,72 @@ add_action('wp_footer', static function () {
         });
     }
 
+    safeInit(function(){
+    var defIframes = document.querySelectorAll('iframe[data-pa-defer-src]');
+    if(!defIframes.length) return;
+    function hydrateFrame(iframe){
+        if(!iframe) return;
+        var src = iframe.getAttribute('data-pa-defer-src');
+        if(!src) return;
+        iframe.removeAttribute('data-pa-defer-src');
+        iframe.setAttribute('src', safeHref(src));
+        var wrap = iframe.closest('.pa-sipp-frame-wrap');
+        var facade = wrap ? wrap.querySelector('[data-pa-sipp-facade]') : null;
+        if(facade){
+            var hideFacade = function(){ facade.setAttribute('hidden', ''); };
+            iframe.addEventListener('load', hideFacade, { once: true });
+            setTimeout(hideFacade, 900);
+        }
+    }
+    defIframes.forEach(function(ifr){
+        var wrap = ifr.closest('.pa-sipp-frame-wrap');
+        var btn = wrap ? wrap.querySelector('[data-pa-sipp-load]') : null;
+        if(btn){
+            btn.addEventListener('click', function(){ hydrateFrame(ifr); });
+        }
+        var hub = ifr.closest('[data-pa-sched-hub]');
+        var sippTab = hub ? hub.querySelector('[data-sched-tab="sipp"]') : null;
+        if(sippTab){
+            sippTab.addEventListener('click', function(){ hydrateFrame(ifr); });
+        }
+    });
+    var userInteracted = false;
+    var visibleSet = [];
+    function flushVisible(){
+        if(!userInteracted) return;
+        visibleSet.forEach(hydrateFrame);
+        visibleSet = [];
+    }
+    function onInteract(){
+        userInteracted = true;
+        flushVisible();
+        ['scroll','pointerdown','keydown','touchstart'].forEach(function(ev){
+            window.removeEventListener(ev, onInteract);
+        });
+    }
+    ['scroll','pointerdown','keydown','touchstart'].forEach(function(ev){
+        window.addEventListener(ev, onInteract, { once: true, passive: true });
+    });
+    if('IntersectionObserver' in window){
+        var io = new IntersectionObserver(function(entries){
+            entries.forEach(function(entry){
+                if(entry.isIntersecting){
+                    var ifr = entry.target;
+                    io.unobserve(ifr);
+                    if(userInteracted){
+                        hydrateFrame(ifr);
+                    } else if(visibleSet.indexOf(ifr) === -1){
+                        visibleSet.push(ifr);
+                    }
+                }
+            });
+        }, { rootMargin: '200px 0px' });
+        defIframes.forEach(function(ifr){ io.observe(ifr); });
+    } else {
+        defIframes.forEach(function(ifr){ visibleSet.push(ifr); });
+    }
+    });
+
     document.addEventListener('keydown', function(e){
         if((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')){
             e.preventDefault();
@@ -7766,6 +8147,13 @@ add_action('wp_footer', static function () {
         }
     });
 })();
-</script>
-    <?php
+<?php
+    $jsRaw = trim((string) ob_get_clean());
+    $jsKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.0') . '|' . strlen($jsRaw)), 0, 10);
+    $jsUrl = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
+    if ($jsUrl !== '') : ?>
+<script id="pa-a11y-js" src="<?php echo esc_url($jsUrl); ?>" defer></script>
+    <?php else : ?>
+<script id="pa-a11y-js"><?php echo $jsRaw; ?></script>
+    <?php endif;
 }, 95);

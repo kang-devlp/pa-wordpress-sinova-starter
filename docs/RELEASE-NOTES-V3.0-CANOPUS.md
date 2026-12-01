@@ -93,7 +93,12 @@ v3.0 — Canopus
 - **Footer Tengah Ringkas & Kontrol Efek Scroll (`home_scroll_fx`):** Keterangan sorot versi di footer dibuat singkat dan dapat dikustomisasi penuh serta ditempatkan di tengah agar tidak tertutup tombol **Aksesibilitas**, ditambah 4 mode efek scroll/parallax GPU ringan (`subtle`, `parallax`, `reveal`, `off`).
 - **Kontrol Ukuran Berita Satker (`news` & `[pa_sinova_latest_posts]`):** Tersedia pilihan ukuran kartu (`compact` 16:9, `normal`, `large`) dan gaya tata letak (`grid` maupun `bento`).
 
-### 5. Sistem Generasi Bintang Aman-Updater & Pengingat Prinsip Portal
+### 5. Performa Web Modern, Cache LiteSpeed, Auto-WebP & `/llms.txt`
+- **Cache Server & Browser:** Dukungan header `X-LiteSpeed-Cache-Control` otomatis untuk halaman publik anonim, aturan `.htaccess` `# BEGIN PA SINOVA SPEED` (`CacheLookup on` & caching aset 1 tahun), serta pemisahan CSS/JS publik ter-minifikasi ke berkas statis (`wp-content/cache/pa-assets/`).
+- **Auto-WebP & Preload LCP:** Pengoptimal gambar lokal otomatis via GD (`pa_sinova_optimize_local_image_url()`) untuk foto Hero, Berita, Pengumuman, Pimpinan, dan Logo satker + dimensi `width`/`height` eksplisit dan `<link rel="preload" as="image">`.
+- **Fasad Tunda Live SIPP & Standar Discoverability:** Iframe `Slide_sidang` ditunda pemuatannya lewat fasad interaktif hingga pengunjung menggulir/berinteraksi, plus endpoint `/llms.txt` dan pengalihan `/sitemap.xml` → `/wp-sitemap.xml`.
+
+### 6. Sistem Generasi Bintang Aman-Updater & Pengingat Prinsip Portal
 - Penamaan codename bintang (`Altair` -> `1.x`, `Baham` -> `2.x`, `Canopus` -> `3.x`, `Dubhe` -> `4.x`) dipetakan langsung melalui `pa_sinova_version_codename()` dan `pa_sinova_format_version_label()` dengan versi numerik tetap `'3.0'`.
 - Menambahkan pengingat filosofi portal satu kali bergaya ketik halus pada header SINOVA Hub serta perbaikan fallback `manifest.webmanifest` (`?pa_manifest=1`) untuk server dengan permalink `index.php`.
 

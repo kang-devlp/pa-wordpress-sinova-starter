@@ -8,7 +8,7 @@
 defined('ABSPATH') || exit;
 
 defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.0');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261202-1');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261202-2');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -1665,6 +1665,110 @@ function pa_starter_htaccess_toggle_ai_bot(bool $enable): array {
         'message' => $enable
             ? 'Aturan Anti-AI Bot (.htaccess) berhasil dipasang! Bot AI/scraper kini ditolak di level server sebelum PHP & MySQL berjalan.'
             : 'Aturan Anti-AI Bot di .htaccess berhasil dilepas (backup .htaccess tersimpan aman).',
+    );
+}
+
+function pa_starter_htaccess_speed_rules(): string {
+    return implode("\n", array(
+        '# BEGIN PA SINOVA SPEED',
+        '<IfModule LiteSpeed>',
+        '  RewriteEngine On',
+        '  CacheLookup on',
+        '  RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$ [OR]',
+        '  RewriteCond %{QUERY_STRING} !^$ [OR]',
+        '  RewriteCond %{REQUEST_URI} ^/(wp-admin|wp-login|wp-json|xmlrpc) [NC,OR]',
+        '  RewriteCond %{HTTP_COOKIE} (wordpress_logged_in_|wp-postpass_|comment_author_|woocommerce_items_in_cart) [NC]',
+        '  RewriteRule .* - [E=Cache-Control:no-cache]',
+        '</IfModule>',
+        '<IfModule mod_expires.c>',
+        '  ExpiresActive On',
+        '  ExpiresByType text/css "access plus 1 year"',
+        '  ExpiresByType application/javascript "access plus 1 year"',
+        '  ExpiresByType text/javascript "access plus 1 year"',
+        '  ExpiresByType image/webp "access plus 6 months"',
+        '  ExpiresByType image/avif "access plus 6 months"',
+        '  ExpiresByType image/png "access plus 3 months"',
+        '  ExpiresByType image/jpeg "access plus 3 months"',
+        '  ExpiresByType image/svg+xml "access plus 6 months"',
+        '  ExpiresByType font/woff2 "access plus 1 year"',
+        '</IfModule>',
+        '<IfModule mod_headers.c>',
+        '  <FilesMatch "\\.(css|js|webp|avif|svg|woff2)$">',
+        '    Header set Cache-Control "public, max-age=31536000, immutable"',
+        '  </FilesMatch>',
+        '</IfModule>',
+        '# END PA SINOVA SPEED',
+    ));
+}
+
+function pa_starter_htaccess_speed_is_active(): bool {
+    $hta = ABSPATH . '.htaccess';
+    if (!is_file($hta) || !is_readable($hta)) {
+        return false;
+    }
+    $raw = (string) @file_get_contents($hta);
+    return strpos($raw, '# BEGIN PA SINOVA SPEED') !== false;
+}
+
+function pa_starter_htaccess_toggle_speed(bool $enable): array {
+    if (!current_user_can('manage_options')) {
+        return array('ok' => false, 'message' => 'Gagal: Hanya Administrator yang berwenang mengubah .htaccess.');
+    }
+    $hta = ABSPATH . '.htaccess';
+    if (!is_file($hta)) {
+        if (!$enable) {
+            return array('ok' => true, 'message' => 'Aturan .htaccess LiteSpeed/Cache memang belum terpasang.');
+        }
+        if (@file_put_contents($hta, '', LOCK_EX) === false) {
+            return array('ok' => false, 'message' => 'Gagal: Berkas .htaccess tidak ditemukan dan tidak dapat dibuat oleh PHP.');
+        }
+    }
+    if (!is_writable($hta)) {
+        return array('ok' => false, 'message' => 'Gagal: Berkas .htaccess di server tidak dapat ditulis PHP.');
+    }
+    $raw = (string) @file_get_contents($hta);
+
+    $bkDir = WP_CONTENT_DIR . '/uploads/sinova-backups';
+    if (!is_dir($bkDir) && function_exists('wp_mkdir_p')) {
+        wp_mkdir_p($bkDir);
+    }
+    if (is_dir($bkDir)) {
+        @file_put_contents($bkDir . '/htaccess-before-speed.bak', $raw, LOCK_EX);
+    }
+
+    $cleaned = (string) preg_replace('/# BEGIN PA SINOVA SPEED[\s\S]*?# END PA SINOVA SPEED\r?\n?/i', '', $raw);
+    $cleaned = ltrim($cleaned, "\r\n");
+    if ($enable) {
+        $block = pa_starter_htaccess_speed_rules() . "\n\n";
+        if (strpos($cleaned, '# BEGIN WordPress') !== false) {
+            $next = (string) preg_replace('/# BEGIN WordPress/', $block . '# BEGIN WordPress', $cleaned, 1);
+        } else {
+            $next = $block . $cleaned;
+        }
+    } else {
+        $next = $cleaned;
+    }
+
+    if (@file_put_contents($hta, $next, LOCK_EX) === false) {
+        return array('ok' => false, 'message' => 'Gagal menulis perubahan ke .htaccess.');
+    }
+
+    if (function_exists('pa_starter_fim_current_hashes')) {
+        $baseline = get_option('pa_starter_fim_baseline', array());
+        if (is_array($baseline) && !empty($baseline['hashes']) && is_array($baseline['hashes'])) {
+            $curHashes = pa_starter_fim_current_hashes();
+            if (isset($curHashes['root:.htaccess'])) {
+                $baseline['hashes']['root:.htaccess'] = $curHashes['root:.htaccess'];
+                update_option('pa_starter_fim_baseline', $baseline, false);
+            }
+        }
+    }
+
+    return array(
+        'ok'      => true,
+        'message' => $enable
+            ? 'Aturan Cache LiteSpeed & Browser Expires (.htaccess) berhasil diaktifkan!'
+            : 'Aturan Cache LiteSpeed & Browser Expires di .htaccess berhasil dilepas.',
     );
 }
 
@@ -3668,6 +3772,15 @@ function pa_sinova_purge_html_cache_files(): void {
                 if (is_file($f)) {
                     @unlink($f);
                 }
+            }
+        }
+    }
+    $assetsDir = WP_CONTENT_DIR . '/cache/pa-assets';
+    if (is_dir($assetsDir)) {
+        $aFiles = array_merge((array) @glob($assetsDir . '/pa-*.css'), (array) @glob($assetsDir . '/pa-*.js'));
+        foreach ($aFiles as $af) {
+            if (is_string($af) && is_file($af)) {
+                @unlink($af);
             }
         }
     }

@@ -436,23 +436,27 @@ add_action('rest_api_init', static function () {
 });
 
 function pa_portal_extract_post_thumb(WP_Post $post, string $size = 'medium_large'): string {
+    $res = '';
     if (function_exists('get_the_post_thumbnail_url')) {
         $featured = get_the_post_thumbnail_url($post->ID, $size);
         if (is_string($featured) && $featured !== '') {
-            return esc_url_raw($featured, array('http', 'https'));
+            $res = esc_url_raw($featured, array('http', 'https'));
         }
     }
-    if (preg_match('/<img\b[^>]*\bsrc=["\']([^"\']+)["\']/i', (string) $post->post_content, $m)) {
+    if ($res === '' && preg_match('/<img\b[^>]*\bsrc=["\']([^"\']+)["\']/i', (string) $post->post_content, $m)) {
         $src = html_entity_decode(trim((string) $m[1]), ENT_QUOTES, 'UTF-8');
         if (strpos($src, '/') === 0 && strpos($src, '//') !== 0) {
             $src = home_url($src);
         }
         $clean = esc_url_raw($src, array('http', 'https'));
         if ($clean !== '' && !preg_match('/^(?:javascript|data):/i', $clean)) {
-            return $clean;
+            $res = $clean;
         }
     }
-    return '';
+    if ($res !== '' && function_exists('pa_sinova_optimize_local_image_url')) {
+        return pa_sinova_optimize_local_image_url($res, 640, 78);
+    }
+    return $res;
 }
 
 function pa_portal_get_satker_announcements(int $limit = 5): array {
@@ -1004,8 +1008,8 @@ function pa_portal_render_dirput_widget(string $title = '', int $limit = 6, stri
             <?php endif; ?>
             <button type="submit">Cari Putusan</button>
             <?php if ($courtHint !== '' && $courtHash === '') : ?>
-                <label class="pa-dirput-scope">
-                    <input type="checkbox" class="pa-dirput-scope-chk" checked>
+                <label class="pa-dirput-scope" for="pa-dirput-scope-<?php echo esc_attr($slug ?: 'ma'); ?>">
+                    <input type="checkbox" id="pa-dirput-scope-<?php echo esc_attr($slug ?: 'ma'); ?>" name="pa_dirput_scope" class="pa-dirput-scope-chk" checked>
                     <span>Fokus pencarian di <strong><?php echo esc_html($courtHint); ?></strong></span>
                 </label>
             <?php endif; ?>

@@ -241,10 +241,10 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
             <?php if (!empty($items)) : ?>
                 <div class="pa-slp-bar">
                     <div class="pa-slp-controls-left">
-                        <input type="search" class="pa-slp-search" placeholder="Cari nomor perkara, jenis perkara, atau status..." aria-label="Cari perkara">
-                        <label class="pa-slp-limit-wrap">
+                        <input type="search" id="<?php echo esc_attr($uid . '-q'); ?>" name="pa_slp_q" class="pa-slp-search" placeholder="Cari nomor perkara, jenis perkara, atau status..." aria-label="Cari perkara">
+                        <label class="pa-slp-limit-wrap" for="<?php echo esc_attr($uid . '-lim'); ?>">
                             <span>Tampilkan</span>
-                            <select class="pa-slp-limit" aria-label="Jumlah perkara terbaru ditampilkan">
+                            <select id="<?php echo esc_attr($uid . '-lim'); ?>" name="pa_slp_limit" class="pa-slp-limit" aria-label="Jumlah perkara terbaru ditampilkan">
                                 <?php foreach ($limitChoices as $lc) : ?>
                                     <option value="<?php echo (int) $lc; ?>" <?php selected($defaultLimit, $lc); ?>><?php echo (int) $lc; ?> perkara</option>
                                 <?php endforeach; ?>

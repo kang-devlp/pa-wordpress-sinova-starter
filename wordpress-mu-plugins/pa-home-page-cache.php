@@ -138,6 +138,9 @@ function pa_home_page_cache_mark_stale(): void {
             }
         }
     }
+    if (function_exists('headers_sent') && !headers_sent()) {
+        @header('X-LiteSpeed-Purge: *');
+    }
 }
 function pa_home_page_cache_purge_now(): void {
     if (function_exists('pa_sinova_purge_html_cache_files')) {
@@ -158,6 +161,9 @@ function pa_home_page_cache_purge_now(): void {
                 }
             }
         }
+    }
+    if (function_exists('headers_sent') && !headers_sent()) {
+        @header('X-LiteSpeed-Purge: *');
     }
 }
 
@@ -272,6 +278,7 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             $GLOBALS['pa_early_cache_html'] = $html;
         }
         if (!headers_sent()) {
+            $isStrictCsp = function_exists('pa_starter_effective_csp_mode') && pa_starter_effective_csp_mode() === 'strict';
             if (function_exists('pa_starter_emit_security_headers')) {
                 pa_starter_emit_security_headers(true, $nonce);
             }
@@ -280,6 +287,12 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             header('ETag: ' . $etag);
             header('Vary: Accept-Encoding');
             header('Cache-Control: public, max-age=60, s-maxage=120, stale-while-revalidate=300');
+            if ($isStrictCsp) {
+                header('X-LiteSpeed-Cache-Control: no-cache');
+            } else {
+                header('X-LiteSpeed-Cache-Control: public,max-age=600');
+                header('X-LiteSpeed-Tag: pa_sinova_page');
+            }
             header('Content-Type: text/html; charset=UTF-8');
         }
         unset($GLOBALS['pa_early_cache_html']);
@@ -313,6 +326,7 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             $GLOBALS['pa_early_cache_html'] = $html;
         }
         if (!headers_sent()) {
+            $isStrictCsp = function_exists('pa_starter_effective_csp_mode') && pa_starter_effective_csp_mode() === 'strict';
             if (function_exists('pa_starter_emit_security_headers')) {
                 pa_starter_emit_security_headers(true, $nonce);
             }
@@ -321,6 +335,12 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             header('ETag: ' . $etag);
             header('Vary: Accept-Encoding');
             header('Cache-Control: public, max-age=30, s-maxage=60, stale-while-revalidate=120');
+            if ($isStrictCsp) {
+                header('X-LiteSpeed-Cache-Control: no-cache');
+            } else {
+                header('X-LiteSpeed-Cache-Control: public,max-age=600');
+                header('X-LiteSpeed-Tag: pa_sinova_page');
+            }
             header('Content-Type: text/html; charset=UTF-8');
         }
         unset($GLOBALS['pa_early_cache_html']);
@@ -356,8 +376,17 @@ if (function_exists('add_filter')) {
 }
 
 function pa_home_page_cache_start(): void {
+    $isEligible    = pa_home_page_cache_is_eligible();
     $needStrictCsp = (!is_admin() && function_exists('pa_starter_effective_csp_mode') && pa_starter_effective_csp_mode() === 'strict');
-    if (pa_home_page_cache_is_eligible() || !empty($GLOBALS['pa_home_bg_revalidate']) || $needStrictCsp) {
+    if (function_exists('headers_sent') && !headers_sent()) {
+        if ($isEligible && !$needStrictCsp) {
+            @header('X-LiteSpeed-Cache-Control: public,max-age=600');
+            @header('X-LiteSpeed-Tag: pa_sinova_page');
+        } else {
+            @header('X-LiteSpeed-Cache-Control: no-cache');
+        }
+    }
+    if ($isEligible || !empty($GLOBALS['pa_home_bg_revalidate']) || $needStrictCsp) {
         ob_start('pa_home_page_cache_store');
     }
 }
