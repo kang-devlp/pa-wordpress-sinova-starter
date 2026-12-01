@@ -7,8 +7,8 @@
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.1');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261130-5');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.2');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261201-1');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
 defined('PA_SINOVA_DIRECTORY_ENDPOINT') || define('PA_SINOVA_DIRECTORY_ENDPOINT', 'https://pa-sinova-directory.kangdevlp.workers.dev');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
@@ -101,7 +101,8 @@ function pa_sinova_validate_remote_asset(string $remoteRel, string $body): array
         if (strlen($body) < 500 || strpos(ltrim($body), '<?php') !== 0) {
             return array('ok' => false, 'message' => 'Gagal validasi integritas berkas PHP ' . $name . '. Pembaruan dibatalkan.');
         }
-        if (stripos($body, '[truncated for diff preview]') !== false) {
+        $truncMarker = '[' . 'truncated for diff ' . 'preview]';
+        if (stripos($body, $truncMarker) !== false) {
             return array('ok' => false, 'message' => 'Gagal validasi integritas berkas PHP ' . $name . ' (berkas terpotong). Pembaruan dibatalkan.');
         }
         if (function_exists('token_get_all') && defined('TOKEN_PARSE')) {
@@ -249,7 +250,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.1',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.2',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -297,7 +298,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.1'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.2'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -810,7 +811,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.1'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.2'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -1517,7 +1518,7 @@ function pa_sinova_news_archive_url(): string {
  */
 function pa_sinova_render_unique_update_banner(array $upd, string $context = 'wp', string $returnTab = 'dashboard'): string {
     $latest  = preg_replace('/[^0-9A-Za-z._-]/', '', (string) ($upd['latest'] ?? ''));
-    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.1'));
+    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.2'));
     if ($latest === '') {
         return '';
     }
@@ -5592,7 +5593,10 @@ function pa_sinova_render_admin_page(): void {
     }
     $updInfo    = current_user_can('manage_options') ? pa_sinova_github_check_update(false) : array('has_update' => false);
     $rbMeta     = current_user_can('manage_options') ? get_option('pa_sinova_last_update_backup', array()) : array();
-    $hasRb      = is_array($rbMeta) && !empty($rbMeta['to_version']) && empty($rbMeta['dismissed']);
+    $hasRb      = is_array($rbMeta)
+        && !empty($rbMeta['to_version'])
+        && empty($rbMeta['dismissed'])
+        && version_compare((string) $rbMeta['to_version'], PA_SINOVA_STARTER_VERSION, '>=');
     $curRecType = ($activeTab === 'data' && isset($_GET['rec_type'])) ? sanitize_key((string) $_GET['rec_type']) : '';
     $satkerLbl  = pa_sinova_satker_name();
     $isAdm      = current_user_can('manage_options');
@@ -6188,7 +6192,7 @@ function pa_sinova_render_admin_page(): void {
             ?>
                 <div class="pa-adm-banner pa-adm-banner-info" id="pa-update-info-banner" style="background:linear-gradient(90deg,#ecfdf5 0%,#fffbeb 100%);border:1px solid #86efac;border-left:4px solid #056e4f;">
                     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1;">
-                        <span>✔ <strong>Berhasil diperbarui ke v<?php echo esc_html($rbTo); ?></strong><?php echo ($rbFrom !== '' && $rbFrom !== '-' && $rbFrom !== $rbTo) ? (' (dari v' . esc_html($rbFrom) . ')') : ''; ?> · <a href="<?php echo esc_url($ghCommitsUrl); ?>" target="_blank" rel="noopener noreferrer" style="color:#056e4f;font-weight:700;">Detail di GitHub ↗</a> <?php echo pa_sinova_info_tip('Terima kasih untuk PA Mimika, PA Talu, PA Muara Teweh, PA Bintuhan, PA Mojokerto, PA Sumedang, dan satker PA lainnya.', 'Kontributor v' . PA_SINOVA_STARTER_VERSION); ?></span>
+                        <span>✔ <strong>Berhasil diperbarui ke v<?php echo esc_html($rbTo); ?></strong><?php echo ($rbFrom !== '' && $rbFrom !== '-' && $rbFrom !== $rbTo) ? (' (dari v' . esc_html($rbFrom) . ')') : ''; ?> · <a href="<?php echo esc_url($ghCommitsUrl); ?>" target="_blank" rel="noopener noreferrer" style="color:#056e4f;font-weight:700;">Detail di GitHub ↗</a> <?php echo pa_sinova_info_tip('Terima kasih untuk PA Jakarta Barat, PA Painan, PA Mimika, PA Talu, PA Muara Teweh, PA Bintuhan, PA Mojokerto, PA Sumedang, dan satker PA lainnya.', 'Kontributor v' . PA_SINOVA_STARTER_VERSION); ?></span>
                     </div>
                     <form method="post" style="margin:0;">
                         <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
@@ -6231,7 +6235,7 @@ function pa_sinova_render_admin_page(): void {
             <?php endif; ?>
 
             <?php if ($notice !== '') :
-                $noticeClass = (stripos($notice, 'Gagal:') === 0) ? 'notice-error' : 'notice-success';
+                $noticeClass = (preg_match('/^Gagal(?::|\s)/i', $notice) === 1) ? 'notice-error' : 'notice-success';
             ?>
                 <div class="notice <?php echo esc_attr($noticeClass); ?> inline is-dismissible" style="margin:0 0 14px;"><p><strong><?php echo esc_html($notice); ?></strong></p></div>
             <?php endif; ?>
@@ -10272,7 +10276,7 @@ function pa_sinova_render_admin_page(): void {
                     <span style="font-size:12px;color:#475569;">Peran Operator: <code>pa_kepaniteraan</code> · <code>pa_kesekretariatan</code> · <code>pa_humas</code></span>
                 </div>
                 <div class="pa-sec-pill-grid">
-                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.6.1 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
+                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.6.2 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
                     <span class="pa-sec-pill <?php echo ($aiBotPhpOn || $aiBotHtOn) ? 'is-ok' : 'is-warn'; ?>">Anti-AI Crawler Bot <?php echo pa_sinova_info_tip('Memblokir crawler scraper agresif (.htaccess + Early PHP + robots.txt + rate limit /?s=) sambil menjaga whitelist Googlebot, Bingbot, Lighthouse, & JuruWebsite.', 'Info Anti-AI Bot'); ?></span>
                     <span class="pa-sec-pill <?php echo $cspModeNow === 'strict' ? 'is-ok' : ''; ?>">CSP: <?php echo esc_html(strtoupper($cspModeNow)); ?> <?php echo pa_sinova_info_tip('Content Security Policy, Trusted Types, COOP/CORP, XFO, XCTO, HSTS — aktif juga di Early Cache.'); ?></span>
                     <span class="pa-sec-pill is-ok">WAF &amp; Anti-Judol <?php echo pa_sinova_info_tip('Pemblokiran pola webshell, SQLi/XSS, dan kata kunci judi online di URI maupun konten database.'); ?></span>
