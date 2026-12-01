@@ -7,8 +7,8 @@
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.2');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261201-1');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '2.6.3');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261201-2');
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
 defined('PA_SINOVA_DIRECTORY_ENDPOINT') || define('PA_SINOVA_DIRECTORY_ENDPOINT', 'https://pa-sinova-directory.kangdevlp.workers.dev');
 defined('PA_SINOVA_RUNTIME_MODE') || define('PA_SINOVA_RUNTIME_MODE', 'mu-plugin');
@@ -250,7 +250,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.2',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.3',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -298,7 +298,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.2'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.3'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -811,7 +811,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.2'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.3'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -1518,7 +1518,7 @@ function pa_sinova_news_archive_url(): string {
  */
 function pa_sinova_render_unique_update_banner(array $upd, string $context = 'wp', string $returnTab = 'dashboard'): string {
     $latest  = preg_replace('/[^0-9A-Za-z._-]/', '', (string) ($upd['latest'] ?? ''));
-    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.2'));
+    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '2.6.3'));
     if ($latest === '') {
         return '';
     }
@@ -5781,6 +5781,36 @@ function pa_sinova_render_admin_page(): void {
         .pa-adm-fold>summary::-webkit-details-marker{display:none}
         .pa-adm-fold[open]>summary{border-bottom:1px solid #e2e8f0;background:#f8fbf9}
         .pa-adm-fold-body{padding:14px 16px}
+        .pa-charter-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border-radius:999px;background:#fff;border:1px solid #cbd5e1;color:#043927;font-size:12px;font-weight:700;text-decoration:none;transition:background .15s ease,border-color .15s ease}
+        .pa-charter-btn:hover{background:#f0fdf4;border-color:#86efac;color:#033022}
+        .pa-charter-card{margin-top:20px;background:linear-gradient(180deg,#ffffff 0%,#fafcfa 100%);border:1px solid #d5dfd9;border-top:3px solid #043927;border-radius:12px;padding:22px 24px;box-shadow:0 1px 2px rgba(4,57,39,.04)}
+        .pa-charter-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:14px;padding-bottom:14px;border-bottom:1px solid #e4ebe7}
+        .pa-charter-kicker{display:inline-flex;align-items:center;gap:7px;font-size:10.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#8a6d14}
+        .pa-charter-title{margin:5px 0 0;font-family:Georgia,"Times New Roman",serif;font-size:18px;font-weight:700;line-height:1.3;color:#033022;letter-spacing:-.01em}
+        .pa-charter-rule{width:44px;height:2px;background:#C9A227;margin-top:9px;border-radius:2px}
+        .pa-charter-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(260px,.95fr);gap:22px;margin-top:16px}
+        .pa-charter-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+        .pa-charter-list li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start;padding-bottom:11px;border-bottom:1px dashed #e6ece8}
+        .pa-charter-list li:last-child{padding-bottom:0;border-bottom:0}
+        .pa-charter-num{font-variant-numeric:tabular-nums;font-size:11.5px;font-weight:800;color:#8a6d14;padding-top:2px;letter-spacing:.04em}
+        .pa-charter-item-title{display:block;font-size:12.8px;font-weight:700;color:#043927;margin-bottom:2px}
+        .pa-charter-item-desc{font-size:12.2px;line-height:1.58;color:#334155}
+        .pa-charter-verify{background:#f4f8f5;border:1px solid #d9e4dd;border-radius:10px;padding:15px 16px;display:flex;flex-direction:column;gap:10px}
+        .pa-charter-verify-lbl{font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#475569}
+        .pa-charter-host{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12.5px;font-weight:700;color:#0f172a;background:#fff;border:1px solid #dce4df;border-radius:7px;padding:7px 10px;word-break:break-all}
+        .pa-charter-vpill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:700;align-self:flex-start}
+        .pa-charter-vpill.is-verified{background:#ecfdf5;border:1px solid #86efac;color:#065f46}
+        .pa-charter-vpill.is-local{background:#f1f5f9;border:1px solid #cbd5e1;color:#334155}
+        .pa-charter-vpill.is-notice{background:#fffbeb;border:1px solid #fcd34d;color:#78350f}
+        .pa-charter-meta{font-size:11.5px;color:#475569;line-height:1.5}
+        .pa-charter-links{display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid #dce5df}
+        .pa-charter-links a{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#056e4f;text-decoration:none;padding:3px 0}
+        .pa-charter-links a:hover{color:#033022;text-decoration:underline}
+        .pa-adm-colophon{margin-top:20px;padding-top:12px;border-top:1px solid #dde6e0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;font-size:11.5px;color:#64748b}
+        .pa-adm-colophon-links{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+        .pa-adm-colophon-links a{color:#056e4f;font-weight:600;text-decoration:none}
+        .pa-adm-colophon-links a:hover{text-decoration:underline}
+        @media(max-width:900px){.pa-charter-grid{grid-template-columns:1fr}}
         .pa-slide-row{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;padding:8px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;margin-bottom:6px}
         .pa-media-preview{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;overflow:hidden;vertical-align:middle}
         .pa-media-preview img{max-width:100%;max-height:100%;object-fit:contain}
@@ -9979,7 +10009,10 @@ function pa_sinova_render_admin_page(): void {
                         <div>
                             <h2 style="margin:0;color:#056e4f;font-size:17px;">Pengaturan Lanjutan (IT) <?php echo pa_sinova_info_tip('Konfigurasi keamanan tingkat lanjut: Content Security Policy (CSP), Cloudflare Turnstile, otentikasi HMAC REST API, dan masking URL login.', 'Info Pengaturan Lanjutan'); ?></h2>
                         </div>
-                        <span class="pa-sec-pill is-ok">Khusus Administrator</span>
+                        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+                            <a href="https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-KEAMANAN-WEB-CSP-API.md" target="_blank" rel="noopener noreferrer" class="pa-charter-btn">Panduan Resmi CSP &amp; API &#8599;</a>
+                            <span class="pa-sec-pill is-ok">Khusus Administrator</span>
+                        </div>
                     </div>
 
                     <form method="post">
@@ -10016,6 +10049,7 @@ function pa_sinova_render_admin_page(): void {
                                         <input type="checkbox" name="generate_hmac" value="1">
                                         <span>Generate Secret Key 64-karakter baru secara acak (kriptografis CSPRNG)</span>
                                     </label>
+                                    <p class="description" style="margin-top:6px;">Format header HMAC-SHA256 (<code>X-PA-Sinova-Timestamp</code>, <code>X-PA-Sinova-Nonce</code>, <code>X-PA-Sinova-Signature</code>) &amp; 8 endpoint REST tercantum pada <a href="https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-KEAMANAN-WEB-CSP-API.md#2-otentikasi-hmac-sha256-rest-api-gateway--push-sipp" target="_blank" rel="noopener noreferrer">Panduan Resmi CSP &amp; API &#8599;</a>.</p>
                                 </td>
                             </tr>
 
@@ -10276,7 +10310,7 @@ function pa_sinova_render_admin_page(): void {
                     <span style="font-size:12px;color:#475569;">Peran Operator: <code>pa_kepaniteraan</code> · <code>pa_kesekretariatan</code> · <code>pa_humas</code></span>
                 </div>
                 <div class="pa-sec-pill-grid">
-                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.6.2 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
+                    <span class="pa-sec-pill <?php echo esc_attr($phpTierClass); ?>"><?php echo esc_html($phpTierLabel); ?> <?php echo pa_sinova_info_tip('PA SINOVA v2.6.3 mendukung minimum PHP 8.1 dan telah diuji kompatibel penuh hingga PHP 8.4 (disarankan PHP 8.3/8.4 untuk performa terbaik).', 'Info Versi PHP'); ?></span>
                     <span class="pa-sec-pill <?php echo ($aiBotPhpOn || $aiBotHtOn) ? 'is-ok' : 'is-warn'; ?>">Anti-AI Crawler Bot <?php echo pa_sinova_info_tip('Memblokir crawler scraper agresif (.htaccess + Early PHP + robots.txt + rate limit /?s=) sambil menjaga whitelist Googlebot, Bingbot, Lighthouse, & JuruWebsite.', 'Info Anti-AI Bot'); ?></span>
                     <span class="pa-sec-pill <?php echo $cspModeNow === 'strict' ? 'is-ok' : ''; ?>">CSP: <?php echo esc_html(strtoupper($cspModeNow)); ?> <?php echo pa_sinova_info_tip('Content Security Policy, Trusted Types, COOP/CORP, XFO, XCTO, HSTS — aktif juga di Early Cache.'); ?></span>
                     <span class="pa-sec-pill is-ok">WAF &amp; Anti-Judol <?php echo pa_sinova_info_tip('Pemblokiran pola webshell, SQLi/XSS, dan kata kunci judi online di URI maupun konten database.'); ?></span>
@@ -10340,7 +10374,100 @@ function pa_sinova_render_admin_page(): void {
                     </table>
                 </div>
             </details>
+
+            <?php
+            $siteHostNow = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
+            $siteHostNow = (string) preg_replace('/:\d+$/', '', $siteHostNow);
+            $isGoId      = ($siteHostNow !== '' && substr($siteHostNow, -6) === '.go.id');
+            $isLocalHost = function_exists('pa_sinova_telemetry_is_local_host')
+                ? pa_sinova_telemetry_is_local_host($siteHostNow)
+                : in_array($siteHostNow, array('localhost', '127.0.0.1', '::1'), true);
+            $isHttpsNow  = function_exists('pa_starter_is_https_request') ? pa_starter_is_https_request() : is_ssl();
+            $ghRepoBase  = 'https://github.com/' . (defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter');
+            if ($isGoId) {
+                $vPillClass = 'is-verified';
+                $vPillText  = '✓ Domain Resmi Pemerintah (.go.id)';
+            } elseif ($isLocalHost) {
+                $vPillClass = 'is-local';
+                $vPillText  = '○ Lingkungan Pengujian Lokal';
+            } else {
+                $vPillClass = 'is-notice';
+                $vPillText  = '△ Domain Non-.go.id (Pastikan untuk Satker Resmi)';
+            }
+            ?>
+            <section id="pa-governance-charter" class="pa-charter-card" aria-labelledby="pa-charter-heading">
+                <div class="pa-charter-head">
+                    <div>
+                        <span class="pa-charter-kicker">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8a6d14" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M3 14l2-7 2 7a2.5 2.5 0 0 1-4 0z"/><path d="M17 14l2-7 2 7a2.5 2.5 0 0 1-4 0z"/><path d="M8 21h8"/></svg>
+                            Piagam Tata Kelola &middot; Lisensi MIT &middot; Integritas Portal
+                        </span>
+                        <h2 id="pa-charter-heading" class="pa-charter-title">Piagam Tata Kelola, Lisensi Gratis &amp; Anti-Penyalahgunaan</h2>
+                        <div class="pa-charter-rule" aria-hidden="true"></div>
+                    </div>
+                    <span class="pa-sec-pill">Gratis &amp; Terbuka (MIT)</span>
+                </div>
+
+                <div class="pa-charter-grid">
+                    <ol class="pa-charter-list">
+                        <li>
+                            <span class="pa-charter-num">01</span>
+                            <div>
+                                <span class="pa-charter-item-title">Gratis &amp; Perangkat Lunak Terbuka (Lisensi MIT)</span>
+                                <span class="pa-charter-item-desc">Starter Kit PA SINOVA didistribusikan secara gratis tanpa biaya lisensi atau langganan bagi satuan kerja peradilan. Penggunaan, modifikasi, dan kontribusi tetap wajib mencantumkan pemberitahuan hak cipta dan ketentuan Lisensi MIT.</span>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="pa-charter-num">02</span>
+                            <div>
+                                <span class="pa-charter-item-title">Larangan Keras Phishing, Penipuan &amp; Eksploitasi Komersial Ilegal</span>
+                                <span class="pa-charter-item-desc">Dilarang menyalahgunakan kode, antarmuka, logo, atau nama Pengadilan Agama untuk situs tiruan (<em>phishing</em>), penipuan informasi perkara/biaya, penyebaran malware, muatan judi daring, atau pungutan ilegal atas nama instansi maupun pengembang. Pelanggaran tunduk pada hukum yang berlaku (UU ITE &amp; KUHP) serta pencabutan otoritas akses/domain.</span>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="pa-charter-num">03</span>
+                            <div>
+                                <span class="pa-charter-item-title">Keaslian Domain Resmi (.go.id) &amp; Eskalasi Insiden</span>
+                                <span class="pa-charter-item-desc">Portal publik resmi Pengadilan Agama beroperasi pada domain pemerintah terverifikasi <strong>.go.id</strong>. Jika menemukan domain tiruan atau indikasi penyalahgunaan, segera laporkan ke Admin TI Satker, <strong>Gov-CSIRT / BSSN</strong>, <strong>PANDI / Registrar Domain</strong>, <strong>Komdigi (aduankonten.id)</strong>, serta <strong>Google Safe Browsing</strong>.</span>
+                            </div>
+                        </li>
+                    </ol>
+
+                    <aside class="pa-charter-verify" aria-label="Verifikasi Keaslian Instansi &amp; Dokumentasi Resmi">
+                        <span class="pa-charter-verify-lbl">Verifikasi Keaslian Domain Aktif</span>
+                        <div class="pa-charter-host"><?php echo esc_html($siteHostNow !== '' ? $siteHostNow : '-'); ?></div>
+                        <span class="pa-charter-vpill <?php echo esc_attr($vPillClass); ?>"><?php echo esc_html($vPillText); ?></span>
+                        <div class="pa-charter-meta">
+                            Protokol: <strong><?php echo $isHttpsNow ? 'HTTPS Terenkripsi' : 'HTTP (Segera Aktifkan SSL/TLS)'; ?></strong><br>
+                            Kontak Keamanan: <a href="<?php echo esc_url(home_url('/.well-known/security.txt')); ?>" target="_blank" rel="noopener noreferrer">/.well-known/security.txt</a> (RFC 9116)
+                        </div>
+                        <div class="pa-charter-links">
+                            <a href="<?php echo esc_url($ghRepoBase . '/blob/main/docs/PANDUAN-KEAMANAN-WEB-CSP-API.md'); ?>" target="_blank" rel="noopener noreferrer"><span>Panduan Resmi CSP, API &amp; Turnstile</span><span>&#8599;</span></a>
+                            <a href="<?php echo esc_url($ghRepoBase . '/blob/main/docs/PANDUAN-ADMIN-PA-SINOVA.pdf'); ?>" target="_blank" rel="noopener noreferrer"><span>Buku Panduan Admin Satker (PDF)</span><span>&#8599;</span></a>
+                            <a href="<?php echo esc_url($ghRepoBase . '/blob/main/docs/PANDUAN-ADMIN-PA-SINOVA.md'); ?>" target="_blank" rel="noopener noreferrer"><span>Naskah Panduan Admin (Markdown)</span><span>&#8599;</span></a>
+                            <a href="<?php echo esc_url($ghRepoBase . '/blob/main/LICENSE'); ?>" target="_blank" rel="noopener noreferrer"><span>Naskah Lengkap Lisensi MIT</span><span>&#8599;</span></a>
+                        </div>
+                    </aside>
+                </div>
+            </section>
         <?php endif; ?>
+
+        <?php
+        $colophonVer = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '2.6.3';
+        $colophonGh  = 'https://github.com/' . (defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter');
+        ?>
+        <footer class="pa-adm-colophon" aria-label="Kolofon Tata Kelola PA SINOVA">
+            <span>PA SINOVA v<?php echo esc_html($colophonVer); ?> &middot; Perangkat lunak terbuka gratis berlisensi MIT untuk Peradilan Agama &middot; Portal resmi menggunakan domain <strong>.go.id</strong></span>
+            <span class="pa-adm-colophon-links">
+                <a href="<?php echo esc_url(admin_url('admin.php?page=pa-sinova-starter&tab=security#pa-governance-charter')); ?>">Piagam &amp; Anti-Phishing</a>
+                <span aria-hidden="true">&middot;</span>
+                <a href="<?php echo esc_url($colophonGh . '/blob/main/docs/PANDUAN-KEAMANAN-WEB-CSP-API.md'); ?>" target="_blank" rel="noopener noreferrer">Panduan CSP &amp; API &#8599;</a>
+                <span aria-hidden="true">&middot;</span>
+                <a href="<?php echo esc_url($colophonGh . '/blob/main/docs/PANDUAN-ADMIN-PA-SINOVA.pdf'); ?>" target="_blank" rel="noopener noreferrer">Panduan Admin (PDF) &#8599;</a>
+                <span aria-hidden="true">&middot;</span>
+                <a href="<?php echo esc_url($colophonGh); ?>" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
+            </span>
+        </footer>
         </main>
     </div>
     <div id="pa-adm-tip-pop" role="tooltip" hidden></div>

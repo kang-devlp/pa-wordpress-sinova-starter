@@ -1,20 +1,20 @@
 {
-  "version": "2.6.2",
-  "build": "20261201-1",
+  "version": "2.6.3",
+  "build": "20261201-2",
   "released_at": "2026-12-01",
   "requires_php": "8.1",
   "requires_wp": "6.2",
   "tested_wp": "7.0",
   "repo": "kang-devlp/pa-wordpress-sinova-starter",
   "download_url": "https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip",
-  "notice_title": "PA SINOVA v2.6.2 tersedia",
+  "notice_title": "PA SINOVA v2.6.3 tersedia",
   "notice_badge": "UPDATE TERSEDIA",
   "notice_highlights": [
-    "Perbaikan auto-update",
+    "Piagam anti-phishing",
+    "Panduan CSP & API",
+    "Panduan admin v2.6.3",
     "Update security",
-    "Slot visual arsip",
-    "Survei cepat Survelag",
-    "Bagan struktur kustom"
+    "Perbaikan auto-update"
   ],
-  "changelog": "v2.6.2: Perbaikan auto-update 1-klik (validasi berkas PHP), warna notifikasi error, & sinkronisasi banner versi."
+  "changelog": "v2.6.3: Penambahan Piagam Tata Kelola MIT & Anti-Phishing (verifikasi .go.id), panduan resmi CSP/HMAC API/Turnstile/Login Kustom, serta pembaruan Buku Panduan Admin (MD & PDF)."
 }

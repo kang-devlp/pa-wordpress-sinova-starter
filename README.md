@@ -6,8 +6,19 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 - **Editor Grid Beranda 12 Kolom (*Drag & Resize*), Statistik Perkara 12 Bulan & Daftar Perkara Live SIPP** — seret kotak, tarik sudut atur lebar (`2–12` kolom), edit isi langsung lewat popup modal (Slider Foto, Jadwal Sidang & Live SIPP, **Daftar Perkara Terbaru Live SIPP otomatis dari `sipp_url` tiap satker**, **Statistik Perkara kronologis terbaru–terlama hingga 12 bulan + filter tahun**, **Direktori Putusan Hybrid** RSS MA RI + Putusan Pilihan + *fallback* Live SIPP, **Kustomisasi Kartu Layanan & Direktori Dokumen + HTML Kustom Bebas**, **Pembaruan Cepat Survei Survelag**, **4 Berita Terkini**, Galeri Video, Ucapan & Belasungkawa, hingga **Smart Iframe anti-blocked**).
 - **Kelola Menu & Sub-Menu + Editor Footer Terpadu di Identitas Satker** — ubah nama menu utama, tambah/edit/urutkan sub-menu langsung dari SINOVA Hub, dukung **HTML Kustom Bebas** maupun Iframe per menu, serta atur judul kolom & seluruh tautan footer di satu tempat (**Identitas Satker & Footer**).
 - **Auto-Sync Jadwal Sidang SIPP Web (`list_jadwal_sidang`), Panggilan Ghaib PDF/Drive & Sinkronisasi Pegawai SIMTEPA/SIKEP** — jadwal sidang ditarik otomatis tiap 30 menit lewat WP-Cron (+ Push API HMAC & *fallback* manual), **Panggilan Ghaib** mendukung unggah PDF Media Library maupun tautan Google Drive + modal pratinjau relaas, **Auto-Increment `Urutan` +10** di Data Operasional, serta direktori **Profil Pejabat & Pegawai** & **Bagan Struktur Organisasi (`[pa_struktur_organisasi]`)** terintegrasi **SIMTEPA/SIKEP**.
-- **Cek Pembaruan & Update 1-Klik Langsung dari Header Dashboard SINOVA** — sorot pill versi **`v2.6.2`** di pojok kanan atas untuk melihat ringkasan singkat pembaruan, atau klik untuk cek rilis terbaru dan terapkan pembaruan seluruh 12 modul inti dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun pengaturan**.
-- 👉 **Unduh Plugin Siap Pakai (v2.6.2):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)**
+- **Cek Pembaruan & Update 1-Klik Langsung dari Header Dashboard SINOVA** — sorot pill versi **`v2.6.3`** di pojok kanan atas untuk melihat ringkasan singkat pembaruan, atau klik untuk cek rilis terbaru dan terapkan pembaruan seluruh 12 modul inti dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun pengaturan**.
+- 👉 **Unduh Plugin Siap Pakai (v2.6.3):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)**
+
+---
+
+## Dokumentasi & Panduan Resmi
+
+| Dokumen | Format | Sasaran Pembaca |
+| :--- | :--- | :--- |
+| **[Buku Panduan Admin PA SINOVA (v2.6.3)](docs/PANDUAN-ADMIN-PA-SINOVA.pdf)** | PDF Siap Cetak (A4, 15 Halaman) | Admin Website, Humas, Kepaniteraan, Kesekretariatan, & Tim IT |
+| **[Panduan Admin & Operator PA SINOVA (Markdown)](docs/PANDUAN-ADMIN-PA-SINOVA.md)** | Markdown (8 Bab Lengkap) | Dokumentasi cepat langsung di GitHub (termasuk screenshot) |
+| **[Panduan Resmi Keamanan Web, CSP, HMAC API, Turnstile & Login](docs/PANDUAN-KEAMANAN-WEB-CSP-API.md)** | Markdown (Khusus IT) | Pengaturan Lanjutan (IT), header CSP, 8 endpoint API SIPP, & pemulihan darurat |
+| **[Panduan Migrasi Joomla ke WordPress](docs/PANDUAN-MIGRASI-JOOMLA-KE-WORDPRESS.md)** | Markdown | Website satker yang bermigrasi dari Joomla 1.5–5.x |
 
 ---
 
@@ -25,15 +36,15 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 5. Buka **SINOVA Hub → Identitas Satker & Footer**, lengkapi identitas satker dan tautan footer → **Simpan Identitas & Pengaturan**, lalu buka **SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi** dan klik **`Lengkapi Halaman & Menu (1-Klik)`**.
 6. *(Alternatif mode `mu-plugins`)* Jika ingin memakai folder `mu-plugins`, salin seluruh isi `wordpress-mu-plugins/` (**12 file `.php` + folder `assets/`**) ke `wp-content/mu-plugins/` lalu lakukan langkah 1, 2, 4, dan 5.
 
-### 2. Sudah Install Versi 1.0 → Upgrade ke v2.6.2
+### 2. Sudah Install Versi 1.0 → Upgrade ke v2.6.3
 *(Cukup 1 kali pindah ke paket Plugin `.zip`, selanjutnya update v2.5 dst. cukup 1 klik dari WP Admin)*
 1. Hapus **5 file `.php` lama** di `wp-content/mu-plugins/` dan hapus isi `wp-content/cache/` (jika ada).
 2. Unduh **[`pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)** → upload lewat **WP Admin → Plugins → Add New → Upload Plugin → Activate**.
 3. Buka **SINOVA Hub → Tampilan Beranda → klik `Aktifkan Beranda Dinamis (1-Klik)`**.
 4. Buka **SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi → klik `Rapikan 6 Menu Resmi`** *(lewati bila memakai Mode Adopsi situs lama)*.
-5. *(Opsional khusus v1.0)* Jika 5 halaman ini (`profil-pegawai`, `agenda-jadwal-persidangan`, `statistik-perkara`, `panggilan-ghaib`, `wilayah-yurisdiksi`) isinya masih teks `[LENGKAPI]`, hapus permanen (*Trash → Empty Trash*) 5 halaman itu saja lalu klik **`Lengkapi Halaman & Menu (1-Klik)`** agar otomatis terisi tabel/kartu dinamis v2.6.2.
+5. *(Opsional khusus v1.0)* Jika 5 halaman ini (`profil-pegawai`, `agenda-jadwal-persidangan`, `statistik-perkara`, `panggilan-ghaib`, `wilayah-yurisdiksi`) isinya masih teks `[LENGKAPI]`, hapus permanen (*Trash → Empty Trash*) 5 halaman itu saja lalu klik **`Lengkapi Halaman & Menu (1-Klik)`** agar otomatis terisi tabel/kartu dinamis v2.6.3.
 
-### 3. Sudah Install Versi 2.0 / 2.1 → Upgrade ke v2.6.2
+### 3. Sudah Install Versi 2.0 / 2.1 → Upgrade ke v2.6.3
 *(6 menu & halaman operasional sudah ada — upgrade hanya 4 langkah singkat)*
 1. Hapus **file `.php` + folder `assets/` lama** di `wp-content/mu-plugins/` dan hapus isi `wp-content/cache/` (jika ada).
 2. Unduh **[`pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)** → upload lewat **WP Admin → Plugins → Add New → Upload Plugin → Activate**.
@@ -43,13 +54,13 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 > *Tetap ingin di mode `mu-plugins`?* Cukup timpa isi `wp-content/mu-plugins/` dengan `wordpress-mu-plugins/` terbaru (**12 file `.php` + folder `assets/`**) dari GitHub, hapus `wp-content/cache/`, aktifkan Beranda Dinamis, lalu klik **`Perbarui Baseline SHA-256`** di **SINOVA Hub → Pengaturan Lanjutan (IT) → Keamanan Akun (MFA), FIM & Update**.
 
 ### 4. Sudah Install Versi 2.2.0 ke Atas → Update 1-Klik dari Header Dashboard SINOVA
-- **Cara Tercepat (v2.5.4+):** Klik **`Perbarui Sekarang`** pada notifikasi pembaruan di WP Admin, atau klik pill versi **`v2.x.x`** di pojok kanan atas **Dashboard SINOVA → `Cek Pembaruan` → `Perbarui ke v2.6.2`**. Seluruh 12 modul inti diperbarui otomatis dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun footer**.
+- **Cara Tercepat (v2.5.4+):** Klik **`Perbarui Sekarang`** pada notifikasi pembaruan di WP Admin, atau klik pill versi **`v2.x.x`** di pojok kanan atas **Dashboard SINOVA → `Cek Pembaruan` → `Perbarui ke v2.6.3`**. Seluruh 12 modul inti diperbarui otomatis dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun footer**.
 - **Mode Plugin `.zip`:** Bisa juga klik **`Perbarui sekarang`** di **WP Admin → Plugins**, atau lewat **SINOVA Hub → Pengaturan Lanjutan (IT) → Keamanan Akun (MFA), FIM & Update**.
-- **Mode `mu-plugins`:** Klik **`Cek Pembaruan`** → **`Update ke v2.6.2`** dari pill versi di header Dashboard SINOVA. Cache HTML, OPcache, dan baseline SHA-256 disegarkan otomatis.
+- **Mode `mu-plugins`:** Klik **`Cek Pembaruan`** → **`Update ke v2.6.3`** dari pill versi di header Dashboard SINOVA. Cache HTML, OPcache, dan baseline SHA-256 disegarkan otomatis.
 
 ---
 
-## Fitur Unggulan (v2.5.4–v2.6.2): Update Security Anti-AI Bot, `Edit with KangDevlp`, Slot Visual Arsip & Survei Survelag
+## Fitur Unggulan (v2.5.4–v2.6.3): Update Security Anti-AI Bot, `Edit with KangDevlp`, Slot Visual Arsip & Survei Survelag
 
 Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara visual layaknya *page builder* modern tanpa perlu memasang Elementor yang berat:
 
@@ -59,9 +70,11 @@ Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara
 4. Bebas menambahkan **HTML Custom**, **Grid 2–3 Kolom**, **Kartu Info**, **Accordion FAQ**, **Embed PDF/Google Drive**, **Google Maps**, **Smart Iframe**, **Tabel Responsif**, serta **Arsip Dokumen SINOVA** (`[pa_sinova_docs]`) dan **Widget Data PA** (`[pa_sipp_list_perkara]`, `[pa_panggilan_ghaib]`, dll.).
 5. Klik **Simpan & Terbitkan** — seluruh blok dikompilasi menjadi HTML bersih tanpa beban JavaScript tambahan di halaman publik.
 
-> **Pembaruan Penting Lainnya pada v2.6.2:**
-> - **Perbaikan Auto-Update 1-Klik & Notifikasi:** Memperbaiki validasi integritas berkas PHP agar pembaruan 1-klik dari `v2.5.6–v2.6.1` berjalan mulus tanpa tertolak sendiri, menampilkan notifikasi gagal berwarna merah (`notice-error`), serta menyinkronkan banner pasca-update setelah upgrade ZIP.
-> - **Pill Versi Tunggal (`v2.6.2`) + Ringkasan Hover + Cek Pembaruan:** Sorot pill versi di pojok kanan atas SINOVA Hub untuk melihat daftar singkat pembaruan, atau klik untuk cek pembaruan dari GitHub (tanpa tulisan versi ganda).
+> **Pembaruan Penting Lainnya pada v2.6.3:**
+> - **Piagam Tata Kelola, Lisensi Gratis (MIT) & Anti-Penyalahgunaan (Anti-Phishing):** Kartu tata kelola resmi di tab **Keamanan & Akses** (lengkap dengan verifikasi langsung domain pemerintah **`.go.id`**, status HTTPS, `/.well-known/security.txt`, serta jalur eskalasi insiden), kolofon singkat admin, dan klausul legal pada footer publik.
+> - **Panduan Resmi Keamanan Web (CSP, HMAC API, Turnstile, Login Kustom) & Pembaruan Buku Panduan Admin:** Penambahan tautan panduan teknis langsung di tab **Pengaturan Lanjutan (IT)**, rilis [`docs/PANDUAN-KEAMANAN-WEB-CSP-API.md`](docs/PANDUAN-KEAMANAN-WEB-CSP-API.md), serta pembaruan [`docs/PANDUAN-ADMIN-PA-SINOVA.md`](docs/PANDUAN-ADMIN-PA-SINOVA.md) & [`docs/PANDUAN-ADMIN-PA-SINOVA.pdf`](docs/PANDUAN-ADMIN-PA-SINOVA.pdf) (8 Bab, A4).
+> - **Perbaikan Auto-Update 1-Klik & Notifikasi (v2.6.2+):** Memperbaiki validasi integritas berkas PHP agar pembaruan 1-klik berjalan mulus tanpa tertolak sendiri, menampilkan notifikasi gagal berwarna merah (`notice-error`), serta menyinkronkan banner pasca-update setelah upgrade ZIP.
+> - **Pill Versi Tunggal (`v2.6.3`) + Ringkasan Hover + Cek Pembaruan:** Sorot pill versi di pojok kanan atas SINOVA Hub untuk melihat daftar singkat pembaruan, atau klik untuk cek pembaruan dari GitHub (tanpa tulisan versi ganda).
 > - **Arsip Dokumen Dual-View (*Slot Visual per Modul* & *Daftar Tabel*) + Smart Periode:** Kelola arsip per bidang/modul/tahun layaknya folder dengan tombol **`+ Upload [Periode]`**, pilihan Modul/Tahun/Sub-Kelompok tetap tersimpan saat upload bertahap (`Periode` otomatis maju ke slot berikutnya), peringatan timpa slot, deteksi modul/arsip lama saat *Edit*, serta tombol *Collapse All* & *Tabs Tahun* di halaman laporan publik agar tetap ringkas meskipun sudah ada arsip tahun sebelumnya maupun jadwal 2027.
 > - **Survei SKM, SPAK & SPKP Gabungan + Pembaruan Cepat Survei (`Survelag`):** Mendukung unggah 1 PDF **Laporan Survei Gabungan (SKM, SPAK & SPKP)** maupun file terpisah (kotak SPAK/SPKP kosong otomatis disembunyikan), plus menu **Survei SKM/SPAK/SPKP** di SINOVA Hub yang bisa langsung menempel hasil rekap *Survelag*, konversi skala `0–4` ke `25–100`, menampilkan grafik tren SVG, dan memperbarui kartu survei Beranda sekaligus.
 > - **Bagan Struktur Organisasi (`[pa_struktur_organisasi]`) & Kustomisasi Bebas Beranda/Menu:** Atur bagan struktur (upload gambar dengan *fallback* ilustrasi dummy SVG resmi, otomatis dari data pegawai, atau HTML kustom), edit langsung kartu *Pintasan Layanan* & *Direktori Dokumen* beserta ikon/gambarnya, tempel HTML kustom bebas di blok Beranda & **Sematan Iframe / HTML Menu** tanpa tertimpa saat update GitHub, serta fitur **Auto-Increment `Urutan` (+10)** dan *sticky Jenis* pada Data Operasional.
@@ -76,15 +89,15 @@ Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara
 
 ## Pratinjau Tampilan
 
-| Visual Builder `Edit with KangDevlp` (Drag & Drop + Double-Click) | Dashboard SINOVA v2.6.2 (4 Tombol Pilar + Pill Versi Tunggal) |
+| Visual Builder `Edit with KangDevlp` (Drag & Drop + Double-Click) | Dashboard SINOVA v2.6.3 (4 Tombol Pilar + Pill Versi Tunggal) |
 |---|---|
-| ![Edit with KangDevlp Builder](docs/screenshots/kangdevlp-builder-v254.png) | ![Dashboard SINOVA v2.6.2](docs/screenshots/admin-dashboard-v254.png) |
+| ![Edit with KangDevlp Builder](docs/screenshots/kangdevlp-builder-v254.png) | ![Dashboard SINOVA v2.6.3](docs/screenshots/admin-dashboard-v254.png) |
 
-| Pengaturan Lanjutan (IT) Terpadu & Panduan KangDevlp (v2.6.2) | Hero Split Modern, Foto Gedung & Strip KPI |
+| Pengaturan Lanjutan (IT) Terpadu & Panduan KangDevlp | Hero Split Modern, Foto Gedung & Strip KPI |
 |---|---|
-| ![Pengaturan Lanjutan IT v2.6.2](docs/screenshots/admin-pengaturan-it-v254.png) | ![Hero Split Modern & KPI](docs/screenshots/beranda-hero-kpi.png) |
+| ![Pengaturan Lanjutan IT](docs/screenshots/admin-pengaturan-it-v254.png) | ![Hero Split Modern & KPI](docs/screenshots/beranda-hero-kpi.png) |
 
-| Jadwal Sidang, Statistik Perkara 12 Bulan (v2.6.2) & 4 Berita | Beranda Lengkap Mode Terang |
+| Jadwal Sidang, Statistik Perkara 12 Bulan & 4 Berita | Beranda Lengkap Mode Terang |
 |---|---|
 | ![Statistik Perkara 12 Bulan & Berita](docs/screenshots/beranda-fitur-v25.png) | ![Beranda Mode Terang](docs/screenshots/beranda-light.png) |
 
@@ -131,7 +144,8 @@ Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara
 
 ## Keamanan Penting & Integrasi Opsional
 
-- **MFA TOTP & Sembunyikan Login Admin:** Aktifkan di **SINOVA Hub → Pengaturan Lanjutan (IT) → Keamanan Akun (MFA), FIM & Update**.  
+- **Panduan Resmi Pengaturan Lanjutan (IT):** Langkah lengkap konfigurasi **Content Security Policy (`Strict`/`Compat`/`Off`)**, **Domain Iframe Tambahan**, **HMAC-SHA256 REST API (8 Endpoint)**, **Cloudflare Turnstile**, serta **Slug Login Kustom** terdokumentasi pada **[docs/PANDUAN-KEAMANAN-WEB-CSP-API.md](docs/PANDUAN-KEAMANAN-WEB-CSP-API.md)**.
+- **MFA TOTP & Sembunyikan Login Admin:** Aktifkan di **SINOVA Hub → Keamanan & Akses** / **Pengaturan Lanjutan (IT)**.  
   *Pemulihan darurat bila lupa URL login / kehilangan perangkat MFA:* tambahkan `define('PA_DISABLE_CUSTOM_LOGIN', true);` atau `define('PA_DISABLE_CUSTOM_MFA', true);` di `wp-config.php`.
 - **Hardening Apache (`.htaccess`):** Contoh aturan kompresi, Anti-AI Crawler Bot, & keamanan produksi tersedia di [.htaccess.hardened.example](.htaccess.hardened.example).
 - **Integrasi Aplikasi Internal Laravel (Opsional):** Folder `laravel-sinova-panel/` menyediakan modul Laravel + Inertia Vue 3 untuk unggah dokumen dari jaringan internal kantor (samakan `SINOVA_WP_SECRET_KEY` di `.env` Laravel dengan Secret Key HMAC di **SINOVA Hub**).
@@ -149,7 +163,7 @@ Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara
 ├── wordpress-templates/                   # Referensi template HTML Beranda
 ├── scripts/build-plugin-zip.sh            # Skrip pembuat ulang dist/pa-sinova-starter.zip
 ├── scripts/sipp-push-example.php          # Contoh skrip push otomatis jadwal sidang dari SIPP lokal
-├── docs/                                  # Screenshot & panduan migrasi Joomla
+├── docs/                                  # Buku Panduan Admin (PDF & MD), Panduan CSP & API, Migrasi Joomla, & Screenshot
 ├── cloudflare-directory-worker/           # Endpoint & dashboard Cloudflare Workers (Opt-In sukarela)
 └── laravel-sinova-panel/                  # Opsional: integrasi panel internal Laravel
 ```
@@ -165,9 +179,23 @@ Untuk membantu pengembang memantau sebaran versi secara sehat dan transparan tan
 
 ---
 
+## Piagam Tata Kelola, Lisensi Gratis (MIT) & Anti-Penyalahgunaan (Anti-Phishing)
+
+| Pasal | Prinsip Tata Kelola | Ketentuan Operasional |
+| :--- | :--- | :--- |
+| **01** | **Gratis & Terbuka (Lisensi MIT)** | Starter Kit PA SINOVA dirilis gratis tanpa biaya lisensi atau langganan komersial untuk satuan kerja peradilan, dengan kewajiban mempertahankan pemberitahuan hak cipta dan isi [`LICENSE`](LICENSE). |
+| **02** | **Larangan Phishing, Penipuan & Eksploitasi Ilegal** | Dilarang keras memakai kode, desain antarmuka, logo, atau nama satuan kerja Pengadilan Agama untuk situs tiruan (*phishing*), pungutan/penipuan biaya perkara, penyebaran malware, muatan judi daring, atau keuntungan pribadi ilegal atas nama instansi/pengembang. |
+| **03** | **Keaslian Portal Resmi (`.go.id`)** | Website resmi Pengadilan Agama hanya beroperasi pada domain terverifikasi pemerintah **`.go.id`**. Tab **Keamanan & Akses** menyediakan verifikasi status domain aktif secara langsung serta endpoint RFC 9116 `/.well-known/security.txt`. |
+
+> [!IMPORTANT]
+> **Eskalasi Pelaporan Penyalahgunaan / Situs Tiruan:** Apabila ditemukan situs tiruan atau indikasi *phishing* yang mengatasnamakan Pengadilan Agama atau PA SINOVA, segera dokumentasikan URL serta bukti tangkapan layar lalu eskalasikan melalui:
+> **Admin TI Satker** · **Gov-CSIRT / BSSN** · **PANDI / Registrar Domain** · **Komdigi ([aduankonten.id](https://aduankonten.id))** · **Google Safe Browsing**.
+
+---
+
 ## Apresiasi & Kontribusi Satker
 
-Pengembangan dan penyempurnaan pada **PA SINOVA v2.6.2** merupakan hasil masukan berharga, pelaporan kasus lapangan, serta kolaborasi pengujian dari admin dan pengelola IT berbagai satuan kerja Pengadilan Agama, khususnya:
+Pengembangan dan penyempurnaan pada **PA SINOVA v2.6.3** merupakan hasil masukan berharga, pelaporan kasus lapangan, serta kolaborasi pengujian dari admin dan pengelola IT berbagai satuan kerja Pengadilan Agama, khususnya:
 
 - **PA Jakarta Barat** · **PA Painan** · **PA Mimika** · **PA Talu** · **PA Muara Teweh** · **PA Bintuhan** · **PA Mojokerto** · **PA Sumedang** · serta **seluruh satuan kerja Pengadilan Agama lainnya** di lingkungan Peradilan Agama Mahkamah Agung RI.
 

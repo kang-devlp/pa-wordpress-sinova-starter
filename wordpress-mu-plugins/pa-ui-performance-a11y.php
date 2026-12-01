@@ -3371,6 +3371,8 @@ html[data-pa-theme="dark"] #pa-aco-float {
 @keyframes paHeartBeat { 0%, 100% { transform: scale(1); } 18% { transform: scale(1.18); } 34% { transform: scale(0.98); } 50% { transform: scale(1.14); } }
 .pa-footer-credit-meta { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.12); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: #cbd5e1; }
 .pa-footer-pop-ver { display: inline-block; padding: 1px 7px; border-radius: 999px; background: rgba(201, 162, 39, 0.22); border: 1px solid rgba(229, 193, 88, 0.45); color: #fde68a; font-weight: 700; }
+.pa-footer-credit-legal { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255, 255, 255, 0.12); font-size: 10.5px; line-height: 1.45; color: #94a3b8; }
+.pa-footer-credit-legal strong { color: #fde68a; font-weight: 700; }
 html[data-pa-nomotion="1"] .pa-heart-ico,
 html[data-pa-nomotion="1"] .pa-footer-credit-popover { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .pa-heart-ico { animation: none; } .pa-footer-credit-popover { transition: none; } }
@@ -4768,6 +4770,7 @@ add_action('wp_footer', static function () {
                             <span class="pa-footer-pop-ver">Versi <?php echo esc_html($starterVer); ?></span>
                             <span><?php echo esc_html($satker); ?></span>
                         </div>
+                        <div class="pa-footer-credit-legal">Lisensi MIT &middot; Gratis &amp; Open-Source &middot; Portal resmi hanya pada domain <strong>.go.id</strong></div>
                     </div>
                 </div>
             </div>
