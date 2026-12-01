@@ -2,7 +2,7 @@
 /**
  * Plugin Name: PA Starter - Official RSS Feeds (MA RI & Badilag), Data Operasional, Quick Search & SEO JSON-LD
  * Description: Mengambil dan menayangkan pengumuman resmi Mahkamah Agung RI & Ditjen Badilag via RSS (SWR cache + SSRF guard), tabel & shortcode terstruktur Pegawai/Jadwal Sidang/Panggilan Ghaib/Statistik Perkara, REST API Pencarian Kilat Ctrl+K, serta Open Graph & JSON-LD GovernmentOrganization.
- * Version: 2.5.0-starter
+ * Version: 3.0
  */
 
 defined('ABSPATH') || exit;
@@ -283,16 +283,19 @@ function pa_portal_refresh_official_feeds(): array {
     $cfg        = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $maUrl      = trim((string) ($cfg['rss_ma_url'] ?? 'https://kepaniteraan.mahkamahagung.go.id/?format=feed&type=rss'));
     $badilagUrl = trim((string) ($cfg['rss_badilag_url'] ?? 'https://badilag.mahkamahagung.go.id/pengumuman-elektronik?format=feed&type=rss'));
+    $ptaUrl     = trim((string) ($cfg['rss_pta_url'] ?? ''));
+    $ptaLabel   = trim((string) ($cfg['rss_pta_label'] ?? 'PTA')) ?: 'PTA';
 
     $prev = get_option('pa_official_feeds_cache', array());
     if (!is_array($prev)) {
-        $prev = array('ma' => array(), 'badilag' => array(), 'updated_at' => 0);
+        $prev = array('ma' => array(), 'badilag' => array(), 'pta' => array(), 'updated_at' => 0);
     }
 
     $allowedSuffixes = array('mahkamahagung.go.id', 'badilag.net', 'go.id');
 
     $maItems      = is_array($prev['ma'] ?? null) ? $prev['ma'] : array();
     $badilagItems = is_array($prev['badilag'] ?? null) ? $prev['badilag'] : array();
+    $ptaItems     = ($ptaUrl !== '' && is_array($prev['pta'] ?? null)) ? $prev['pta'] : array();
 
     if ($maUrl !== '') {
         $rMa = pa_portal_ssrf_safe_get($maUrl, $allowedSuffixes, 6);
@@ -317,9 +320,21 @@ function pa_portal_refresh_official_feeds(): array {
         }
     }
 
+    if ($ptaUrl !== '') {
+        $rPta = pa_portal_ssrf_safe_get($ptaUrl, $allowedSuffixes, 6);
+        if ($rPta['ok']) {
+            $parsed = pa_portal_parse_rss_xml($rPta['body'], 10);
+            if (!empty($parsed)) {
+                $ptaItems = $parsed;
+            }
+        }
+    }
+
     $payload = array(
         'ma'         => $maItems,
         'badilag'    => $badilagItems,
+        'pta'        => $ptaItems,
+        'pta_label'  => $ptaLabel,
         'has_thumbs' => 1,
         'updated_at' => time(),
     );
@@ -333,13 +348,17 @@ function pa_portal_refresh_official_feeds(): array {
 add_action('pa_official_feeds_cron_refresh', 'pa_portal_refresh_official_feeds');
 
 function pa_portal_get_official_feeds(bool $allowSyncIfEmpty = false): array {
-    $cache = get_option('pa_official_feeds_cache', array());
+    $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $ptaUrl   = trim((string) ($cfg['rss_pta_url'] ?? ''));
+    $ptaLabel = trim((string) ($cfg['rss_pta_label'] ?? 'PTA')) ?: 'PTA';
+    $cache    = get_option('pa_official_feeds_cache', array());
     if (!is_array($cache)) {
         $cache = array();
     }
     $ma      = is_array($cache['ma'] ?? null) ? $cache['ma'] : array();
     $badilag = is_array($cache['badilag'] ?? null) ? $cache['badilag'] : array();
-    $empty   = empty($ma) && empty($badilag);
+    $pta     = ($ptaUrl !== '' && is_array($cache['pta'] ?? null)) ? $cache['pta'] : array();
+    $empty   = (empty($ma) && empty($badilag)) || ($ptaUrl !== '' && empty($pta));
     $staleTh = empty($cache['has_thumbs']);
 
     if ($allowSyncIfEmpty && ($empty || ($staleTh && !get_transient('pa_official_feeds_fresh_v2')))) {
@@ -355,8 +374,54 @@ function pa_portal_get_official_feeds(bool $allowSyncIfEmpty = false): array {
     return array(
         'ma'         => $ma,
         'badilag'    => $badilag,
+        'pta'        => $pta,
+        'pta_label'  => $ptaLabel,
+        'pta_url'    => $ptaUrl,
         'updated_at' => (int) ($cache['updated_at'] ?? 0),
     );
+}
+
+/**
+ * Smart Fallback Cover 16:9 bergaya dokumen peradilan resmi bila pengumuman/artikel tidak menyertakan gambar thumbnail.
+ */
+function pa_portal_render_smart_cover(array $item, string $agencyKey = 'satker', string $agencyLabel = 'Pengumuman Resmi', bool $compact = false): string {
+    $keyMap = array(
+        'satker'  => 'is-satker',
+        'ma'      => 'is-ma',
+        'badilag' => 'is-badilag',
+        'pta'     => 'is-pta',
+        'artikel' => 'is-artikel',
+    );
+    $cls     = $keyMap[$agencyKey] ?? 'is-satker';
+    $title   = trim((string) ($item['title'] ?? ''));
+    $kind    = trim((string) ($item['category'] ?? ($item['kind'] ?? '')));
+    $url     = strtolower((string) ($item['url'] ?? ($item['link'] ?? '')));
+    $docTag  = 'DOKUMEN RESMI';
+    if (strpos($url, '.pdf') !== false || stripos($title, 'pdf') !== false || stripos($title, 'pengumuman') !== false) {
+        $docTag = 'DOKUMEN PDF · RESMI';
+    } elseif (stripos($title, 'edaran') !== false || stripos($title, 'se ') !== false) {
+        $docTag = 'SURAT EDARAN RESMI';
+    } elseif ($agencyKey === 'artikel') {
+        $docTag = $kind !== '' ? strtoupper($kind) : 'EDUKASI HUKUM';
+    } elseif ($kind !== '' && !in_array(strtolower($kind), array('post', 'emergency', 'ghaib'), true)) {
+        $docTag = strtoupper($kind);
+    }
+    $shortTitle = pa_portal_trim_text($title !== '' ? $title : $agencyLabel, $compact ? 68 : 88);
+
+    ob_start();
+    ?>
+    <div class="pa-smart-cover <?php echo esc_attr($cls); ?><?php echo $compact ? ' is-compact' : ''; ?>" aria-hidden="true">
+        <span class="pa-sc-seal">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M3 14l2-7 2 7a2.5 2.5 0 0 1-4 0z"/><path d="M17 14l2-7 2 7a2.5 2.5 0 0 1-4 0z"/><path d="M8 21h8"/></svg>
+        </span>
+        <div class="pa-sc-body">
+            <span class="pa-sc-kicker"><?php echo esc_html($docTag); ?></span>
+            <strong class="pa-sc-title"><?php echo esc_html($shortTitle); ?></strong>
+            <span class="pa-sc-org"><?php echo esc_html($agencyLabel); ?></span>
+        </div>
+    </div>
+    <?php
+    return (string) ob_get_clean();
 }
 
 add_action('rest_api_init', static function () {
@@ -529,7 +594,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
         return $html;
     };
 
-    $renderSpotlight = static function (array $list, bool $isExternal, string $phTitle, string $phIcon) {
+    $renderSpotlight = static function (array $list, bool $isExternal, string $phTitle, string $phIcon, string $agencyKey = 'satker') {
         if (empty($list)) {
             return '';
         }
@@ -548,10 +613,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
                     <?php if ($spotThumb !== '') : ?>
                         <img src="<?php echo esc_url($spotThumb); ?>" alt="" loading="lazy" decoding="async">
                     <?php else : ?>
-                        <div class="pa-ann-spot-ph" aria-hidden="true">
-                            <span class="pa-ann-spot-ph-ico"><?php echo $phIcon; ?></span>
-                            <span><?php echo esc_html($phTitle); ?></span>
-                        </div>
+                        <?php echo pa_portal_render_smart_cover($spot, $agencyKey, $phTitle, false); ?>
                     <?php endif; ?>
                     <span class="pa-ann-spot-badge">TERBARU<?php echo $spotDate !== '' ? ' · ' . esc_html($spotDate) : ''; ?></span>
                 </div>
@@ -582,7 +644,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
                     </div>
                     <a class="pa-feed-more" href="<?php echo esc_url($satkerMoreUrl); ?>">Semua &#8594;</a>
                 </header>
-                <?php echo $renderSpotlight($satkerList, false, 'Pengumuman Resmi Satker', '📣'); ?>
+                <?php echo $renderSpotlight($satkerList, false, 'Pengumuman Resmi Satker', '📣', 'satker'); ?>
                 <ul class="pa-feed-list" id="pa-feed-list-satker">
                     <?php echo count($satkerList) > 1 ? $renderItems(array_slice($satkerList, 1), 'Panggilan Ghaib', $satkerMoreUrl, false, '📣') : (empty($satkerList) ? $renderItems(array(), 'Panggilan Ghaib', $satkerMoreUrl, false, '📣') : ''); ?>
                 </ul>
@@ -597,7 +659,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
                     </div>
                     <a class="pa-feed-more" href="https://www.mahkamahagung.go.id/id/pengumuman" target="_blank" rel="noopener noreferrer">Portal MA &#8599;</a>
                 </header>
-                <div id="pa-feed-spot-ma"><?php echo $renderSpotlight($maList, true, 'Mahkamah Agung RI', '⚖'); ?></div>
+                <div id="pa-feed-spot-ma"><?php echo $renderSpotlight($maList, true, 'Mahkamah Agung RI', '⚖', 'ma'); ?></div>
                 <ul class="pa-feed-list" id="pa-feed-list-ma">
                     <?php echo count($maList) > 1 ? $renderItems(array_slice($maList, 1), 'Portal MA RI', 'https://www.mahkamahagung.go.id/id/pengumuman', true, '⚖') : (empty($maList) ? $renderItems(array(), 'Portal MA RI', 'https://www.mahkamahagung.go.id/id/pengumuman', true, '⚖') : ''); ?>
                 </ul>
@@ -612,7 +674,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
                     </div>
                     <a class="pa-feed-more" href="https://badilag.mahkamahagung.go.id/pengumuman-elektronik" target="_blank" rel="noopener noreferrer">Badilag &#8599;</a>
                 </header>
-                <div id="pa-feed-spot-badilag"><?php echo $renderSpotlight($bdList, true, 'Ditjen Badilag MA RI', '🏛'); ?></div>
+                <div id="pa-feed-spot-badilag"><?php echo $renderSpotlight($bdList, true, 'Ditjen Badilag MA RI', '🏛', 'badilag'); ?></div>
                 <ul class="pa-feed-list" id="pa-feed-list-badilag">
                     <?php echo count($bdList) > 1 ? $renderItems(array_slice($bdList, 1), 'Pengumuman Badilag', 'https://badilag.mahkamahagung.go.id/pengumuman-elektronik', true, '🏛') : (empty($bdList) ? $renderItems(array(), 'Pengumuman Badilag', 'https://badilag.mahkamahagung.go.id/pengumuman-elektronik', true, '🏛') : ''); ?>
                 </ul>
@@ -3245,14 +3307,17 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara'): s
     return (string) ob_get_clean();
 }
 
-// Helper Pengumuman & Panggilan Ghaib ringkas (tab Satker / MA RI / Badilag) untuk blok sempit (w <= 6)
+// Helper Pengumuman & Panggilan Ghaib ringkas (tab Satker / MA RI / Badilag / PTA) untuk blok sempit (w <= 6)
 function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & Panggilan Ghaib', int $limit = 5): string {
     $limit    = max(2, min(10, $limit));
     $satkerIt = function_exists('pa_portal_get_satker_announcements') ? pa_portal_get_satker_announcements($limit) : array();
-    $feeds    = function_exists('pa_portal_get_official_feeds') ? pa_portal_get_official_feeds(false) : array('ma' => array(), 'badilag' => array());
+    $feeds    = function_exists('pa_portal_get_official_feeds') ? pa_portal_get_official_feeds(false) : array('ma' => array(), 'badilag' => array(), 'pta' => array(), 'pta_url' => '', 'pta_label' => 'PTA');
     $maIt     = array_slice((array) ($feeds['ma'] ?? array()), 0, $limit);
     $bdIt     = array_slice((array) ($feeds['badilag'] ?? array()), 0, $limit);
-    $needsHyd = empty($maIt) && empty($bdIt);
+    $ptaUrl   = trim((string) ($feeds['pta_url'] ?? ''));
+    $ptaLabel = trim((string) ($feeds['pta_label'] ?? 'PTA')) ?: 'PTA';
+    $ptaIt    = $ptaUrl !== '' ? array_slice((array) ($feeds['pta'] ?? array()), 0, $limit) : array();
+    $needsHyd = (empty($maIt) && empty($bdIt)) || ($ptaUrl !== '' && empty($ptaIt));
     $allUrl   = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('pengumuman-resmi') : home_url('/pengumuman-resmi/');
     $uid      = 'pa-ann-' . substr(md5($heading . (string) $limit), 0, 5);
     ob_start();
@@ -3266,6 +3331,9 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
             <button type="button" role="tab" id="<?php echo esc_attr($uid . '-t1'); ?>" aria-controls="<?php echo esc_attr($uid . '-p1'); ?>" aria-selected="true" tabindex="0" class="pa-ann-tab is-active" data-sched-tab="satker">Satker</button>
             <button type="button" role="tab" id="<?php echo esc_attr($uid . '-t2'); ?>" aria-controls="<?php echo esc_attr($uid . '-p2'); ?>" aria-selected="false" tabindex="-1" class="pa-ann-tab" data-sched-tab="ma">MA RI</button>
             <button type="button" role="tab" id="<?php echo esc_attr($uid . '-t3'); ?>" aria-controls="<?php echo esc_attr($uid . '-p3'); ?>" aria-selected="false" tabindex="-1" class="pa-ann-tab" data-sched-tab="badilag">Badilag</button>
+            <?php if ($ptaUrl !== '') : ?>
+                <button type="button" role="tab" id="<?php echo esc_attr($uid . '-t4'); ?>" aria-controls="<?php echo esc_attr($uid . '-p4'); ?>" aria-selected="false" tabindex="-1" class="pa-ann-tab" data-sched-tab="pta"><?php echo esc_html($ptaLabel); ?></button>
+            <?php endif; ?>
         </div>
         <?php
         $groups = array(
@@ -3273,6 +3341,9 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
             array('key' => 'ma',     'tid' => $uid . '-t2', 'pid' => $uid . '-p2', 'items' => $maIt,     'ext' => true,  'ph_ico' => '⚖',  'ph_lbl' => 'Mahkamah Agung RI'),
             array('key' => 'badilag','tid' => $uid . '-t3', 'pid' => $uid . '-p3', 'items' => $bdIt,     'ext' => true,  'ph_ico' => '🏛', 'ph_lbl' => 'Ditjen Badilag MA RI'),
         );
+        if ($ptaUrl !== '') {
+            $groups[] = array('key' => 'pta', 'tid' => $uid . '-t4', 'pid' => $uid . '-p4', 'items' => $ptaIt, 'ext' => true, 'ph_ico' => '⚖', 'ph_lbl' => $ptaLabel);
+        }
         foreach ($groups as $gIdx => $g) :
             $gItems = (array) $g['items'];
             $spot   = !empty($gItems) ? $gItems[0] : null;
@@ -3293,10 +3364,7 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
                                 <?php if ($sThumb !== '') : ?>
                                     <img src="<?php echo esc_url($sThumb); ?>" alt="" loading="lazy" decoding="async">
                                 <?php else : ?>
-                                    <div class="pa-ann-spot-ph" aria-hidden="true">
-                                        <span class="pa-ann-spot-ph-ico"><?php echo $g['ph_ico']; ?></span>
-                                        <span><?php echo esc_html($g['ph_lbl']); ?></span>
-                                    </div>
+                                    <?php echo pa_portal_render_smart_cover($spot, $g['key'], $g['ph_lbl'], true); ?>
                                 <?php endif; ?>
                                 <span class="pa-ann-spot-badge">TERBARU<?php echo $sDate !== '' ? ' · ' . esc_html($sDate) : ''; ?></span>
                             </div>
@@ -3342,6 +3410,245 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
     <?php
     return (string) ob_get_clean();
 }
+
+/**
+ * Shortcode [pa_central_feeds]: Zona 3 — Kanal Informasi Resmi Peradilan Pusat (MA RI, Ditjen Badilag, & PTA Wilayah).
+ */
+add_shortcode('pa_central_feeds', static function ($atts) {
+    $cfgAtts = shortcode_atts(array(
+        'style' => 'tabs',
+        'limit' => 3,
+        'title' => 'Kanal Peradilan Pusat',
+    ), $atts, 'pa_central_feeds');
+    $style    = ($cfgAtts['style'] === 'tri_column') ? 'tri_column' : 'tabs';
+    $limit    = max(2, min(8, (int) $cfgAtts['limit']));
+    $title    = trim((string) $cfgAtts['title']) ?: 'Kanal Peradilan Pusat';
+    $feeds    = pa_portal_get_official_feeds(false);
+    $maIt     = array_slice((array) ($feeds['ma'] ?? array()), 0, $limit);
+    $bdIt     = array_slice((array) ($feeds['badilag'] ?? array()), 0, $limit);
+    $ptaUrl   = trim((string) ($feeds['pta_url'] ?? ''));
+    $ptaLabel = trim((string) ($feeds['pta_label'] ?? 'PTA')) ?: 'PTA';
+    $ptaIt    = $ptaUrl !== '' ? array_slice((array) ($feeds['pta'] ?? array()), 0, $limit) : array();
+    $needsHyd = (empty($maIt) && empty($bdIt)) || ($ptaUrl !== '' && empty($ptaIt));
+    $moreUrl  = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('pengumuman-resmi') : home_url('/pengumuman-resmi/');
+    $uid      = 'pa-cf-' . substr(md5($title . $style . (string) $limit), 0, 5);
+
+    $channels = array(
+        array('key' => 'ma',      'label' => 'Mahkamah Agung RI',    'pill' => 'MA RI',   'items' => $maIt, 'ico' => '⚖',  'url' => 'https://www.mahkamahagung.go.id/id/pengumuman'),
+        array('key' => 'badilag', 'label' => 'Ditjen Badilag MA RI', 'pill' => 'BADILAG', 'items' => $bdIt, 'ico' => '🏛', 'url' => 'https://badilag.mahkamahagung.go.id/pengumuman-elektronik'),
+    );
+    if ($ptaUrl !== '') {
+        $ptaPageUrl = (string) (preg_replace('#/\?format=feed.*$#i', '', $ptaUrl) ?: $ptaUrl);
+        $channels[] = array('key' => 'pta', 'label' => $ptaLabel, 'pill' => 'PTA', 'items' => $ptaIt, 'ico' => '⚖', 'url' => $ptaPageUrl);
+    }
+
+    ob_start();
+    ?>
+    <section class="pa-grid-panel pa-central-feeds pa-cf-<?php echo esc_attr($style); ?>" <?php echo $style === 'tabs' ? 'data-pa-sched-hub ' : ''; ?>data-pa-ann-hydrate="<?php echo $needsHyd ? '1' : '0'; ?>" data-pa-feeds-limit="<?php echo (int) $limit; ?>" aria-label="<?php echo esc_attr($title); ?>">
+        <div class="pa-gp-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="pa-cf-zone-tag">PERADILAN PUSAT</span>
+                <h2 class="pa-gp-title"><?php echo esc_html($title); ?></h2>
+            </div>
+            <a class="pa-gp-more" href="<?php echo esc_url($moreUrl); ?>">Semua Siaran Resmi →</a>
+        </div>
+
+        <?php if ($style === 'tabs') : ?>
+            <div class="pa-ann-tabs pa-cf-tabs" role="tablist" aria-label="Pilih Kanal Peradilan Pusat">
+                <?php foreach ($channels as $cIdx => $ch) : ?>
+                    <button type="button" role="tab" id="<?php echo esc_attr($uid . '-t-' . $ch['key']); ?>" aria-controls="<?php echo esc_attr($uid . '-p-' . $ch['key']); ?>" aria-selected="<?php echo $cIdx === 0 ? 'true' : 'false'; ?>" tabindex="<?php echo $cIdx === 0 ? '0' : '-1'; ?>" class="pa-ann-tab<?php echo $cIdx === 0 ? ' is-active' : ''; ?>" data-sched-tab="<?php echo esc_attr($ch['key']); ?>"><?php echo esc_html($ch['label']); ?></button>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+
+        <div class="<?php echo $style === 'tri_column' ? ('pa-cf-tri-grid' . (count($channels) === 2 ? ' is-2col' : '')) : 'pa-cf-tab-panels'; ?>">
+            <?php foreach ($channels as $cIdx => $ch) :
+                $items = (array) $ch['items'];
+                $spot  = !empty($items) ? $items[0] : null;
+                $rest  = count($items) > 1 ? array_slice($items, 1) : array();
+            ?>
+                <div <?php echo $style === 'tabs' ? ('role="tabpanel" id="' . esc_attr($uid . '-p-' . $ch['key']) . '" aria-labelledby="' . esc_attr($uid . '-t-' . $ch['key']) . '" data-sched-panel="' . esc_attr($ch['key']) . '" ' . ($cIdx > 0 ? 'hidden' : '')) : 'class="pa-cf-col"'; ?>>
+                    <?php if ($style === 'tri_column') : ?>
+                        <div class="pa-cf-col-head">
+                            <strong><?php echo esc_html($ch['label']); ?></strong>
+                            <a href="<?php echo esc_url($ch['url']); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html($ch['pill']); ?> ↗</a>
+                        </div>
+                    <?php endif; ?>
+                    <div class="pa-cf-col-layout<?php echo $style === 'tabs' ? ' is-tabbed' : ''; ?>">
+                        <?php if ($spot) :
+                            $sTitle = (string) ($spot['title'] ?? '');
+                            $sUrl   = (string) ($spot['url'] ?? ($spot['link'] ?? '#'));
+                            $sDate  = trim((string) ($spot['date'] ?? ($spot['date_label'] ?? '')));
+                            $sThumb = trim((string) ($spot['thumb'] ?? ''));
+                            $sEx    = trim((string) ($spot['excerpt'] ?? ''));
+                        ?>
+                            <article class="pa-ann-spotlight pa-cf-spot" data-pa-ann-spot="<?php echo esc_attr($ch['key']); ?>">
+                                <a href="<?php echo esc_url($sUrl); ?>" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr($sTitle); ?>">
+                                    <div class="pa-ann-spot-media<?php echo $sThumb === '' ? ' is-placeholder' : ''; ?>">
+                                        <?php if ($sThumb !== '') : ?>
+                                            <img src="<?php echo esc_url($sThumb); ?>" alt="" loading="lazy" decoding="async">
+                                        <?php else : ?>
+                                            <?php echo pa_portal_render_smart_cover($spot, $ch['key'], $ch['label'], true); ?>
+                                        <?php endif; ?>
+                                        <span class="pa-ann-spot-badge"><?php echo esc_html($ch['pill']); ?><?php echo $sDate !== '' ? ' · ' . esc_html($sDate) : ''; ?></span>
+                                    </div>
+                                    <div class="pa-ann-spot-body">
+                                        <strong class="pa-ann-spot-title"><?php echo esc_html($sTitle); ?></strong>
+                                        <?php if ($sEx !== '') : ?><p class="pa-ann-spot-ex"><?php echo esc_html($sEx); ?></p><?php endif; ?>
+                                    </div>
+                                </a>
+                            </article>
+                        <?php else : ?>
+                            <div data-pa-ann-spot="<?php echo esc_attr($ch['key']); ?>"></div>
+                        <?php endif; ?>
+
+                        <ul class="pa-feed-list" data-pa-ann-list="<?php echo esc_attr($ch['key']); ?>">
+                            <?php if (empty($items)) : ?>
+                                <li class="pa-feed-empty">Belum ada pengumuman terbaru dari <?php echo esc_html($ch['label']); ?>.</li>
+                            <?php else : foreach ($rest as $it) :
+                                $itTitle = (string) ($it['title'] ?? '');
+                                $itUrl   = (string) ($it['url'] ?? ($it['link'] ?? '#'));
+                                $itDate  = trim((string) ($it['date_label'] ?? ($it['date'] ?? '')));
+                                $itThumb = trim((string) ($it['thumb'] ?? ''));
+                            ?>
+                                <li class="pa-feed-item">
+                                    <a href="<?php echo esc_url($itUrl); ?>" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr($itTitle); ?>">
+                                        <?php if ($itThumb !== '') : ?>
+                                            <span class="pa-feed-thumb"><img src="<?php echo esc_url($itThumb); ?>" alt="" loading="lazy" decoding="async"></span>
+                                        <?php else : ?>
+                                            <span class="pa-feed-thumb pa-feed-thumb-ph" aria-hidden="true"><?php echo $ch['ico']; ?></span>
+                                        <?php endif; ?>
+                                        <span class="pa-feed-content">
+                                            <?php if ($itDate !== '') : ?><span class="pa-feed-date"><?php echo esc_html($itDate); ?></span><?php endif; ?>
+                                            <span class="pa-feed-title"><?php echo esc_html($itTitle); ?></span>
+                                        </span>
+                                        <span class="pa-feed-ext" aria-hidden="true">&#8599;</span>
+                                    </a>
+                                </li>
+                            <?php endforeach; endif; ?>
+                        </ul>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </section>
+    <?php
+    return (string) ob_get_clean();
+});
+
+/**
+ * Shortcode [pa_sinova_articles]: Zona 4 — Pojok Edukasi & Artikel Hukum Satuan Kerja.
+ */
+add_shortcode('pa_sinova_articles', static function ($atts) {
+    $cfgAtts = shortcode_atts(array(
+        'count'    => 4,
+        'layout'   => 'grid',
+        'category' => 'artikel,edukasi,opini,tulisan-hukum',
+        'title'    => 'Pojok Edukasi & Artikel Hukum',
+    ), $atts, 'pa_sinova_articles');
+    $count  = max(1, min(12, (int) $cfgAtts['count']));
+    $layout = in_array((string) $cfgAtts['layout'], array('grid', 'editorial', 'guide'), true) ? (string) $cfgAtts['layout'] : 'grid';
+    $title  = trim((string) $cfgAtts['title']) ?: 'Pojok Edukasi & Artikel Hukum';
+    $cats   = array_values(array_filter(array_map('sanitize_title', explode(',', (string) $cfgAtts['category']))));
+
+    $qArgs = array(
+        'post_type'      => 'post',
+        'post_status'    => 'publish',
+        'posts_per_page' => $count,
+        'orderby'        => 'date',
+        'order'          => 'DESC',
+    );
+    if (!empty($cats) && function_exists('get_category_by_slug')) {
+        $catIds = array();
+        foreach ($cats as $cs) {
+            $cObj = get_category_by_slug($cs);
+            if ($cObj && !is_wp_error($cObj)) {
+                $catIds[] = (int) $cObj->term_id;
+            }
+        }
+        if (!empty($catIds)) {
+            $qArgs['category__in'] = $catIds;
+        }
+    }
+    $posts = !empty($qArgs['category__in']) ? get_posts($qArgs) : array();
+    $isFallback = false;
+    if (empty($posts)) {
+        $isFallback = true;
+        unset($qArgs['category__in']);
+        if (function_exists('get_category_by_slug')) {
+            $annCat = get_category_by_slug('pengumuman');
+            if ($annCat && !is_wp_error($annCat)) {
+                $qArgs['category__not_in'] = array((int) $annCat->term_id);
+            }
+        }
+        $posts = get_posts($qArgs);
+    }
+
+    $moreUrl = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('artikel-hukum') : (function_exists('pa_sinova_news_archive_url') ? pa_sinova_news_archive_url() : home_url('/?post_type=post'));
+    if (!empty($cats) && function_exists('get_category_by_slug') && function_exists('get_category_link')) {
+        foreach ($cats as $cs) {
+            $cObj = get_category_by_slug($cs);
+            if ($cObj && !is_wp_error($cObj) && (int) $cObj->count > 0) {
+                $moreUrl = (string) get_category_link((int) $cObj->term_id);
+                break;
+            }
+        }
+    }
+
+    if (empty($posts)) {
+        if (!is_user_logged_in() || !current_user_can('edit_posts')) {
+            return '';
+        }
+        return '<section class="pa-grid-panel pa-articles-wrap" aria-label="' . esc_attr($title) . '"><div class="pa-gp-head"><h2 class="pa-gp-title">' . esc_html($title) . '</h2></div><p class="pa-sched-empty">Belum ada artikel terpublikasi. Buat pos baru dengan kategori <strong>Artikel</strong> atau <strong>Edukasi</strong> untuk mengisi Pojok Edukasi &amp; Artikel Hukum.</p></section>';
+    }
+
+    ob_start();
+    ?>
+    <section class="pa-grid-panel pa-articles-wrap pa-art-<?php echo esc_attr($layout); ?>" aria-label="<?php echo esc_attr($title); ?>">
+        <div class="pa-gp-head">
+            <div>
+                <span class="pa-art-zone-tag">POJOK EDUKASI HUKUM</span>
+                <h2 class="pa-gp-title"><?php echo esc_html($title); ?></h2>
+            </div>
+            <a class="pa-gp-more" href="<?php echo esc_url($moreUrl); ?>">Semua Artikel →</a>
+        </div>
+        <div class="pa-art-list pa-art-layout-<?php echo esc_attr($layout); ?>">
+            <?php foreach ($posts as $idx => $p) :
+                $permalink = (string) get_permalink($p);
+                $dateStr   = get_the_date('d M Y', $p);
+                $plainBody = trim(wp_strip_all_tags((string) ($p->post_excerpt ?: $p->post_content)));
+                $wordCnt   = str_word_count($plainBody);
+                $readMins  = max(1, (int) ceil($wordCnt / 180));
+                $excerpt   = wp_trim_words($plainBody, ($layout === 'editorial' && $idx === 0) ? 24 : 16, '...');
+                $thumbUrl  = pa_portal_extract_post_thumb($p, 'medium_large');
+                $postCats  = function_exists('get_the_category') ? get_the_category($p->ID) : array();
+                $catLbl    = (!empty($postCats) && !is_wp_error($postCats)) ? (string) $postCats[0]->name : ($isFallback ? 'Wawasan Peradilan' : 'Artikel Hukum');
+            ?>
+                <article class="pa-art-card<?php echo ($layout === 'editorial' && $idx === 0) ? ' is-featured' : ''; ?>">
+                    <a class="pa-art-thumb" href="<?php echo esc_url($permalink); ?>" tabindex="-1" aria-hidden="true">
+                        <?php if ($thumbUrl !== '') : ?>
+                            <img src="<?php echo esc_url($thumbUrl); ?>" alt="" loading="lazy" decoding="async">
+                        <?php else : ?>
+                            <?php echo pa_portal_render_smart_cover(array('title' => get_the_title($p), 'category' => $catLbl), 'artikel', 'Artikel & Edukasi Hukum', $layout !== 'editorial' || $idx > 0); ?>
+                        <?php endif; ?>
+                    </a>
+                    <div class="pa-art-body">
+                        <div class="pa-art-meta">
+                            <span class="pa-art-cat"><?php echo esc_html($catLbl); ?></span>
+                            <span class="pa-art-time"><?php echo esc_html($dateStr); ?> · <?php echo (int) $readMins; ?> mnt baca</span>
+                        </div>
+                        <h3><a href="<?php echo esc_url($permalink); ?>"><?php echo esc_html(get_the_title($p)); ?></a></h3>
+                        <?php if ($excerpt !== '') : ?>
+                            <p><?php echo esc_html($excerpt); ?></p>
+                        <?php endif; ?>
+                    </div>
+                </article>
+            <?php endforeach; ?>
+        </div>
+    </section>
+    <?php
+    return (string) ob_get_clean();
+});
 
 // Shortcode [pa_yurisdiksi_grid]: Peta Wilayah & Tabel Wilayah Yurisdiksi Dikelompokkan per Kecamatan (Merged Cell)
 add_shortcode('pa_yurisdiksi_grid', static function () {
@@ -3927,7 +4234,11 @@ add_action('wp_head', static function () {
 
     echo '<meta name="theme-color" content="#043927" media="(prefers-color-scheme: light)">' . "\n";
     echo '<meta name="theme-color" content="#0b141a" media="(prefers-color-scheme: dark)">' . "\n";
-    echo '<link rel="manifest" href="' . esc_url(home_url('/manifest.webmanifest')) . '">' . "\n";
+    $permStruct = (string) get_option('permalink_structure', '');
+    $manifestHref = ($permStruct === '' || strpos($permStruct, 'index.php') !== false)
+        ? add_query_arg('pa_manifest', '1', home_url('/'))
+        : home_url('/manifest.webmanifest');
+    echo '<link rel="manifest" href="' . esc_url($manifestHref) . '">' . "\n";
     pa_sinova_emit_favicon_tags(pa_sinova_resolve_favicon_meta());
 
     $seoPluginActive = defined('WPSEO_VERSION') || defined('RANK_MATH_VERSION');

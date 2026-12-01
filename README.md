@@ -6,8 +6,8 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 - **Editor Grid Beranda 12 Kolom (*Drag & Resize*), Statistik Perkara 12 Bulan & Daftar Perkara Live SIPP** — seret kotak, tarik sudut atur lebar (`2–12` kolom), edit isi langsung lewat popup modal (Slider Foto, Jadwal Sidang & Live SIPP, **Daftar Perkara Terbaru Live SIPP otomatis dari `sipp_url` tiap satker**, **Statistik Perkara kronologis terbaru–terlama hingga 12 bulan + filter tahun**, **Direktori Putusan Hybrid** RSS MA RI + Putusan Pilihan + *fallback* Live SIPP, **Kustomisasi Kartu Layanan & Direktori Dokumen + HTML Kustom Bebas**, **Pembaruan Cepat Survei Survelag**, **4 Berita Terkini**, Galeri Video, Ucapan & Belasungkawa, hingga **Smart Iframe anti-blocked**).
 - **Kelola Menu & Sub-Menu + Editor Footer Terpadu di Identitas Satker** — ubah nama menu utama, tambah/edit/urutkan sub-menu langsung dari SINOVA Hub, dukung **HTML Kustom Bebas** maupun Iframe per menu, serta atur judul kolom & seluruh tautan footer di satu tempat (**Identitas Satker & Footer**).
 - **Auto-Sync Jadwal Sidang SIPP Web (`list_jadwal_sidang`), Panggilan Ghaib PDF/Drive & Sinkronisasi Pegawai SIMTEPA/SIKEP** — jadwal sidang ditarik otomatis tiap 30 menit lewat WP-Cron (+ Push API HMAC & *fallback* manual), **Panggilan Ghaib** mendukung unggah PDF Media Library maupun tautan Google Drive + modal pratinjau relaas, **Auto-Increment `Urutan` +10** di Data Operasional, serta direktori **Profil Pejabat & Pegawai** & **Bagan Struktur Organisasi (`[pa_struktur_organisasi]`)** terintegrasi **SIMTEPA/SIKEP**.
-- **Cek Pembaruan & Update 1-Klik Langsung dari Header Dashboard SINOVA** — sorot pill versi **`v2.6.5`** di pojok kanan atas untuk melihat ringkasan singkat pembaruan, atau klik untuk cek rilis terbaru dan terapkan pembaruan seluruh 12 modul inti dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun pengaturan**.
-- 👉 **Unduh Plugin Siap Pakai (v2.6.5):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)**
+- **Cek Pembaruan & Update 1-Klik Langsung dari Header Dashboard SINOVA** — sorot pill versi **`v3.0`** (*Canopus*) di pojok kanan atas untuk melihat ringkasan singkat pembaruan, atau klik untuk cek rilis terbaru dan terapkan pembaruan seluruh 12 modul inti dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun pengaturan**.
+- 👉 **Unduh Plugin Siap Pakai (v3.0 — Canopus):** **[Download `pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)** · 📜 **[`CHANGELOG.md`](CHANGELOG.md)** · 🚀 **[Panduan GitHub Releases](docs/RELEASE-NOTES-V3.0-CANOPUS.md)**
 
 ---
 
@@ -36,15 +36,15 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 5. Buka **SINOVA Hub → Identitas Satker & Footer**, lengkapi identitas satker dan tautan footer → **Simpan Identitas & Pengaturan**, lalu buka **SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi** dan klik **`Lengkapi Halaman & Menu (1-Klik)`**.
 6. *(Alternatif mode `mu-plugins`)* Jika ingin memakai folder `mu-plugins`, salin seluruh isi `wordpress-mu-plugins/` (**12 file `.php` + folder `assets/`**) ke `wp-content/mu-plugins/` lalu lakukan langkah 1, 2, 4, dan 5.
 
-### 2. Sudah Install Versi 1.0 → Upgrade ke v2.6.5
+### 2. Sudah Install Versi 1.0 (Altair) → Upgrade ke v3.0 (Canopus)
 *(Cukup 1 kali pindah ke paket Plugin `.zip`, selanjutnya update v2.5 dst. cukup 1 klik dari WP Admin)*
 1. Hapus **5 file `.php` lama** di `wp-content/mu-plugins/` dan hapus isi `wp-content/cache/` (jika ada).
 2. Unduh **[`pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)** → upload lewat **WP Admin → Plugins → Add New → Upload Plugin → Install Now → Activate**.
 3. Buka **SINOVA Hub → Tampilan Beranda → klik `Aktifkan Beranda Dinamis (1-Klik)`**.
 4. Buka **SINOVA Hub → Pengaturan Lanjutan (IT) → Setup Awal, Seeder & Migrasi → klik `Rapikan 6 Menu Resmi`** *(lewati bila memakai Mode Adopsi situs lama)*.
-5. *(Opsional khusus v1.0)* Jika 5 halaman ini (`profil-pegawai`, `agenda-jadwal-persidangan`, `statistik-perkara`, `panggilan-ghaib`, `wilayah-yurisdiksi`) isinya masih teks `[LENGKAPI]`, hapus permanen (*Trash → Empty Trash*) 5 halaman itu saja lalu klik **`Lengkapi Halaman & Menu (1-Klik)`** agar otomatis terisi tabel/kartu dinamis v2.6.5.
+5. *(Opsional khusus v1.0)* Jika 5 halaman ini (`profil-pegawai`, `agenda-jadwal-persidangan`, `statistik-perkara`, `panggilan-ghaib`, `wilayah-yurisdiksi`) isinya masih teks `[LENGKAPI]`, hapus permanen (*Trash → Empty Trash*) 5 halaman itu saja lalu klik **`Lengkapi Halaman & Menu (1-Klik)`** agar otomatis terisi tabel/kartu dinamis v3.0 (tata letak atau menu kustom lain yang sudah diubah tetap aman dan tidak ditimpa).
 
-### 3. Sudah Install Versi 2.0 / 2.1 → Upgrade ke v2.6.5
+### 3. Sudah Install Versi 2.0 – 2.6.5 (Baham) → Upgrade ke v3.0 (Canopus)
 *(6 menu & halaman operasional sudah ada — upgrade hanya 4 langkah singkat)*
 1. Hapus **file `.php` + folder `assets/` lama** di `wp-content/mu-plugins/` dan hapus isi `wp-content/cache/` (jika ada).
 2. Unduh **[`pa-sinova-starter.zip`](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)** → upload lewat **WP Admin → Plugins → Add New → Upload Plugin → Activate**.
@@ -54,13 +54,26 @@ Paket *starter* **gratis & open source** (Lisensi MIT) untuk membangun dan menat
 > *Tetap ingin di mode `mu-plugins`?* Cukup timpa isi `wp-content/mu-plugins/` dengan `wordpress-mu-plugins/` terbaru (**12 file `.php` + folder `assets/`**) dari GitHub, hapus `wp-content/cache/`, aktifkan Beranda Dinamis, lalu klik **`Perbarui Baseline SHA-256`** di **SINOVA Hub → Pengaturan Lanjutan (IT) → Keamanan Akun (MFA), FIM & Update**.
 
 ### 4. Sudah Install Versi 2.2.0 ke Atas → Update 1-Klik dari Header Dashboard SINOVA
-- **Cara Tercepat (v2.5.4+):** Klik **`Perbarui Sekarang`** pada notifikasi pembaruan di WP Admin, atau klik pill versi **`v2.x.x`** di pojok kanan atas **Dashboard SINOVA → `Cek Pembaruan` → `Perbarui ke v2.6.5`**. Seluruh 12 modul inti diperbarui otomatis dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, maupun footer**.
+- **Cara Tercepat (v2.5.4+):** Klik **`Perbarui Sekarang`** pada notifikasi pembaruan di WP Admin, atau klik pill versi **`v2.x.x`** di pojok kanan atas **Dashboard SINOVA → `Cek Pembaruan` → `Perbarui ke v3.0`**. Seluruh 12 modul inti diperbarui otomatis dari GitHub **tanpa mengubah berita, dokumen, identitas satker, menu, tata letak Beranda kustom, maupun footer**.
 - **Mode Plugin `.zip`:** Bisa juga klik **`Perbarui sekarang`** di **WP Admin → Plugins**, atau lewat **SINOVA Hub → Pengaturan Lanjutan (IT) → Keamanan Akun (MFA), FIM & Update**.
-- **Mode `mu-plugins`:** Klik **`Cek Pembaruan`** → **`Update ke v2.6.5`** dari pill versi di header Dashboard SINOVA. Cache HTML, OPcache, dan baseline SHA-256 disegarkan otomatis.
+- **Mode `mu-plugins`:** Klik **`Cek Pembaruan`** → **`Update ke v3.0`** dari pill versi di header Dashboard SINOVA. Cache HTML, OPcache, dan baseline SHA-256 disegarkan otomatis.
 
 ---
 
-## Fitur Unggulan (v2.5.4–v2.6.5): Menu Mobile Elegan, Peta & Merge Kecamatan Yurisdiksi, Dashboard Skor 3D & `Edit with KangDevlp`
+## Peta Generasi Bintang & Kompatibilitas Versi
+
+| Versi Numerik | Codename | Generasi | Catatan Kompatibilitas |
+| :--- | :--- | :--- | :--- |
+| **`v1.x`** | **Altair** | Generasi Fondasi | Versi numerik `1.x` tetap terbaca akurat pada updater tanpa perubahan tag/aset lama |
+| **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Tag lama (`v2.2.0`–`v2.6.5`) dan `.zip` rilis tetap utuh; upgrade 1-klik ke v3.0 non-destruktif |
+| **`v3.0`** *(Sekarang)* | **Canopus** | Generasi Sekarang | Rombak total 4 Zona & perbaikan penuh mobile, hero slider, ukuran berita, CSP Strict & PTA feed |
+| **`v4.0`** *(Mendatang)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas perkara lanjutan, telemetri RUM & audit aksesibilitas otomatis |
+
+> Pemetaan otomatis dilakukan lewat `pa_sinova_version_codename()` dan `pa_sinova_format_version_label()` (`PA_SINOVA_STARTER_CODENAME = 'Canopus'`, `PA_THEME_CODENAME = 'Canopus'`), sehingga situs `v1.x`/`v2.x` otomatis mengenali generasinya tanpa mengubah `Version:` numerik WordPress.
+
+---
+
+## Fitur Unggulan (`v3.0 — Canopus` & Generasi `Baham`): Menu Mobile Kontras, Arsitektur 4 Zona, Peta Yurisdiksi & `Edit with KangDevlp`
 
 Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara visual layaknya *page builder* modern tanpa perlu memasang Elementor yang berat:
 
@@ -77,7 +90,9 @@ Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara
 > - **Pengelola Menu Aman & Dukungan Penuh 3 Tingkat:** Dilengkapi toolbar **`Simpan Cadangan`**, **`Kembalikan ke 6 Menu Default`** (mencadangkan susunan lama otomatis sebelumnya), **`Pulihkan Cadangan Menu`**, pemilih cepat Menu Utama WP, tautan **`Modif Manual WP`**, serta dukungan penataan & rendering **Mega Menu 3 Tingkat** (*Kategori + Sub-Item Lv.3* berindentasi emas di mode Terang & Gelap).
 > - **Pengingat Direktori Komunitas per Rilis (Belum Terdaftar):** Satker yang belum mendaftar otomatis mendapat ajakan 1x setiap kenaikan versi baru (dengan tombol *Tutup (Nanti)*, *Jangan tampilkan lagi*, serta diagnostik bila ping keluar hosting gagal), sementara satker terdaftar tidak terganggu.
 > - **Piagam Tata Kelola, Lisensi Gratis (MIT) & Anti-Penyalahgunaan (Anti-Phishing) (`v2.6.3`):** Kartu tata kelola resmi di tab **Keamanan & Akses** (verifikasi live domain **`.go.id`**, status HTTPS, `/.well-known/security.txt`, jalur eskalasi), kolofon admin, klausul legal footer publik, serta panduan resmi [`docs/PANDUAN-KEAMANAN-WEB-CSP-API.md`](docs/PANDUAN-KEAMANAN-WEB-CSP-API.md) & [`docs/PANDUAN-ADMIN-PA-SINOVA.pdf`](docs/PANDUAN-ADMIN-PA-SINOVA.pdf).
-> - **Pill Versi Tunggal (`v2.6.5`) + Ringkasan Hover + Cek Pembaruan:** Sorot pill versi di pojok kanan atas SINOVA Hub untuk melihat daftar singkat pembaruan, atau klik untuk cek pembaruan dari GitHub (tanpa tulisan versi ganda).
+> - **Pill Versi Tunggal (`v3.0`) + Codename Generasi (`v3.0 — Canopus`) + Cek Pembaruan:** Sorot pill versi di pojok kanan atas SINOVA Hub untuk melihat daftar singkat pembaruan, atau klik untuk cek pembaruan dari GitHub (tanpa tulisan versi ganda).
+> - **Arsitektur 4 Zona + 3 Preset 1-Klik & Cadangan Otomatis:** Atur Beranda lewat preset **`bento_v3`**, **`citizen_v3`**, **`magazine_v3`**, atau **`classic_v2`** di **SINOVA Hub → Tampilan Beranda** dengan pencadangan otomatis sebelum menerapkan preset, **Hero Split Slider** (`hero_slider`), kontrol ukuran & layout **Berita Satker** (`compact`/`normal`/`large`, `grid`/`bento`), feed pusat `[pa_central_feeds]` (MA RI, Badilag, opsional **PTA**), serta Pojok Edukasi `[pa_sinova_articles]`.
+> - **Menu Mobile Solid Kontras Tinggi & Bebas Tumpang Tindih:** Panel drawer *emerald* solid (`#032d20`), tombol hamburger emas kontras tinggi, perluasan sub-menu tanpa menutup drawer, serta perbaikan klik tab MA RI/Badilag pada mode **CSP Strict / Trusted Types** (bebas `innerHTML`).
 > - **Arsip Dokumen Dual-View (*Slot Visual per Modul* & *Daftar Tabel*) + Smart Periode:** Kelola arsip per bidang/modul/tahun layaknya folder dengan tombol **`+ Upload [Periode]`**, pilihan Modul/Tahun/Sub-Kelompok tetap tersimpan saat upload bertahap (`Periode` otomatis maju ke slot berikutnya), peringatan timpa slot, deteksi modul/arsip lama saat *Edit*, serta tombol *Collapse All* & *Tabs Tahun* di halaman laporan publik agar tetap ringkas meskipun sudah ada arsip tahun sebelumnya maupun jadwal 2027.
 > - **Survei SKM, SPAK & SPKP Gabungan + Pembaruan Cepat Survei (`Survelag`):** Mendukung unggah 1 PDF **Laporan Survei Gabungan (SKM, SPAK & SPKP)** maupun file terpisah (kotak SPAK/SPKP kosong otomatis disembunyikan), plus menu **Survei SKM/SPAK/SPKP** di SINOVA Hub yang bisa langsung menempel hasil rekap *Survelag*, konversi skala `0–4` ke `25–100`, menampilkan grafik tren SVG, dan memperbarui kartu survei Beranda sekaligus.
 > - **Bagan Struktur Organisasi (`[pa_struktur_organisasi]`) & Kustomisasi Bebas Beranda/Menu:** Atur bagan struktur (upload gambar dengan *fallback* ilustrasi dummy SVG resmi, otomatis dari data pegawai, atau HTML kustom), edit langsung kartu *Pintasan Layanan* & *Direktori Dokumen* beserta ikon/gambarnya, tempel HTML kustom bebas di blok Beranda & **Sematan Iframe / HTML Menu** tanpa tertimpa saat update GitHub, serta fitur **Auto-Increment `Urutan` (+10)** dan *sticky Jenis* pada Data Operasional.
@@ -161,6 +176,7 @@ Kini setiap **Laman (Pages)** maupun **Postingan (Posts)** dapat didesain secara
 ```text
 ├── dist/pa-sinova-starter.zip             # Paket plugin WordPress siap upload (1-klik)
 ├── version.json                           # Manifest versi untuk Update 1-Klik dari GitHub
+├── CHANGELOG.md                           # Riwayat rilis lintas generasi (Altair -> Baham -> Canopus -> Dubhe)
 ├── wordpress-mu-plugins/                  # 12 file inti PHP + assets/ (CCTV ACO & 6 aset dummy SVG)
 ├── wordpress-plugin-wrapper/              # Pembungkus plugin standar WP + anti-bentrok
 ├── wordpress-templates/                   # Referensi template HTML Beranda
@@ -198,7 +214,7 @@ Untuk membantu pengembang memantau sebaran versi secara sehat dan transparan tan
 
 ## Apresiasi & Kontribusi Satker
 
-Pengembangan dan penyempurnaan pada **PA SINOVA v2.6.5** merupakan hasil masukan berharga, pelaporan kasus lapangan, serta kolaborasi pengujian dari admin dan pengelola IT berbagai satuan kerja Pengadilan Agama, khususnya:
+Pengembangan dan penyempurnaan pada **PA SINOVA v3.0 — Canopus** merupakan hasil masukan berharga, pelaporan kasus lapangan, serta kolaborasi pengujian dari admin dan pengelola IT berbagai satuan kerja Pengadilan Agama, khususnya:
 
 - **PA Jakarta Barat** · **PA Painan** · **PA Mimika** · **PA Talu** · **PA Muara Teweh** · **PA Bintuhan** · **PA Mojokerto** · **PA Sumedang** · serta **seluruh satuan kerja Pengadilan Agama lainnya** di lingkungan Peradilan Agama Mahkamah Agung RI.
 

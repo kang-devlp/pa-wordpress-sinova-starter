@@ -1,20 +1,21 @@
 {
-  "version": "2.6.5",
-  "build": "20261201-4",
+  "version": "3.0",
+  "codename": "Canopus",
+  "build": "20261201-5",
   "released_at": "2026-12-01",
   "requires_php": "8.1",
   "requires_wp": "6.2",
   "tested_wp": "7.0",
   "repo": "kang-devlp/pa-wordpress-sinova-starter",
   "download_url": "https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip",
-  "notice_title": "PA SINOVA v2.6.5 tersedia",
-  "notice_badge": "UPDATE TERSEDIA",
+  "notice_title": "PA SINOVA v3.0 — Canopus tersedia",
+  "notice_badge": "GENERASI v3.0",
   "notice_highlights": [
-    "Menu mobile elegan",
-    "Peta wilayah yurisdiksi",
-    "Tabel kecamatan merge",
-    "Filter radius cepat",
-    "Update security"
+    "Menu mobile kontras & jelas",
+    "Arsitektur Beranda 4 Zona",
+    "Fix tab MA/Badilag Strict CSP",
+    "Slider Hero & ukuran Berita",
+    "100% aman tata letak lama"
   ],
-  "changelog": "v2.6.5: Peningkatan elegan menu & sub-menu mobile (Astra & Block Theme + pencarian cepat), fitur Peta Wilayah Yurisdiksi (tempel link Google Maps/My Maps/iframe/gambar dengan fallback Identitas Satker), serta pengelompokan otomatis Kecamatan pada tabel Wilayah Yurisdiksi (merge cell rowspan + kartu mobile + filter Radius)."
+  "changelog": "v3.0 — Canopus (Generasi Sekarang): Perbaikan menyeluruh menu & sub-menu mobile (kontras emerald solid, tombol hamburger terlihat, perluasan sub-menu tanpa menutup drawer, tanpa tumpang tindih ikon aksesibilitas/ACO), harmonisasi Arsitektur 4 Zona opsional dengan 3 preset 1-klik + cadangan otomatis tanpa menimpa pengaturan satker yang sudah ada, perbaikan klik tab Pengumuman MA RI/Badilag (+ opsi PTA) pada mode CSP Strict / Trusted Types, Slider Media Hero Split, pengatur ukuran kartu Berita Satker (compact/normal/large & grid/bento), serta modul Artikel & Edukasi Hukum ([pa_sinova_articles]) dan [pa_central_feeds]."
 }

@@ -19,7 +19,7 @@ for f in "$PKG_DIR/wordpress-mu-plugins/"*.php; do
 done
 cp "$ROOT_DIR/wordpress-mu-plugins/assets/"* "$PKG_DIR/wordpress-mu-plugins/assets/"
 cp "$ROOT_DIR/wordpress-templates/beranda-blocks-starter.html" "$PKG_DIR/wordpress-templates/"
-cp "$ROOT_DIR/version.json" "$ROOT_DIR/LICENSE" "$ROOT_DIR/README.md" "$PKG_DIR/"
+cp "$ROOT_DIR/version.json" "$ROOT_DIR/LICENSE" "$ROOT_DIR/README.md" "$ROOT_DIR/CHANGELOG.md" "$PKG_DIR/"
 
 rm -f "$OUT_ZIP"
 (cd "$STAGE_DIR" && zip -qr "$OUT_ZIP" pa-sinova-starter)

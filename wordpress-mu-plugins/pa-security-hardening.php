@@ -2,7 +2,7 @@
 /**
  * Plugin Name: PA SINOVA Starter - Security Hardening, Anti-Judol WAF, Rate Limiter, TOTP MFA & Hidden Login
  * Description: Pengamanan berlapis portal Pengadilan Agama: Brute-Force Rate Limiter, TOTP MFA RFC 6238 bawaan, idle timeout 60 menit, kebijakan password kuat, Hidden Login URL 404, OWASP Headers, proteksi folder .htaccess, Anti-Judol WAF, & CAPTCHA login.
- * Version: 2.5.0-starter
+ * Version: 3.0
  */
 
 defined('ABSPATH') || exit;
@@ -185,7 +185,7 @@ add_action('wp_loaded', static function () {
         exit;
     }
 
-    if ($path === 'manifest.webmanifest') {
+    if ($path === 'manifest.webmanifest' || (isset($_GET['pa_manifest']) && $_GET['pa_manifest'] === '1')) {
         if (!headers_sent()) {
             status_header(200);
             if (function_exists('pa_starter_emit_security_headers')) {
