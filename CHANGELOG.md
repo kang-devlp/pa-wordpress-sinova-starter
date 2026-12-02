@@ -1,6 +1,6 @@
-# Changelog — PA SINOVA Starter Kit
+# Changelog — Template Web PA WordPress | SINOVA Edition
 
-Seluruh rilis **PA SINOVA Starter Kit** dikelompokkan ke dalam empat generasi penamaan bintang agar admin satuan kerja maupun pengembang dapat memetakan evolusi sistem dengan jelas tanpa memutus kompatibilitas versi numerik WordPress, auto-updater GitHub, ataupun tag & aset rilis lama.
+Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter`) dikelompokkan ke dalam empat generasi penamaan bintang agar admin satuan kerja maupun pengembang dapat memetakan evolusi sistem dengan jelas tanpa memutus kompatibilitas versi numerik WordPress, auto-updater GitHub, ataupun tag & aset rilis lama.
 
 ## Peta Generasi Bintang
 

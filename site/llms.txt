@@ -1,6 +1,6 @@
-# PA SINOVA Starter Kit — Portal Resmi Pengadilan Agama (WordPress)
+# Template Web PA WordPress | SINOVA Edition
 
-> Starter kit & plugin WordPress gratis & open-source (Lisensi MIT) untuk website resmi Pengadilan Agama di Indonesia sesuai standar SK Dirjen Badilag 2722/2026 dan SK KMA 2-144/2022.
+> Plugin & templat website WordPress kolaboratif (gratis & sumber terbuka, Lisensi MIT) untuk satuan kerja Pengadilan Agama di Indonesia, diselaraskan dengan standar penilaian aplikasi SINOVA Ditjen Badilag (SK Dirjen Badilag 2722/2026) dan SK KMA 2-144/2022.
 
 ## Rilis Aktif
 - Versi: v3.0 — Canopus (Generasi Sekarang · Rombak Total 4 Zona & Mobile-First)
@@ -28,4 +28,4 @@
 - Catatan Rilis v3.0 Canopus: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/RELEASE-NOTES-V3.0-CANOPUS.md
 
 ## Piagam Penggunaan Resmi (.go.id)
-Proyek ini dikembangkan untuk transparansi layanan publik peradilan resmi pada domain `.go.id` dan melarang keras penyalahgunaan untuk phishing, peniruan instansi, maupun komersialisasi tidak sah.
+Templat dan plugin kolaboratif ini ditujukan untuk transparansi layanan publik peradilan resmi pada domain `.go.id` serta melarang keras penyalahgunaan untuk phishing, peniruan instansi, maupun komersialisasi tidak sah.
