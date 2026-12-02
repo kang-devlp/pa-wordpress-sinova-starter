@@ -80,15 +80,48 @@ Dirancang khusus bersama pengelola TI satuan kerja untuk menggantikan situs lama
 
 ---
 
+## Development Roadmap & Continuous Improvement Plan
+
+Pengembangan **Template Web PA WordPress | SINOVA Edition** dirancang berkelanjutan mengikuti kebutuhan nyata operator satuan kerja, standar keterbukaan informasi publik, serta perkembangan keamanan web modern.
+
+### Tahap Aktif — `v3.0 — Canopus` *(Rilis Aktif & Terverifikasi CI)*
+- [x] **Arsitektur Beranda 4 Zona Mobile-First & Drawer Emerald:** Tata letak cepat di layar HP dan 3 preset siap pakai tanpa menimpa pengaturan lama satker.
+- [x] **Optimasi Kecepatan & Discoverability:** Header `X-LiteSpeed-Cache-Control`, `.htaccess` speed rules, GD Auto-WebP otomatis, pemisahan aset CSS/JS `immutable`, *deferred facade* Live SIPP, `/llms.txt`, serta `/sitemap.xml`.
+- [x] **Keamanan Rantai Pasok Rilis (`build 20261203-1`):** Update 1-Klik bertanda tangan kriptografis **Ed25519 + digest SHA-256** tiap berkas, `dist/CHECKSUMS.sha256`, serta [`SECURITY.md`](SECURITY.md).
+- [x] **5 Infografis Edukasi Layanan SVG & Peta URL CSV:** Shortcode **`[pa_sinova_flyer]`** pada halaman layanan utama, templat [`docs/SINOVA-URL-MAP.csv`](docs/SINOVA-URL-MAP.csv), dan ekspor aman *formula injection*.
+- [x] **Kepatuhan Aksesibilitas WCAG 2.2 AA & Pengujian Otomatis:** Pembaruan atribut ARIA/target sentuh `24×24px`, suite uji [`scripts/run-tests.php`](scripts/run-tests.php), serta GitHub Actions CI di PHP 8.2 & 8.3.
+
+### Tahap Berikutnya — `v3.1 – v3.x` *(Penguatan Operasional & Konten)*
+- [ ] **Halaman Arsip Terstruktur (`Tahun → Bulan`):** Indeks arsip khusus untuk Berita, Pengumuman, dan Artikel Hukum agar riwayat publikasi tahunan tetap rapi dan mudah ditelusuri.
+- [ ] **Editor Tempel Tabel Spreadsheet Instan:** Dukungan salin-tempel tabel langsung dari Excel/Google Sheets untuk data panjar biaya, radius panggilan, dan rekap keuangan dengan pemindai otomatis tautan PDF/Drive.
+- [ ] **Cadangan Konfigurasi & Data Terjadwal di SINOVA Hub:** Fitur ekspor/cadangan otomatis pengaturan satker, blok beranda, dan arsip dokumen dengan pengingat penyimpanan *offsite*.
+- [ ] **Profil Otomatis Tingkat Satker (`PA` & `PTA`):** Penyesuaian otomatis indikator kepatuhan 35 kriteria, nomenklatur menu, serta agregasi berita satker di tingkat banding.
+
+### Generasi Masa Depan — `v4.0 — Dubhe` *(Next Major Phase)*
+
+| Pilar Pengembangan `v4.0 — Dubhe` | Sasaran Arsitektur & Manfaat bagi Satker |
+| :--- | :--- |
+| **1. RBAC Granular Khusus Peradilan Agama** | Pemisahan hak akses terdedikasi di WP Admin (**Super Admin TI**, **Operator Kepaniteraan**, **Operator Kesekretariatan**, **Operator Humas/PPID**, dan **Auditor Internal**) sehingga staf bagian dapat mengelola konten tupoksinya dengan aman tanpa membuka akses pengaturan IT/CSP/keamanan sistem. |
+| **2. Interoperabilitas Layanan Peradilan Terpadu** | Penyeragaman skema API tervalidasi (HMAC-SHA256 / konektor *read-only*) untuk sinkronisasi jadwal persidangan, capaian kinerja perkara, direktori aparatur, dan status survei kepuasan layanan secara otomatis serta aman. |
+| **3. Modularisasi Lanjutan & Suite Pengujian Penuh** | Pemecahan lanjutan modul inti ke komponen yang ramping dan terisolasi, perluasan *automated test suite* (unit & integrasi lintas versi PHP `8.2–8.5` dan WordPress), serta dukungan pola blok (*Block Patterns*) modern tanpa memutus data `v3.0`. |
+| **4. Continuous Quality, Aksesibilitas & Web Vitals Monitoring** | Pemeriksaan berkala *Core Web Vitals* nyata, audit otomatis kontras & semantik WCAG 2.2 AA pada tiap konten baru, pendeteksi tautan mati/placeholder terjadwal, serta verifikasi kesiapan produksi berbasis checklist keamanan pemerintah (`.go.id`). |
+
+### Prinsip Continuous Improvement
+1. **Non-Destructive Upgrade (`Zero Overwrite`):** Pembaruan versi tidak pernah menimpa berita, dokumen arsip, menu kustom, maupun tata letak beranda yang sudah disusun satker.
+2. **Gratis, Ringan & Mandiri:** Seluruh komponen tetap berlisensi terbuka **MIT** tanpa ketergantungan pada plugin komersial ataupun CDN eksternal berisiko.
+3. **Verification & Security First:** Setiap rilis melewati *linting*, suite tes otomatis CI, verifikasi checksum `SHA-256`, serta penandatanganan digital **Ed25519**.
+
+---
+
 ## Ringkasan Fitur & Modul Utama
 
 | Pilar Sistem | Kemampuan Kunci yang Tersedia |
 | :--- | :--- |
 | **Builder & Tampilan 4 Zona** | Preset 1-Klik (`Bento v3`, `Citizen First`, `Editorial`, `Klasik v2.6` + cadangan otomatis & tombol pulihkan), Editor Grid Beranda 12 Kolom (*drag & resize*), `Edit with KangDevlp` untuk Pages/Posts, 4 motif watermark daerah, Mode Terang/Gelap, Hero Split Slider + zoom foto gedung & pimpinan, logo PNG transparan menyatu, efek scroll ringan (*GPU-only*). |
 | **Performa & SEO Modern** | Header `X-LiteSpeed-Cache-Control` + aturan `.htaccess` `# BEGIN PA SINOVA SPEED`, GD Auto-WebP (`wp-content/cache/pa-img/`), ekstraksi CSS & JS ter-minifikasi (`pa-ui-*.min.css`, `pa-a11y-*.min.js` `defer`), preload Hero LCP, deferred iframe Live SIPP, `/llms.txt`, & redirect `/sitemap.xml → /wp-sitemap.xml`. |
-| **Audit 35 Kriteria & 23 Modul** | Dasbor Skor 3 Pilar (gauge 3D + ekspor CSV/JSON + deteksi penanda `[LENGKAPI]` & Elementor), pengelolaan LRA/DIPA/LKJiP/LIPA 7/Sisa Panjar/LHKPN, Survei Gabungan SKM/SPAK/SPKP + konverter **Survelag**, Panggilan Ghaib PDF/Drive, Direktori Putusan Hybrid, Wilayah Yurisdiksi (*merge* kecamatan otomatis + Google My Maps), & Profil Pegawai SIMTEPA/SIKEP. |
-| **Kepatuhan Aksesibilitas** | Toolbar Aksesibilitas WCAG 2.2 AA (disleksia, kontras, teks, pembaca suara), Command Palette pencarian cepat `Ctrl+K`, footer tengah ringkas bebas tumpang tindih tombol aksesibilitas, serta header Jadwal Sidang + Live SIPP 1 baris dengan auto-fit `ResizeObserver`. |
-| **Keamanan Tingkat Instansi** | Content Security Policy (`Strict` Nonce / `Compat`), **Trusted Types-friendly** (`0` `innerHTML`), MFA TOTP lokal, Custom Login Slug (404 pada `/wp-login.php`), Rate Limiter, WAF Anti-Judol, Cloudflare Turnstile / CAPTCHA lokal, Anti-AI Crawler Bot 3-Lapis, HMAC-SHA256 REST API, dan File Integrity Monitor (SHA-256). |
+| **Audit 35 Kriteria & 23 Modul** | Dasbor Skor 3 Pilar (gauge 3D + ekspor CSV aman-formula, JSON, & **`SINOVA-URL-MAP.csv`** + deteksi `[LENGKAPI]` & Elementor), pengelolaan LRA/DIPA/LKJiP/LIPA 7/Sisa Panjar/LHKPN, 5 **Infografis Layanan SVG** (`[pa_sinova_flyer]`), Survei SKM/SPAK/SPKP + konverter **Survelag**, Panggilan Ghaib PDF/Drive, Direktori Putusan Hybrid, Wilayah Yurisdiksi (*merge* kecamatan + Google My Maps), & Profil Pegawai SIMTEPA/SIKEP. |
+| **Kepatuhan Aksesibilitas** | Toolbar Aksesibilitas WCAG 2.2 AA (disleksia, kontras, teks, pembaca suara), Command Palette `Ctrl+K`, atribut ARIA & target sentuh penuh (`>= 24×24px`), footer tengah ringkas bebas tumpang tindih tombol aksesibilitas, serta header Jadwal Sidang + Live SIPP 1 baris dengan auto-fit `ResizeObserver`. |
+| **Keamanan Tingkat Instansi** | **Update 1-Klik bertanda tangan kriptografis Ed25519 + SHA-256** (`dist/CHECKSUMS.sha256`), Content Security Policy (`Strict` Nonce / `Compat`), **Trusted Types-friendly** (`0` `innerHTML`), MFA TOTP lokal, Custom Login Slug (404 pada `/wp-login.php`), Rate Limiter, WAF Anti-Judol, Cloudflare Turnstile / CAPTCHA lokal, Anti-AI Crawler Bot 3-Lapis, HMAC-SHA256 REST API, dan File Integrity Monitor (SHA-256). |
 | **Menu & Adopsi Fleksibel** | Kelola Menu & Sub-Menu hingga 3 tingkat (plus tombol *Cadangan*, *Pulihkan*, & *Kembalikan ke 6 Menu Default*), mode Link Luar / Iframe Portal / HTML Kustom Bebas per menu, serta Editor Footer 3 Kolom di **Identitas Satker & Footer**. |
 
 <details>
@@ -96,15 +129,22 @@ Dirancang khusus bersama pengelola TI satuan kerja untuk menggantikan situs lama
 
 ```text
 ├── site/                                  # Landing Page Resmi GitHub Pages (otomatis terdeploy via Actions)
-├── dist/pa-sinova-starter.zip             # Paket plugin WordPress siap upload (1-klik)
-├── version.json                           # Manifest versi untuk Update 1-Klik & sinkronisasi Landing Page
+├── dist/
+│   ├── pa-sinova-starter.zip              # Paket plugin WordPress siap upload (1-klik)
+│   └── CHECKSUMS.sha256                   # Daftar checksum SHA-256 resmi berkas & arsip rilis
+├── version.json                           # Manifest versi + tanda tangan Ed25519 untuk Update 1-Klik
+├── SECURITY.md & CONTRIBUTING.md          # Kebijakan keamanan, verifikasi Ed25519 & panduan kontribusi
 ├── CHANGELOG.md                           # Riwayat rilis lintas generasi (Altair -> Baham -> Canopus -> Dubhe)
-├── wordpress-mu-plugins/                  # 12 modul inti PHP + assets/ (CCTV ACO & 6 aset dummy SVG)
+├── wordpress-mu-plugins/                  # 12 modul inti PHP + assets/ (CCTV ACO, 5 flyer layanan & aset awal SVG)
 ├── wordpress-plugin-wrapper/              # Pembungkus plugin standar WP + anti-bentrok mu-plugins
 ├── wordpress-templates/                   # Referensi template HTML Beranda
-├── scripts/build-plugin-zip.sh            # Skrip pembuat ulang dist/pa-sinova-starter.zip
-├── scripts/sipp-push-example.php          # Contoh skrip push otomatis jadwal sidang dari SIPP lokal
-├── docs/                                  # Buku Panduan Admin (PDF & MD), Panduan CSP/API, Migrasi Joomla
+├── tests/                                 # Suite pengujian otomatis unit & integrasi (PHP 8.2 / 8.3)
+├── scripts/
+│   ├── build-plugin-zip.sh                # Skrip pembuat paket dist/pa-sinova-starter.zip
+│   ├── run-tests.php                      # Runner suite tes otomatis tanpa dependensi eksternal
+│   ├── sign-release.php                   # CLI penandatanganan Ed25519 & verifikasi --verify
+│   └── sipp-push-example.php              # Contoh skrip push otomatis jadwal sidang dari SIPP lokal
+├── docs/                                  # Panduan Admin (PDF & MD), Panduan CSP/API, Migrasi Joomla & SINOVA-URL-MAP.csv
 ├── cloudflare-directory-worker/           # Endpoint & dashboard Cloudflare Workers (Opt-In sukarela)
 └── laravel-sinova-panel/                  # Opsional: integrasi panel internal Laravel + Inertia Vue 3
 ```
@@ -169,6 +209,9 @@ Untuk menjaga dokumentasi ini ringkas dan selalu mutakhir, **pratinjau interakti
 | **[Panduan Resmi Keamanan Web, CSP, HMAC API & Turnstile](docs/PANDUAN-KEAMANAN-WEB-CSP-API.md)** | Markdown (Khusus IT) | Konfigurasi CSP Strict/Compat, daftar izin iframe, 8 endpoint API SIPP, & pemulihan darurat |
 | **[Panduan Migrasi Joomla ke WordPress](docs/PANDUAN-MIGRASI-JOOMLA-KE-WORDPRESS.md)** | Markdown | Satuan kerja yang bermigrasi dari CMS Joomla `1.5 – 5.x` |
 | **[Templat Aturan Server `.htaccess` Hardened](.htaccess.hardened.example)** | Apache / LiteSpeed | Referensi kompresi, blokir file sensitif, Anti-AI Bot, & hardening produksi |
+| **[Daftar Pemetaan URL Baku (`SINOVA-URL-MAP.csv`)](docs/SINOVA-URL-MAP.csv)** | CSV (UTF-8 BOM) | Daftar 35 kriteria & slug URL tetap siap isi untuk pelaporan aplikasi SINOVA |
+| **[Kebijakan Keamanan & Verifikasi Rilis](SECURITY.md)** | Markdown | Pelaporan kerentanan privat, verifikasi Ed25519/SHA-256, & checklist server `.go.id` |
+| **[Panduan Kontribusi & Pengujian (`CONTRIBUTING.md`)](CONTRIBUTING.md)** | Markdown | Peta 12 modul, standar tanpa `innerHTML`, serta perintah pengujian lokal |
 | **[Catatan Rilis Resmi v3.0 — Canopus](docs/RELEASE-NOTES-V3.0-CANOPUS.md)** | Markdown | Sorotan pembaruan, kompatibilitas upgrade dari `v2.6.5`, & roadmap `v4.0` |
 
 ---
