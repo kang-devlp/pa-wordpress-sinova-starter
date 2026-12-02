@@ -1,0 +1,34 @@
+name: PA SINOVA CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test-and-verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php-version: [ '8.2', '8.3' ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP ${{ matrix.php-version }}
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: sodium, gd, mbstring, zip, json
+
+      - name: Lint all PHP files
+        run: |
+          for f in wordpress-plugin-wrapper/*.php wordpress-mu-plugins/*.php scripts/*.php tests/*.php; do
+            php -l "$f" || exit 1
+          done
+
+      - name: Run PA SINOVA automated test suite
+        run: php scripts/run-tests.php
+
+      - name: Verify Ed25519 manifest signature & SHA-256 checksums
+        run: php scripts/sign-release.php --verify

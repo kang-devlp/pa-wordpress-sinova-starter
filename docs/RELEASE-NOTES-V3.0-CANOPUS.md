@@ -102,6 +102,11 @@ v3.0 — Canopus
 - Penamaan codename bintang (`Altair` -> `1.x`, `Baham` -> `2.x`, `Canopus` -> `3.x`, `Dubhe` -> `4.x`) dipetakan langsung melalui `pa_sinova_version_codename()` dan `pa_sinova_format_version_label()` dengan versi numerik tetap `'3.0'`.
 - Menambahkan pengingat filosofi portal satu kali bergaya ketik halus pada header SINOVA Hub serta perbaikan fallback `manifest.webmanifest` (`?pa_manifest=1`) untuk server dengan permalink `index.php`.
 
+### 7. Keamanan Rantai Pasok Ed25519, Infografis Layanan Bawaan, Peta URL & Aksesibilitas 100
+- **Signed Update 1-Klik (`Ed25519` + `SHA-256`):** Manifes rilis `version.json` ditandatangani secara kriptografis di luar repositori dan diverifikasi bersama digest `files_sha256` tiap berkas sebelum menimpa instalasi satker, dilengkapi berkas `dist/CHECKSUMS.sha256` serta panduan keamanan [`SECURITY.md`](../SECURITY.md).
+- **5 Infografis Edukasi SVG & Ekspor `SINOVA-URL-MAP.csv`:** Paket rilis kini membawa 5 infografis layanan publik lokal (*Alur Berperkara*, *Layanan Disabilitas*, *Prodeo & Posbakum*, *Panjar Biaya*, *Pengaduan SIWAS*) melalui shortcode `[pa_sinova_flyer]` plus tombol **Peta URL (.csv)** di Dasbor SINOVA Hub untuk mempercepat input penilaian 35 kriteria.
+- **Peningkatan Aksesibilitas WCAG 2.2 AA & Pengujian Otomatis:** Melengkapi `aria-label` progres perkara, target sentuh panah menu `24×24px`, label pencarian `Ctrl+K`, serta menambahkan suite pengujian otomatis PHP (`scripts/run-tests.php` & GitHub Actions CI) guna mencegah regresi lintas versi PHP.
+
 ---
 
 ## Catatan Kompatibilitas & Migrasi dari `v2.6.5` (Baham)

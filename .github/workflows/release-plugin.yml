@@ -1,4 +1,4 @@
-name: Build Plugin ZIP Release
+name: Build & Verify Signed Plugin Release
 
 on:
   push:
@@ -10,14 +10,27 @@ permissions:
   contents: write
 
 jobs:
-  build-zip:
+  verify-and-release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build pa-sinova-starter.zip
-        run: sh scripts/build-plugin-zip.sh
-      - name: Upload Release Asset (on tag)
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: sodium, gd, mbstring, zip, json
+
+      - name: Run automated tests & verify Ed25519 signature + SHA-256 checksums
+        run: |
+          php scripts/run-tests.php
+          php scripts/sign-release.php --verify
+          sha256sum -c dist/CHECKSUMS.sha256
+
+      - name: Upload Signed Release Assets (on tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/pa-sinova-starter.zip
+          files: |
+            dist/pa-sinova-starter.zip
+            dist/CHECKSUMS.sha256

@@ -1573,12 +1573,12 @@ add_action('astra_render_header_column', static function ($row, $section) {
         $logoUrl = pa_sinova_optimize_local_image_url($logoUrl, 220, 86);
     }
     ?>
-    <button type="button" id="pa-cmdk-open" class="pa-unified-search-btn" aria-haspopup="dialog" aria-label="Cari layanan, dokumen, dan berita">
+    <button type="button" id="pa-cmdk-open" class="pa-unified-search-btn" aria-haspopup="dialog" aria-label="Cari layanan, dokumen, berita">
         <span class="pa-us-left">
             <svg class="pa-us-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
             <span class="pa-us-placeholder">Cari layanan, dokumen, berita...</span>
         </span>
-        <kbd class="pa-us-kbd">Ctrl K</kbd>
+        <kbd class="pa-us-kbd" aria-hidden="true">Ctrl K</kbd>
     </button>
     <?php if ($logoUrl !== '') : ?>
         <a class="pa-header-custom-logo-link" href="<?php echo esc_url(home_url('/')); ?>" aria-label="<?php echo esc_attr($satker); ?>">
@@ -2087,9 +2087,9 @@ body.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .main-header-menu >
     position: static !important;
     width: auto !important;
     height: auto !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    margin: 0 !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
+    margin: 0 -4px 0 0 !important;
     padding: 0 !important;
     line-height: 1 !important;
     flex-shrink: 0 !important;
@@ -4492,7 +4492,7 @@ html[data-pa-nomotion="1"] *::after {
 }
 html[data-pa-nomotion="1"] #pa-aco-float.pa-aco-is-gif .pa-aco-float-img { display: none !important; }
 html[data-pa-nomotion="1"] #pa-aco-float.pa-aco-is-gif .pa-aco-float-static { display: inline-flex; }
-.pa-feeds-section, .pa-news-section, .pa-split-section, .pa-shell-footer {
+.pa-feeds-section, .pa-news-section, .pa-split-section {
     content-visibility: auto;
     contain-intrinsic-size: auto 360px;
 }
@@ -5577,6 +5577,49 @@ html[data-pa-theme="dark"] .pa-cmdk-foot kbd { background: #182a20; border-color
 .pa-prog-wrap { display: flex; align-items: center; gap: 8px; }
 .pa-prog-bar { flex: 1; height: 8px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
 .pa-prog-bar span { display: block; height: 100%; background: linear-gradient(90deg, #056e4f, #C9A227); }
+.pa-flyer-figure {
+    margin: 18px 0 22px;
+    background: var(--pa-surface, #ffffff);
+    border: 1px solid var(--pa-border, #e2e8f0);
+    border-top: 3px solid #C9A227;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 10px 24px -16px rgba(2, 44, 34, 0.28);
+}
+.pa-flyer-link { display: block; line-height: 0; }
+.pa-flyer-link img { width: 100%; height: auto; display: block; }
+.pa-flyer-caption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    padding: 12px 16px;
+    background: var(--pa-soft, #f8fafc);
+    border-top: 1px solid var(--pa-border, #e2e8f0);
+    font-size: 13px;
+    color: var(--pa-text, #1e293b);
+}
+.pa-flyer-caption strong { color: var(--pa-primary, #056e4f); }
+.pa-flyer-dl {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 11px;
+    border-radius: 8px;
+    border: 1px solid #056e4f;
+    background: #ecfdf5;
+    color: #064e3b;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+}
+.pa-flyer-dl:hover,
+.pa-flyer-dl:focus-visible { background: #056e4f; color: #ffffff; text-decoration: none; }
+html[data-pa-theme="dark"] .pa-flyer-figure { background: #13221a; border-color: #284738; }
+html[data-pa-theme="dark"] .pa-flyer-caption { background: #0d1f16; border-top-color: #284738; color: #e6f4ee; }
+html[data-pa-theme="dark"] .pa-flyer-caption strong { color: #E5C158; }
+html[data-pa-theme="dark"] .pa-flyer-dl { background: #183628; border-color: #34d399; color: #d1fae5; }
 
 html[data-pa-theme="dark"] .pa-feed-card,
 html[data-pa-theme="dark"] .pa-pegawai-card,
@@ -6145,12 +6188,12 @@ add_action('wp_body_open', static function () {
                 <p class="pa-shell-brand-sub"><?php echo esc_html($tagline); ?></p>
             </div>
         </a>
-        <button type="button" id="pa-cmdk-open" class="pa-unified-search-btn" aria-haspopup="dialog" aria-label="Cari layanan, dokumen, dan berita">
+        <button type="button" id="pa-cmdk-open" class="pa-unified-search-btn" aria-haspopup="dialog" aria-label="Cari layanan, dokumen, berita">
             <span class="pa-us-left">
                 <svg class="pa-us-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
                 <span class="pa-us-placeholder">Cari layanan, dokumen, berita...</span>
             </span>
-            <kbd class="pa-us-kbd">Ctrl K</kbd>
+            <kbd class="pa-us-kbd" aria-hidden="true">Ctrl K</kbd>
         </button>
     </div>
 </header>

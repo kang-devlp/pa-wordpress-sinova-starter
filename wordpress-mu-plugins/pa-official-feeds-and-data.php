@@ -3299,7 +3299,7 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara'): s
                             <strong><?php echo esc_html((string) $r['title']); ?></strong>
                             <span><?php echo esc_html("{$out}/{$in} ({$pct}%)"); ?></span>
                         </div>
-                        <div class="pa-prog-bar" role="progressbar" aria-valuenow="<?php echo esc_attr((string) $pct); ?>" aria-valuemin="0" aria-valuemax="100"><span style="width:<?php echo esc_attr((string) $pct); ?>%;"></span></div>
+                        <div class="pa-prog-bar" role="progressbar" aria-label="<?php echo esc_attr('Rasio penyelesaian perkara ' . (string) $r['title']); ?>" aria-valuenow="<?php echo esc_attr((string) $pct); ?>" aria-valuemin="0" aria-valuemax="100"><span style="width:<?php echo esc_attr((string) $pct); ?>%;"></span></div>
                     </div>
                 <?php endforeach; ?>
             </div>
