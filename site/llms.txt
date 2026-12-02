@@ -1,0 +1,31 @@
+# PA SINOVA Starter Kit — Portal Resmi Pengadilan Agama (WordPress)
+
+> Starter kit & plugin WordPress gratis & open-source (Lisensi MIT) untuk website resmi Pengadilan Agama di Indonesia sesuai standar SK Dirjen Badilag 2722/2026 dan SK KMA 2-144/2022.
+
+## Rilis Aktif
+- Versi: v3.0 — Canopus (Generasi Sekarang · Rombak Total 4 Zona & Mobile-First)
+- Unduh Plugin Siap Pakai (.zip): https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip
+- Repositori Resmi: https://github.com/kang-devlp/pa-wordpress-sinova-starter
+- Landing Page Resmi: https://kang-devlp.github.io/pa-wordpress-sinova-starter/
+
+## Arsitektur 4 Zona (Non-Destruktif di v3.0)
+1. Zona 1 — Pintasan Layanan Cepat (2 kolom kompak di ponsel, prioritas layanan utama masyarakat).
+2. Zona 2 — Informasi Lokal Satuan Kerja (Berita satker, pengumuman, agenda, jadwal sidang & Live SIPP).
+3. Zona 3 — Kabar Pusat Terintegrasi (RSS resmi Mahkamah Agung RI, Ditjen Badilag, dan PTA).
+4. Zona 4 — Pojok Edukasi & Artikel Hukum (`[pa_sinova_articles]` dalam mode grid/editorial/guide).
+
+## Peta Generasi Bintang
+- v1.x — Altair (Generasi Fondasi)
+- v2.0 – v2.6.5 — Baham (Generasi Penyempurnaan; arsip awal v1.0–v2.3.2 di https://github.com/zhayyn/pa-wordpress-sinova-starter)
+- v3.0 — Canopus (Generasi Sekarang)
+- v4.0 — Dubhe (Generasi Masa Depan / Roadmap)
+
+## Dokumentasi Resmi & Keamanan
+- Buku Panduan Admin (PDF A4, 15 Halaman): https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/docs/PANDUAN-ADMIN-PA-SINOVA.pdf
+- Panduan Admin & Operator (Markdown): https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-ADMIN-PA-SINOVA.md
+- Panduan Keamanan Web, CSP, HMAC API & Turnstile: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-KEAMANAN-WEB-CSP-API.md
+- Panduan Migrasi Joomla ke WordPress: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-MIGRASI-JOOMLA-KE-WORDPRESS.md
+- Catatan Rilis v3.0 Canopus: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/RELEASE-NOTES-V3.0-CANOPUS.md
+
+## Piagam Penggunaan Resmi (.go.id)
+Proyek ini dikembangkan untuk transparansi layanan publik peradilan resmi pada domain `.go.id` dan melarang keras penyalahgunaan untuk phishing, peniruan instansi, maupun komersialisasi tidak sah.

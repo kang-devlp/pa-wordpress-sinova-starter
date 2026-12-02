@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kang-devlp.github.io/pa-wordpress-sinova-starter/sitemap.xml

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Lambang PA SINOVA">
+  <defs>
+    <linearGradient id="paEmerald" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#065f46"/>
+      <stop offset="100%" stop-color="#022c22"/>
+    </linearGradient>
+    <linearGradient id="paGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f3d678"/>
+      <stop offset="100%" stop-color="#b4892a"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#paEmerald)" stroke="url(#paGold)" stroke-width="2.5"/>
+  <path d="M32 13L48 20v12c0 10.5-6.7 19.2-16 22-9.3-2.8-16-11.5-16-22V20l16-7z" fill="none" stroke="url(#paGold)" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M22 31h20M32 21v22M24 38c0 3 3.6 5 8 5s8-2 8-5" fill="none" stroke="#ecfdf5" stroke-width="2" stroke-linecap="round"/>
+  <path d="M32 16.5l1.6 3.7 3.7 1.6-3.7 1.6-1.6 3.7-1.6-3.7-3.7-1.6 3.7-1.6z" fill="url(#paGold)"/>
+</svg>
