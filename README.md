@@ -5,13 +5,13 @@
 **Plugin & Templat Portal WordPress Kolaboratif untuk Website Resmi Pengadilan Agama**  
 Diselaraskan dengan standar penilaian aplikasi **SINOVA Ditjen Badilag (`SK Dirjen Badilag 2722/2026`)** dan keterbukaan informasi publik (**`SK KMA 2-144/2022`**).
 
-[![Versi Aktif](https://img.shields.io/badge/Rilis_Aktif-v3.1_Canopus-064e3b?style=flat-square&logo=wordpress&logoColor=white)](https://github.com/kang-devlp/pa-wordpress-sinova-starter/releases/latest)
+[![Versi Aktif](https://img.shields.io/badge/Rilis_Aktif-v3.1.1_Canopus-064e3b?style=flat-square&logo=wordpress&logoColor=white)](https://github.com/kang-devlp/pa-wordpress-sinova-starter/releases/latest)
 [![WordPress](https://img.shields.io/badge/WordPress-6.2%2B-047857?style=flat-square)](https://wordpress.org/download/)
 [![PHP](https://img.shields.io/badge/PHP-8.1_%E2%80%93_8.4-475569?style=flat-square&logo=php&logoColor=white)](https://github.com/kang-devlp/pa-wordpress-sinova-starter)
 [![Lisensi](https://img.shields.io/badge/Lisensi-MIT_(Gratis)-b4892a?style=flat-square)](LICENSE)
 [![Landing Page](https://img.shields.io/badge/Landing_Page-Live-022c22?style=flat-square&logo=githubpages&logoColor=white)](https://kang-devlp.github.io/pa-wordpress-sinova-starter/)
 
-**[🌐 Buka Landing Page Interaktif](https://kang-devlp.github.io/pa-wordpress-sinova-starter/)** · **[⬇️ Unduh Plugin `v3.1` (.zip)](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)** · **[📘 Panduan Fitur Baru v3.1 (PDF)](docs/PANDUAN-FITUR-BARU-V3.1-CANOPUS.pdf)** · **[📘 Buku Panduan Admin (PDF)](docs/PANDUAN-ADMIN-PA-SINOVA.pdf)** · **[📜 Changelog](CHANGELOG.md)** · **[🚀 Catatan Rilis v3.1](docs/RELEASE-NOTES-V3.1-CANOPUS.md)**
+**[🌐 Buka Landing Page Interaktif (Opsi A · B · C)](https://kang-devlp.github.io/pa-wordpress-sinova-starter/)** · **[⬇️ Unduh Plugin `v3.1.1` (.zip)](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)** · **[📘 Panduan Fitur Baru v3.1.1 (PDF)](docs/PANDUAN-FITUR-BARU-V3.1-CANOPUS.pdf)** · **[📘 Buku Panduan Admin (PDF)](docs/PANDUAN-ADMIN-PA-SINOVA.pdf)** · **[📜 Changelog](CHANGELOG.md)** · **[🚀 Catatan Rilis v3.1.1](docs/RELEASE-NOTES-V3.1-CANOPUS.md)**
 
 </div>
 
@@ -31,7 +31,7 @@ Dirancang khusus bersama pengelola TI satuan kerja untuk menggantikan situs lama
 | :--- | :--- | :--- |
 | **Kecepatan & Beban Hosting** | Query lambat, banyak CSS/JS pemblokir, gambar mentah megabita, iframe SIPP langsung membebani awal muat | **LiteSpeed Cache + Auto-WebP (GD) + Aset Statis `immutable` + Deferred Live SIPP Facade** *(teruji live di `wp.pa-bintuhan.go.id`: TTFB `0,171–0,186 d`, HTML terkompresi `48,9 KB`, seluruh foto lokal terkonversi WebP)* |
 | **Penilaian Aplikasi SINOVA & KIP** | Dokumen tercecer di banyak posting manual; sulit memantau kelengkapan 35 kriteria | **Dasbor Skor 3 Pilar & 35 Kriteria**, 23 modul dokumen terstruktur (`LRA`, `DIPA`, `LKJiP`, `LIPA 7`, `Survei`, dll.), WCAG 2.2 AA, serta `/llms.txt` + `/wp-sitemap.xml` |
-| **Desain Tanpa Plugin Berbayar** | Bergantung pada Elementor Pro atau tema berbayar berulang | **Editor Grid Beranda 12 Kolom + Visual Builder `Edit with KangDevlp`** (drag & drop / double-click) yang dikompilasi menjadi HTML bersih |
+| **Desain Tanpa Plugin Berbayar** | Bergantung pada Elementor Pro atau tema berbayar berulang | **Setara Elementor Pro Gratis: Grid Beranda 12 Kolom + Visual Builder `Edit with KangDevlp` Pro (Tab, Counter, Timeline, Galeri Lightbox, YouTube Playlist, Template 1-Klik) + Sidebar Dinamis Artikel/Laman & Auto-TOC** |
 | **Pengalaman Seluler (Mobile-First)** | Menu HP sering tumpang tindih atau terlalu padat di layar pertama | **Arsitektur Beranda 4 Zona opsional** (Layanan Cepat 2-kolom → Lokal Satker → Kabar Pusat MA/Badilag/PTA → Edukasi Hukum) dengan drawer emerald solid |
 | **Keamanan & Tata Kelola `.go.id`** | Minim proteksi bot AI, XSS/iframe CSP, maupun penyamaran login | **CSP Strict/Compat + Nonce**, HMAC-SHA256 (8 endpoint SIPP), **MFA TOTP**, Cloudflare Turnstile, custom login slug, **Anti-AI Bot 3-Lapis**, & File Integrity Monitor (SHA-256) |
 | **Pembaruan Kolaboratif** | Harus edit kode manual atau bongkar pasang file via FTP setiap revisi | **Update 1-Klik langsung dari GitHub + Rollback otomatis**, non-destruktif terhadap berita, halaman, dokumen, menu, maupun tata letak yang sudah ada |
@@ -55,8 +55,8 @@ Dirancang khusus bersama pengelola TI satuan kerja untuk menggantikan situs lama
 - **Pindah server (WP → WP):** Ekspor dari situs lama lewat **Tools → Export**, lalu impor di situs baru lewat **Tools → Import → WordPress** dengan **wajib mencentang `"Download and import file attachments"`** selagi situs lama masih daring.
 - **Pasca-migrasi:** Pastikan **Settings → Reading → Search Engine Visibility** tidak tercentang agar `/wp-sitemap.xml` dan indeks Google aktif, lalu klik **Bersihkan Cache** di SINOVA Hub.
 
-### 3. Upgrade dari Versi Sebelumnya (`v1.x Altair` atau `v2.x Baham` → `v3.1 Canopus`)
-- **Sudah di `v2.2.0 – v3.0` (Tercepat):** Buka **WP Admin → SINOVA Hub**, klik pill versi di pojok kanan atas → **`Cek Pembaruan` → `Perbarui ke v3.1`** (atau klik *Perbarui Sekarang* di halaman *Plugins*). Seluruh 12 modul inti ter-update otomatis **tanpa menimpa berita, menu, footer, maupun susunan beranda custom** (fitur visual baru bersifat opsional).
+### 3. Upgrade dari Versi Sebelumnya (`v1.x Altair` atau `v2.x Baham` → `v3.1.1 Canopus`)
+- **Sudah di `v2.2.0 – v3.1` (Tercepat):** Buka **WP Admin → SINOVA Hub**, klik pill versi di pojok kanan atas → **`Cek Pembaruan` → `Perbarui ke v3.1.1`** (atau klik *Perbarui Sekarang* di halaman *Plugins*). Seluruh modul inti ter-update otomatis **tanpa menimpa berita, menu, footer, maupun susunan beranda custom** (fitur visual baru bersifat opsional).
 - **Dari `v1.0` atau mode `mu-plugins` lama:** Hapus file `.php` lama di `wp-content/mu-plugins/` (kecuali tetap ingin di mode `mu-plugins`, timpa folder `wordpress-mu-plugins/` lalu klik **`Perbarui Baseline SHA-256`**), unggah **`pa-sinova-starter.zip`**, aktifkan **Beranda Dinamis (1-Klik)**, dan rapikan halaman bila masih bertanda `[LENGKAPI]`.
 
 ### 4. Instalasi Baru (WordPress Kosong — 3 Menit Siap Pakai)
@@ -73,10 +73,10 @@ Dirancang khusus bersama pengelola TI satuan kerja untuk menggantikan situs lama
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal standar SK Dirjen Badilag; versi numerik lama tetap terbaca akurat pada sistem updater |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push HMAC, Wizard Migrasi Joomla, CSP Strict, 3D Audit 35 Kriteria, Peta Yurisdiksi *(v2.0–v2.3.2 di [arsip awal `zhayyn`](https://github.com/zhayyn/pa-wordpress-sinova-starter); v2.4–v2.6.5 berlanjut di `kang-devlp`)* |
-| **`v3.0 – v3.1`** *(Aktif)* | **Canopus** | Generasi Sekarang | Arsitektur Beranda **4 Zona**, Coverflow 3D Pimpinan & Navbar MA opsional, SIMTEPA Plug & Play, Arsip 2027/Triwulan/Bulan Auto-Collapse, Live PTSP 7 Perkara, Berita Adaptif, & Feed Medsos — **100% aman bagi layout lama** |
+| **`v3.0 – v3.1.1`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Coverflow 3D Pimpinan Kompak + Kanal YouTube & Playlist tanpa API Key, Sidebar Dinamis Artikel/Laman + Auto-TOC, Visual Builder Pro (setara Elementor Pro gratis), Pembaca Suara *Klik-Baca*, & **100% aman bagi layout lama** |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan peradilan terpadu lanjutan, telemetri RUM, dan audit aksesibilitas otomatis |
 
-> Pemetaan generasi dikelola melalui `pa_sinova_version_codename()` dan `pa_sinova_format_version_label()` dengan mempertahankan kompatibilitas rilis (`Version: 3.1`, `PA_SINOVA_STARTER_CODENAME = 'Canopus'`), sehingga auto-updater WordPress dan tautan `.zip` rilis lama (`v2.2.0–v3.1`) tetap utuh.
+> Pemetaan generasi dikelola melalui `pa_sinova_version_codename()` dan `pa_sinova_format_version_label()` dengan mempertahankan kompatibilitas rilis (`Version: 3.1.1`, `PA_SINOVA_STARTER_CODENAME = 'Canopus'`), sehingga auto-updater WordPress dan tautan `.zip` rilis lama (`v2.2.0–v3.1.1`) tetap utuh.
 
 ---
 
@@ -203,7 +203,7 @@ Untuk menjaga dokumentasi ini ringkas dan selalu mutakhir, **pratinjau interakti
 
 | Dokumen | Format | Sasaran Pembaca |
 | :--- | :--- | :--- |
-| **[Panduan Fitur Baru & Cara Penggunaan v3.1 — Canopus](docs/PANDUAN-FITUR-BARU-V3.1-CANOPUS.pdf)** | PDF Siap Cetak (A4, 3 Halaman) | Ringkasan fitur baru v3.1 (Live PTSP 5 perkara + ticker, 4 gaya pintasan, widget kategori, SIMTEPA) |
+| **[Panduan Fitur Baru & Cara Penggunaan v3.1.1 — Canopus](docs/PANDUAN-FITUR-BARU-V3.1-CANOPUS.pdf)** | PDF Siap Cetak (A4, 3 Halaman) | Ringkasan fitur baru v3.1.1 (Opsi A/B/C, Coverflow + YouTube Playlist, Sidebar Artikel, Visual Builder Pro, Voice Reader Pro) |
 | **[Buku Panduan Admin Template Web PA WordPress](docs/PANDUAN-ADMIN-PA-SINOVA.pdf)** | PDF Siap Cetak (A4, 15 Halaman) | Admin Website, Humas, Kepaniteraan, Kesekretariatan, & Tim IT |
 | **[Panduan Admin & Operator Web](docs/PANDUAN-ADMIN-PA-SINOVA.md)** | Markdown (8 Bab Lengkap) | Dokumentasi cepat langsung di GitHub (dilengkapi tangkapan layar) |
 | **[Panduan Resmi Keamanan Web, CSP, HMAC API & Turnstile](docs/PANDUAN-KEAMANAN-WEB-CSP-API.md)** | Markdown (Khusus IT) | Konfigurasi CSP Strict/Compat, daftar izin iframe, 8 endpoint API SIPP, & pemulihan darurat |
@@ -239,6 +239,6 @@ Untuk menjaga dokumentasi ini ringkas dan selalu mutakhir, **pratinjau interakti
 
 ## Apresiasi & Kolaborasi Satker
 
-Kemajuan **Template Web PA WordPress | SINOVA Edition (`v3.1 — Canopus`)** tumbuh dari ikhtiar bersama, uji coba lapangan, dan sumbangsih gagasan praktis para admin serta tim TI satuan kerja Pengadilan Agama:
+Kemajuan **Template Web PA WordPress | SINOVA Edition (`v3.1.1 — Canopus`)** tumbuh dari ikhtiar bersama, uji coba lapangan, dan sumbangsih gagasan praktis para admin serta tim TI satuan kerja Pengadilan Agama:
 
 - **PA Bintuhan** · **PA Sumedang** · **PA Mimika** · **PA Kuningan** · **PA Jakarta Barat** · **PA Painan** · **PA Talu** · **PA Muara Teweh** · **PA Mojokerto** · serta seluruh rekan pengelola web Peradilan Agama di bawah naungan **Mahkamah Agung RI** yang turut menyempurnakan portal layanan publik peradilan secara sukarela dan berkelanjutan.

@@ -1032,7 +1032,7 @@ if (!function_exists('pa_sinova_mm_render_fold_controls')) {
     /**
      * Merender kontrol lipat "Atur Target Laman / Kategori / URL / Mode Iframe" secara konsisten.
      */
-    function pa_sinova_mm_render_fold_controls(int $kid, array $kMeta, array $allPages, string $rawUrl = '', array $allCats = array()): void {
+    function pa_sinova_mm_render_fold_controls(int $kid, array $kMeta, array $allPages, string $rawUrl = '', array $allCats = array(), int $parentId = 0, array $parentsList = array()): void {
         $mode     = (string) ($kMeta['mode'] ?? 'default');
         $objId    = (int) ($kMeta['object_id'] ?? 0);
         $isCustom = !empty($kMeta['is_custom']);
@@ -1041,11 +1041,11 @@ if (!function_exists('pa_sinova_mm_render_fold_controls')) {
         $showH    = in_array($mode, array('iframe_only', 'iframe_top'), true);
         $showHtml = ($mode === 'custom_html');
         $summary  = $isCustom && $rawUrl !== '' && $rawUrl !== '#'
-            ? wp_parse_url($rawUrl, PHP_URL_PATH) ?: $rawUrl
+            ? (wp_parse_url($rawUrl, PHP_URL_PATH) ?: $rawUrl)
             : ($kMeta['url'] !== '' ? (wp_parse_url($kMeta['url'], PHP_URL_HOST) ?: $kMeta['url']) : '');
         ?>
         <details class="pa-mm-subfold"<?php echo ($mode !== 'default' && !$isCustom) ? ' open' : ''; ?>>
-            <summary>⚙ Atur Target Laman / Kategori / URL<?php echo $summary !== '' ? ' · ' . esc_html((string) $summary) : ''; ?></summary>
+            <summary>⚙ Target &amp; Sematan<?php echo $summary !== '' ? ' · ' . esc_html((string) $summary) : ''; ?></summary>
             <div class="pa-mm-subfold-body" data-mm-row="<?php echo $kid; ?>">
                 <select name="mm_embed_mode[<?php echo $kid; ?>]" class="pa-mm-mode-sel" data-row="<?php echo $kid; ?>" style="width:100%;font-size:11.5px;">
                     <option value="default" <?php selected($mode, 'default'); ?>>📄 Target Saat Ini (Bawaan)</option>
@@ -1073,6 +1073,16 @@ if (!function_exists('pa_sinova_mm_render_fold_controls')) {
                 <div class="pa-mm-ctl-h" data-row="<?php echo $kid; ?>"<?php echo $showH ? '' : ' hidden'; ?>>
                     <input type="number" name="mm_embed_height[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kMeta['height']); ?>" min="260" max="1400" title="Tinggi iframe (px)" style="width:100%;font-size:11.5px;">
                 </div>
+                <?php if ($parentId > 0 && !empty($parentsList)) : ?>
+                    <div class="pa-mm-ctl-parent" data-row="<?php echo $kid; ?>" style="grid-column:1 / -1;display:flex;align-items:center;gap:6px;font-size:11px;color:#475569;">
+                        <span>Pindah ke Induk:</span>
+                        <select class="pa-mm-reparent-sel" data-row="<?php echo $kid; ?>" style="font-size:11.5px;flex:1;">
+                            <?php foreach ($parentsList as $pOpt) : ?>
+                                <option value="<?php echo (int) $pOpt->ID; ?>" <?php selected($parentId, (int) $pOpt->ID); ?>><?php echo esc_html((string) $pOpt->title); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                <?php endif; ?>
                 <div class="pa-mm-ctl-html" data-row="<?php echo $kid; ?>" style="grid-column:1 / -1;"<?php echo $showHtml ? '' : ' hidden'; ?>>
                     <textarea name="mm_embed_html[<?php echo $kid; ?>]" rows="3" placeholder="Tempel Custom HTML / <iframe> / [shortcode]" style="width:100%;font-family:monospace;font-size:11.5px;"><?php echo esc_textarea((string) ($kMeta['html'] ?? '')); ?></textarea>
                 </div>
@@ -1084,26 +1094,31 @@ if (!function_exists('pa_sinova_mm_render_fold_controls')) {
 
 if (!function_exists('pa_sinova_mm_render_subrow')) {
     /**
-     * Merender satu baris edit sub-menu Level 2 maupun Level 3 tanpa duplikasi markup.
+     * Merender satu baris edit sub-menu Level 2 maupun Level 3 yang mendukung drag & drop.
      */
-    function pa_sinova_mm_render_subrow(object $kd, int $parentId, bool $isLevel3 = false, array $allPages = array(), array $allCats = array()): void {
+    function pa_sinova_mm_render_subrow(object $kd, int $parentId, bool $isLevel3 = false, array $allPages = array(), array $allCats = array(), array $parentsList = array()): void {
         $kid     = (int) $kd->ID;
         $kCustom = ((string) ($kd->type ?? '') === 'custom');
         $kMeta   = pa_sinova_mm_item_mode_badge($kd);
         ?>
-        <div class="pa-mm-row-wrap" data-mm-item="<?php echo $kid; ?>" style="background:<?php echo $isLevel3 ? '#fff' : '#f8fafc'; ?>;padding:7px 9px;border-radius:6px;border:1px solid <?php echo $isLevel3 ? '#dbe3de' : '#e2e8f0'; ?>;">
-            <div style="display:grid;grid-template-columns:1fr <?php echo $kCustom ? '1fr ' : 'auto '; ?>56px auto;gap:6px;align-items:center;">
-                <input type="text" name="mm_title[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->title); ?>" style="font-size:12.5px;width:100%;">
+        <div class="pa-mm-row-wrap <?php echo $isLevel3 ? 'pa-mm-lvl3-item' : 'pa-mm-sub-item'; ?>" data-mm-item="<?php echo $kid; ?>" data-mm-level="<?php echo $isLevel3 ? '3' : '2'; ?>" data-mm-mode="<?php echo esc_attr((string) $kMeta['mode']); ?>">
+            <div class="pa-mm-row-head">
+                <button type="button" class="pa-mm-grip" title="Seret untuk memindahkan posisi atau induk" aria-label="Seret untuk mengurutkan">&#8942;&#8942;</button>
+                <input type="text" class="pa-mm-title-inp" name="mm_title[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->title); ?>" placeholder="Label sub-menu">
                 <?php if ($kCustom) : ?>
-                    <input type="text" name="mm_url[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->url); ?>" style="font-size:11.5px;width:100%;">
+                    <input type="text" class="pa-mm-url-inp" name="mm_url[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->url); ?>" placeholder="https://... atau /slug/">
                 <?php else : ?>
                     <span class="pa-mm-badge" style="background:<?php echo esc_attr($kMeta['bg']); ?>;color:<?php echo esc_attr($kMeta['color']); ?>;"><?php echo esc_html($kMeta['label']); ?></span>
                 <?php endif; ?>
-                <input type="number" name="mm_order[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->menu_order); ?>" title="Urutan" style="width:100%;font-size:12px;">
+                <div class="pa-mm-row-acts">
+                    <button type="button" class="button button-small pa-mm-move-btn" data-dir="-1" title="Geser naik" aria-label="Geser naik">&uarr;</button>
+                    <button type="button" class="button button-small pa-mm-move-btn" data-dir="1" title="Geser turun" aria-label="Geser turun">&darr;</button>
+                    <button type="button" class="button button-small pa-mm-del-btn" data-id="<?php echo $kid; ?>" data-title="<?php echo esc_attr((string) $kd->title); ?>" title="Hapus" style="color:#b91c1c;">&times;</button>
+                </div>
+                <input type="hidden" name="mm_order[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->menu_order); ?>">
                 <input type="hidden" name="mm_parent[<?php echo $kid; ?>]" value="<?php echo $parentId; ?>">
-                <button type="button" class="button button-small pa-mm-del-btn" data-id="<?php echo $kid; ?>" data-title="<?php echo esc_attr((string) $kd->title); ?>" style="color:#b91c1c;">&times;</button>
             </div>
-            <?php pa_sinova_mm_render_fold_controls($kid, $kMeta, $allPages, (string) ($kd->url ?? ''), $allCats); ?>
+            <?php pa_sinova_mm_render_fold_controls($kid, $kMeta, $allPages, (string) ($kd->url ?? ''), $allCats, $isLevel3 ? 0 : $parentId, $parentsList); ?>
         </div>
         <?php
     }
@@ -1163,19 +1178,47 @@ if (!function_exists('pa_sinova_mm_render_iframe_row')) {
 }
 
 if (!function_exists('pa_sinova_mm_render_tab')) {
-    function pa_sinova_mm_render_tab(): void {
+    function pa_sinova_mm_render_tab(string $initialSubTab = 'tree'): void {
+        $subTab    = in_array($initialSubTab, array('tree', 'iframes'), true) ? $initialSubTab : 'tree';
         $menu      = pa_sinova_mm_get_primary_menu();
         $allMenus  = wp_get_nav_menus();
         $backup    = get_option('pa_sinova_menu_backup_v1', array());
         $hasBackup = is_array($backup) && !empty($backup['items']);
-        $ifrTabUrl = admin_url('admin.php?page=pa-sinova-starter&tab=iframes');
+        $testedUrl = isset($_POST['ifr_test_url_val']) ? trim(wp_unslash((string) $_POST['ifr_test_url_val'])) : '';
+        if (isset($_POST['pa_sinova_action']) && strpos((string) $_POST['pa_sinova_action'], 'ifr_') === 0) {
+            $subTab = 'iframes';
+        }
         ?>
         <style>
-            .pa-mm-safetybar{background:#fff;border:1px solid #d5dfd9;border-left:4px solid #043927;border-radius:10px;padding:13px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
-            .pa-mm-safety-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+            .pa-mm-shell{display:grid;grid-template-columns:1fr;gap:14px}
+            .pa-mm-safetybar{background:#fff;border:1px solid #d5dfd9;border-left:4px solid #056e4f;border-radius:10px;padding:12px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+            .pa-mm-safety-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+            .pa-mm-segtabs{display:flex;flex-wrap:wrap;gap:6px;background:#e2ebe6;padding:5px;border-radius:10px;align-items:center}
+            .pa-mm-segtab{border:0;background:transparent;color:#123d30;font-weight:700;font-size:12.5px;padding:8px 14px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .15s}
+            .pa-mm-segtab.is-active{background:#fff;color:#043927;box-shadow:0 2px 6px rgba(2,44,34,.1)}
+            .pa-mm-toolbar{background:#fff;border:1px solid #d5dfd9;border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+            .pa-mm-add-card{background:#fff;border:1px solid #cbd5e1;border-top:3px solid #ff9900;border-radius:10px;padding:14px 16px}
             .pa-mm-add-grid{display:grid;grid-template-columns:1fr 1fr 1fr 1.2fr 1fr auto;gap:10px;align-items:end}
             @media(max-width:1180px){.pa-mm-add-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
             @media(max-width:640px){.pa-mm-add-grid{grid-template-columns:1fr}}
+            .pa-mm-tree-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px;align-items:start}
+            @media(max-width:520px){.pa-mm-tree-grid{grid-template-columns:1fr}}
+            .pa-mm-parent-card{background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:12px 14px;transition:border-color .15s,box-shadow .15s,opacity .15s}
+            .pa-mm-parent-card.is-dragging,.pa-mm-sub-wrap.is-dragging,.pa-mm-lvl3-item.is-dragging{opacity:.48;border-style:dashed}
+            .pa-mm-drop-target{outline:2px dashed #ff9900;outline-offset:2px;background:#fffbeb !important}
+            .pa-mm-phead{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;margin-bottom:6px}
+            .pa-mm-grip{cursor:grab;border:1px solid #cbd5e1;background:#f8fafc;color:#475569;border-radius:6px;padding:4px 7px;font-size:12px;line-height:1;font-weight:900;user-select:none}
+            .pa-mm-grip:hover{border-color:#056e4f;color:#056e4f;background:#ecfdf5}
+            .pa-mm-grip:active{cursor:grabbing}
+            .pa-mm-children-list{border-top:1px dashed #cbd5e1;margin-top:8px;padding-top:8px;display:flex;flex-direction:column;gap:7px;min-height:28px;border-radius:6px}
+            .pa-mm-sub-wrap{display:flex;flex-direction:column;gap:5px}
+            .pa-mm-sub-item{background:#f8fafc;padding:7px 9px;border-radius:7px;border:1px solid #e2e8f0}
+            .pa-mm-lvl3-item{background:#fff;padding:6px 8px;border-radius:6px;border:1px solid #dbe3de}
+            .pa-mm-row-head{display:grid;grid-template-columns:auto minmax(110px,1fr) auto auto;gap:6px;align-items:center}
+            .pa-mm-row-acts{display:inline-flex;gap:3px;align-items:center}
+            .pa-mm-title-inp{font-size:12.5px;width:100%}
+            .pa-mm-url-inp{font-size:11.5px;width:100%}
+            @media(max-width:640px){.pa-mm-row-head{grid-template-columns:auto 1fr auto}.pa-mm-url-inp,.pa-mm-badge{grid-column:2 / 4}}
             .pa-mm-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap}
             .pa-mm-subfold{margin-top:4px;font-size:11.5px;color:#475569}
             .pa-mm-subfold summary{cursor:pointer;color:#056e4f;font-weight:700;list-style:none;display:inline-flex;align-items:center;gap:4px}
@@ -1183,22 +1226,25 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
             .pa-mm-subfold-body{margin-top:6px;padding:8px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;display:grid;grid-template-columns:1fr 1.2fr 64px;gap:6px;align-items:center}
             .pa-mm-ctl-page,.pa-mm-ctl-cat,.pa-mm-ctl-url{grid-column:2 / 3}
             @media(max-width:640px){.pa-mm-subfold-body{grid-template-columns:1fr}.pa-mm-ctl-page,.pa-mm-ctl-cat,.pa-mm-ctl-url{grid-column:auto}}
-            .pa-mm-lvl3-wrap{margin-top:6px;margin-left:14px;padding-left:10px;border-left:2px solid rgba(201,162,39,.6);display:flex;flex-direction:column;gap:6px}
-            .pa-mm-lvl3-lbl{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#8a6d14}
+            .pa-mm-lvl3-wrap{margin-left:16px;padding-left:10px;border-left:2px solid #ff9900;display:flex;flex-direction:column;gap:5px}
+            .pa-mm-lvl3-lbl{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#64748b}
+            .pa-ifr-grid{display:grid;grid-template-columns:1fr 1fr 1.3fr 84px auto;gap:10px;align-items:end}
+            @media(max-width:1100px){.pa-ifr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+            @media(max-width:640px){.pa-ifr-grid{grid-template-columns:1fr}}
+            .pa-ifr-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+            .pa-ifr-tbl th{background:#f1f5f9;color:#043927;text-align:left;padding:9px 10px;border-bottom:2px solid #cbd5e1;font-size:12px}
+            .pa-ifr-tbl td{padding:8px 10px;border-bottom:1px solid #e2e8f0;vertical-align:middle}
+            .pa-ifr-parent-row td{background:#f8fbf9;font-weight:800;color:#043927}
         </style>
-        <div style="display:grid;grid-template-columns:1fr;gap:18px;">
+        <div class="pa-mm-shell">
             <div class="pa-mm-safetybar">
-                <div>
-                    <div style="font-size:13.5px;font-weight:800;color:#043927;display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
-                        <span>Pengaman &amp; Pemulihan Struktur Menu</span>
-                        <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Bebas berkreasi mengubah menu dari sini atau Customizer WP. Sebelum mereset ke 6 Menu Default, sistem otomatis mencadangkan susunan lama Anda agar tetap bisa dipulihkan kapan saja.', 'Info Pemulihan Menu') : ''; ?>
-                    </div>
-                    <div style="font-size:12px;color:#475569;margin-top:3px;">
-                        Menu terpasang saat ini: <strong><?php echo esc_html($menu instanceof WP_Term ? $menu->name : 'Belum terpasang'); ?></strong>
-                        <?php if ($hasBackup) : ?>
-                            &middot; Cadangan tersimpan: <strong><?php echo esc_html((string) ($backup['menu_name'] ?? 'Menu')); ?></strong> (<?php echo (int) ($backup['count'] ?? count($backup['items'])); ?> item, <?php echo esc_html((string) ($backup['saved_at'] ?? '-')); ?>)
-                        <?php endif; ?>
-                    </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong style="font-size:13.5px;color:#043927;">Pengelola Menu, Sub-Menu &amp; Sematan</strong>
+                    <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Seret tombol titik (⋮⋮) untuk mengurutkan menu induk maupun memindahkan sub-menu ke kategori induk lain. Sebelum mereset ke 6 Menu Default, susunan lama otomatis dicadangkan.', 'Cara Pakai Menu Manager') : ''; ?>
+                    <span class="pa-mm-badge" style="background:#ecfdf5;color:#065f46;"><?php echo esc_html($menu instanceof WP_Term ? $menu->name : 'Belum terpasang'); ?></span>
+                    <?php if ($hasBackup) : ?>
+                        <span class="pa-mm-badge" style="background:#f1f5f9;color:#475569;">Cadangan: <?php echo esc_html((string) ($backup['saved_at'] ?? '-')); ?></span>
+                    <?php endif; ?>
                 </div>
                 <div class="pa-mm-safety-acts">
                     <?php if (is_array($allMenus) && count($allMenus) > 1) : ?>
@@ -1207,159 +1253,301 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                             <input type="hidden" name="pa_sinova_action" value="mm_switch_primary">
                             <select name="mm_switch_menu_id" aria-label="Pilih Menu Utama WP" style="font-size:12px;">
                                 <?php foreach ($allMenus as $mn) : ?>
-                                    <option value="<?php echo esc_attr((string) $mn->term_id); ?>" <?php selected($menu instanceof WP_Term ? (int) $menu->term_id : 0, (int) $mn->term_id); ?>><?php echo esc_html((string) $mn->name); ?></option>
+                                    <option value="<?php echo esc_attr((string) $mn->term_id); ?>" <?php selected($menu instanceof WP_Term ? (int) $mn->term_id : 0, (int) $mn->term_id); ?>><?php echo esc_html((string) $mn->name); ?></option>
                                 <?php endforeach; ?>
                             </select>
-                            <button type="submit" class="button button-secondary button-small">Pakai Menu Ini</button>
+                            <button type="submit" class="button button-secondary button-small">Pakai</button>
                         </form>
                     <?php endif; ?>
                     <?php if ($menu instanceof WP_Term) : ?>
                         <form method="post" style="margin:0;">
                             <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                             <input type="hidden" name="pa_sinova_action" value="mm_backup_now">
-                            <button type="submit" class="button button-secondary button-small">&#128190; Simpan Cadangan</button>
+                            <button type="submit" class="button button-secondary button-small">Cadangkan</button>
                         </form>
                     <?php endif; ?>
-                    <form method="post" style="margin:0;" onsubmit="return confirm('Kembalikan tampilan navigasi ke 6 Menu Default PA SINOVA? Menu Anda sekarang akan dicadangkan otomatis terlebih dahulu (halaman/berita tetap aman).');">
+                    <form method="post" style="margin:0;" onsubmit="return confirm('Kembalikan tampilan navigasi ke 6 Menu Default PA SINOVA? Susunan saat ini otomatis dicadangkan.');">
                         <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                         <input type="hidden" name="pa_sinova_action" value="mm_reset_default">
-                        <button type="submit" class="button button-secondary button-small">&#8634; Kembalikan ke 6 Menu Default</button>
+                        <button type="submit" class="button button-secondary button-small">↺ 6 Menu Default</button>
                     </form>
                     <?php if ($hasBackup) : ?>
-                        <form method="post" style="margin:0;" onsubmit="return confirm('Pulihkan susunan menu dari cadangan terakhir? Menu saat ini akan digantikan oleh isi cadangan.');">
+                        <form method="post" style="margin:0;" onsubmit="return confirm('Pulihkan susunan menu dari cadangan terakhir?');">
                             <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                             <input type="hidden" name="pa_sinova_action" value="mm_restore_backup">
-                            <button type="submit" class="button button-primary button-small">&#8617; Pulihkan Cadangan Menu</button>
+                            <button type="submit" class="button button-primary button-small">Pulihkan Cadangan</button>
                         </form>
                     <?php endif; ?>
-                    <a href="<?php echo esc_url(admin_url('nav-menus.php')); ?>" class="button button-secondary button-small" title="Buka editor drag &amp; drop standar WordPress">&#9881; Modif Manual WP &#8599;</a>
+                    <a href="<?php echo esc_url(admin_url('nav-menus.php')); ?>" class="button button-secondary button-small">WP Native &#8599;</a>
                 </div>
             </div>
-        <?php
-        if (!$menu) {
-            echo '<div class="notice notice-warning inline"><p>Menu utama belum terpasang. Klik <strong>Kembalikan ke 6 Menu Default</strong> di atas atau jalankan <strong>Seeder 1-Klik</strong> di Pengaturan Lanjutan (IT) → Setup Awal, Seeder &amp; Migrasi.</p></div></div>';
-            return;
-        }
-        $grouped  = pa_sinova_mm_grouped_items((int) $menu->term_id);
-        $parents  = $grouped['parents'];
-        $children = $grouped['children'];
-        $pages    = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
-        $cats     = get_categories(array('hide_empty' => false, 'orderby' => 'name', 'order' => 'ASC'));
-        ?>
-            <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #C9A227;border-radius:10px;padding:16px 18px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-                    <h2 style="margin:0;color:#056e4f;font-size:16px;">
-                        + Tambah Menu Utama / Sub-Menu Baru
-                        <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Pilih Menu Induk (atau Sub-Menu untuk menambah Level 3), lalu pilih apakah menu akan membuka Laman WP, Link Langsung, atau langsung dibuatkan Halaman Iframe Portal (Anti-Block ✨).', 'Info Tambah Menu') : ''; ?>
-                    </h2>
+
+            <?php
+            if (!$menu) {
+                echo '<div class="notice notice-warning inline"><p>Menu utama belum terpasang. Klik <strong>↺ 6 Menu Default</strong> di atas atau jalankan Seeder 1-Klik pada Pengaturan Lanjutan (IT).</p></div></div>';
+                return;
+            }
+            $grouped  = pa_sinova_mm_grouped_items((int) $menu->term_id);
+            $parents  = $grouped['parents'];
+            $children = $grouped['children'];
+            $pages    = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
+            $cats     = get_categories(array('hide_empty' => false, 'orderby' => 'name', 'order' => 'ASC'));
+            ?>
+
+            <div class="pa-mm-segtabs" role="tablist" aria-label="Mode Pengelolaan Menu">
+                <button type="button" role="tab" class="pa-mm-segtab<?php echo $subTab === 'tree' ? ' is-active' : ''; ?>" data-mm-subtab="tree" aria-selected="<?php echo $subTab === 'tree' ? 'true' : 'false'; ?>">🔀 Susun Menu &amp; Sub-Menu (Drag &amp; Drop)</button>
+                <button type="button" role="tab" class="pa-mm-segtab<?php echo $subTab === 'iframes' ? ' is-active' : ''; ?>" data-mm-subtab="iframes" aria-selected="<?php echo $subTab === 'iframes' ? 'true' : 'false'; ?>">🖥 Sematan Iframe &amp; Uji URL</button>
+            </div>
+
+            <div id="pa-mm-pane-tree"<?php echo $subTab === 'tree' ? '' : ' hidden'; ?>>
+                <div class="pa-mm-toolbar" style="margin-bottom:12px;">
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                        <span style="padding:3px 10px;border-radius:999px;background:#ecfdf5;color:#065f46;font-size:11.5px;font-weight:700;">Menu Aktif: <?php echo esc_html($menu->name); ?></span>
-                        <a href="<?php echo esc_url($ifrTabUrl); ?>" class="button button-secondary button-small">🖥 Buka Menu Sematan Iframe →</a>
+                        <input type="search" id="pa-mm-search" placeholder="Cari menu atau sub-menu..." aria-label="Cari menu" style="min-width:210px;">
+                        <button type="button" id="pa-mm-toggle-add" class="button" aria-expanded="false" aria-controls="pa-mm-add-drawer">+ Tambah Menu / Iframe</button>
                     </div>
+                    <button type="submit" form="pa-mm-save-form" class="button button-primary">Simpan Semua Perubahan Menu</button>
                 </div>
-                <form method="post" class="pa-mm-add-grid">
+
+                <div id="pa-mm-add-drawer" class="pa-mm-add-card" hidden style="margin-bottom:14px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                        <strong style="color:#043927;font-size:14px;">Tambah Menu Utama / Sub-Menu Baru <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Pilih Menu Induk atau Sub-Menu Lv.2, lalu hubungkan ke Laman WP, Link Langsung, atau langsung buat Laman Iframe Portal anti-blokir.', 'Info Tambah Menu') : ''; ?></strong>
+                        <button type="button" id="pa-mm-close-add" class="button button-small">&times; Tutup</button>
+                    </div>
+                    <form method="post" class="pa-mm-add-grid">
+                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                        <input type="hidden" name="pa_sinova_action" value="mm_add_item">
+                        <div>
+                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Posisi Menu</label>
+                            <select name="mm_new_parent" style="width:100%;">
+                                <?php pa_sinova_mm_render_parent_options($parents, $children); ?>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Laman WP</label>
+                            <select name="mm_new_page_id" style="width:100%;">
+                                <option value="0">-- Buat Baru / URL --</option>
+                                <?php foreach ($pages as $pg) : ?>
+                                    <option value="<?php echo esc_attr((string) $pg->ID); ?>"><?php echo esc_html($pg->post_title); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Label Menu</label>
+                            <input type="text" name="mm_new_title" placeholder="Contoh: Statistik Capaian" style="width:100%;">
+                        </div>
+                        <div>
+                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">URL Tujuan / Iframe</label>
+                            <input type="text" name="mm_new_url" placeholder="https://capaian.pa-...go.id/..." style="width:100%;">
+                        </div>
+                        <div>
+                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Cara Buka</label>
+                            <select name="mm_new_open_mode" style="width:100%;">
+                                <option value="normal">Normal (Laman / Link)</option>
+                                <option value="iframe">🖥 Iframe Portal</option>
+                            </select>
+                        </div>
+                        <div>
+                            <button type="submit" class="button button-primary">+ Tambah</button>
+                        </div>
+                    </form>
+                </div>
+
+                <form method="post" id="pa-mm-save-form">
                     <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
-                    <input type="hidden" name="pa_sinova_action" value="mm_add_item">
-                    <div>
-                        <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Posisi Menu</label>
-                        <select name="mm_new_parent" style="width:100%;">
-                            <?php pa_sinova_mm_render_parent_options($parents, $children); ?>
-                        </select>
+                    <input type="hidden" name="pa_sinova_action" value="mm_save_all">
+                    <input type="hidden" name="mm_payload_json" id="pa-mm-payload-json" value="">
+
+                    <div id="pa-mm-tree" class="pa-mm-tree-grid">
+                        <?php foreach ($parents as $pr) :
+                            $pid      = (int) $pr->ID;
+                            $kids     = $children[$pid] ?? array();
+                            $isCustom = ((string) $pr->type === 'custom');
+                            $pMeta    = pa_sinova_mm_item_mode_badge($pr);
+                        ?>
+                            <div class="pa-mm-row-wrap pa-mm-parent-card" data-mm-item="<?php echo $pid; ?>" data-mm-level="1">
+                                <div class="pa-mm-phead">
+                                    <button type="button" class="pa-mm-grip" title="Seret untuk mengurutkan menu induk" aria-label="Seret menu induk">&#8942;&#8942;</button>
+                                    <input type="text" name="mm_title[<?php echo $pid; ?>]" value="<?php echo esc_attr((string) $pr->title); ?>" style="font-weight:800;color:#043927;width:100%;">
+                                    <div class="pa-mm-row-acts">
+                                        <button type="button" class="button button-small pa-mm-move-parent" data-dir="-1" title="Geser kiri / atas">&larr;</button>
+                                        <button type="button" class="button button-small pa-mm-move-parent" data-dir="1" title="Geser kanan / bawah">&rarr;</button>
+                                        <button type="button" class="button button-small pa-mm-del-btn" data-id="<?php echo $pid; ?>" data-title="<?php echo esc_attr((string) $pr->title); ?>" style="color:#b91c1c;" title="Hapus">&times;</button>
+                                    </div>
+                                    <input type="hidden" name="mm_order[<?php echo $pid; ?>]" value="<?php echo esc_attr((string) $pr->menu_order); ?>">
+                                    <input type="hidden" name="mm_parent[<?php echo $pid; ?>]" value="0">
+                                </div>
+                                <?php if ($isCustom) : ?>
+                                    <input type="text" name="mm_url[<?php echo $pid; ?>]" value="<?php echo esc_attr((string) $pr->url); ?>" placeholder="URL menu utama" style="width:100%;font-size:12px;margin-bottom:4px;color:#475569;">
+                                <?php endif; ?>
+                                <?php pa_sinova_mm_render_fold_controls($pid, $pMeta, $pages, (string) ($pr->url ?? ''), $cats, 0, array()); ?>
+
+                                <div class="pa-mm-children-list" data-mm-parent-box="<?php echo $pid; ?>">
+                                    <?php if (!empty($kids)) : ?>
+                                        <?php foreach ($kids as $kd) :
+                                            $kid       = (int) $kd->ID;
+                                            $grandkids = $children[$kid] ?? array();
+                                        ?>
+                                            <div class="pa-mm-sub-wrap" data-mm-subwrap="<?php echo $kid; ?>">
+                                                <?php pa_sinova_mm_render_subrow($kd, $pid, false, $pages, $cats, $parents); ?>
+                                                <?php if (!empty($grandkids)) : ?>
+                                                    <div class="pa-mm-lvl3-wrap" data-mm-lvl3-box="<?php echo $kid; ?>">
+                                                        <span class="pa-mm-lvl3-lbl">Sub-Menu Lv.3 &ldquo;<?php echo esc_html((string) $kd->title); ?>&rdquo;</span>
+                                                        <?php foreach ($grandkids as $gk) {
+                                                            pa_sinova_mm_render_subrow($gk, $kid, true, $pages, $cats, array());
+                                                        } ?>
+                                                    </div>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    <?php else : ?>
+                                        <div class="pa-mm-empty-drop" style="font-size:11.5px;color:#94a3b8;font-style:italic;padding:4px 0;">Seret sub-menu ke sini atau tambah lewat tombol di atas.</div>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
                     </div>
-                    <div>
-                        <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Laman WP (Opsional)</label>
-                        <select name="mm_new_page_id" style="width:100%;">
-                            <option value="0">-- Buat Baru / Link URL --</option>
-                            <?php foreach ($pages as $pg) : ?>
-                                <option value="<?php echo esc_attr((string) $pg->ID); ?>"><?php echo esc_html($pg->post_title); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div>
-                        <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Label Menu</label>
-                        <input type="text" name="mm_new_title" placeholder="Contoh: Statistik Capaian" style="width:100%;">
-                    </div>
-                    <div>
-                        <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">URL Tujuan / Link Iframe</label>
-                        <input type="text" name="mm_new_url" placeholder="https://capaian.pa-...go.id/..." style="width:100%;">
-                    </div>
-                    <div>
-                        <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Cara Buka Tujuan</label>
-                        <select name="mm_new_open_mode" style="width:100%;">
-                            <option value="normal">Normal (Laman / Link Luar)</option>
-                            <option value="iframe">🖥 Iframe Portal (Anti-Block)</option>
-                        </select>
-                    </div>
-                    <div>
-                        <button type="submit" class="button button-primary">+ Tambah</button>
-                    </div>
+                </form>
+
+                <form method="post" id="pa-mm-del-form" style="display:none;">
+                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                    <input type="hidden" name="pa_sinova_action" value="mm_delete_item">
+                    <input type="hidden" name="mm_delete_id" id="pa-mm-del-id" value="0">
                 </form>
             </div>
 
-            <form method="post" id="pa-mm-save-form">
-                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
-                <input type="hidden" name="pa_sinova_action" value="mm_save_all">
-                <input type="hidden" name="mm_payload_json" id="pa-mm-payload-json" value="">
-                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-                    <h2 style="margin:0;color:#056e4f;font-size:16px;">
-                        Struktur Menu Utama &amp; Sub-Menu (<?php echo count($parents); ?> Induk)
-                        <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Ubah nama menu, urutan, atau klik "⚙ Atur Target Laman / URL / Iframe" pada menu/sub-menu untuk mengarahkan ke Laman WP lain, URL baru, Tab Baru, maupun Iframe Portal.', 'Info Edit Menu') : ''; ?>
-                    </h2>
-                    <button type="submit" class="button button-primary button-large">Simpan Semua Perubahan Menu</button>
-                </div>
+            <div id="pa-mm-pane-iframes"<?php echo $subTab === 'iframes' ? '' : ' hidden'; ?> style="display:<?php echo $subTab === 'iframes' ? 'grid' : 'none'; ?>;grid-template-columns:1fr;gap:14px;">
+                <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #ff9900;border-radius:10px;padding:16px 18px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+                        <strong style="color:#056e4f;font-size:15px;display:inline-flex;align-items:center;gap:6px;">
+                            + Buat Menu / Sub-Menu Iframe Portal
+                            <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Otomatis mengizinkan domain di Content Security Policy (CSP) halaman dan menampilkan Smart Iframe Fallback bila server tujuan membatasi frame.', 'Info Menu Iframe') : ''; ?>
+                        </strong>
+                        <span class="pa-mm-badge" style="background:#dcfce7;color:#14532d;">🛡 Auto CSP *.go.id</span>
+                    </div>
 
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:14px;">
-                    <?php foreach ($parents as $pr) :
-                        $pid      = (int) $pr->ID;
-                        $kids     = $children[$pid] ?? array();
-                        $isCustom = ((string) $pr->type === 'custom');
-                        $pMeta    = pa_sinova_mm_item_mode_badge($pr);
-                    ?>
-                        <div class="pa-mm-row-wrap" data-mm-item="<?php echo $pid; ?>" style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:14px 16px;">
-                            <div style="display:grid;grid-template-columns:1fr 64px auto;gap:8px;align-items:center;margin-bottom:8px;">
-                                <input type="text" name="mm_title[<?php echo $pid; ?>]" value="<?php echo esc_attr((string) $pr->title); ?>" style="font-weight:800;color:#043927;width:100%;">
-                                <input type="number" name="mm_order[<?php echo $pid; ?>]" value="<?php echo esc_attr((string) $pr->menu_order); ?>" title="Urutan" style="width:100%;">
-                                <button type="button" class="button button-small pa-mm-del-btn" data-id="<?php echo $pid; ?>" data-title="<?php echo esc_attr((string) $pr->title); ?>" style="color:#b91c1c;">Hapus</button>
-                            </div>
-                            <input type="hidden" name="mm_parent[<?php echo $pid; ?>]" value="0">
-                            <?php if ($isCustom) : ?>
-                                <input type="text" name="mm_url[<?php echo $pid; ?>]" value="<?php echo esc_attr((string) $pr->url); ?>" placeholder="URL menu utama" style="width:100%;font-size:12px;margin-bottom:6px;color:#475569;">
-                            <?php else : ?>
-                                <div style="font-size:11.5px;color:#64748b;margin-bottom:6px;word-break:break-all;">Laman: <?php echo esc_html((string) $pr->url); ?></div>
-                            <?php endif; ?>
-                            <?php pa_sinova_mm_render_fold_controls($pid, $pMeta, $pages, (string) ($pr->url ?? ''), $cats); ?>
-
-                            <?php if (!empty($kids)) : ?>
-                                <div style="border-top:1px dashed #cbd5e1;margin-top:10px;padding-top:10px;display:flex;flex-direction:column;gap:8px;">
-                                    <?php foreach ($kids as $kd) :
-                                        $kid       = (int) $kd->ID;
-                                        $grandkids = $children[$kid] ?? array();
-                                        pa_sinova_mm_render_subrow($kd, $pid, false, $pages, $cats);
-                                        if (!empty($grandkids)) : ?>
-                                            <div class="pa-mm-lvl3-wrap">
-                                                <span class="pa-mm-lvl3-lbl">Sub-Menu Lv.3 di bawah &ldquo;<?php echo esc_html((string) $kd->title); ?>&rdquo;</span>
-                                                <?php foreach ($grandkids as $gk) {
-                                                    pa_sinova_mm_render_subrow($gk, $kid, true, $pages, $cats);
-                                                } ?>
-                                            </div>
-                                        <?php endif;
-                                    endforeach; ?>
-                                </div>
-                            <?php else : ?>
-                                <div style="font-size:12px;color:#94a3b8;font-style:italic;margin-top:8px;">Belum ada sub-menu (tambahkan lewat form di atas).</div>
-                            <?php endif; ?>
+                    <form method="post" class="pa-ifr-grid" style="margin-bottom:12px;">
+                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                        <input type="hidden" name="pa_sinova_action" value="ifr_create_menu_page">
+                        <input type="hidden" name="mm_new_open_mode" value="iframe">
+                        <div>
+                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Menu Induk</label>
+                            <select name="mm_new_parent" style="width:100%;">
+                                <?php pa_sinova_mm_render_parent_options($parents, $children); ?>
+                            </select>
                         </div>
-                    <?php endforeach; ?>
-                </div>
-            </form>
+                        <div>
+                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Label Menu</label>
+                            <input type="text" name="mm_new_title" required placeholder="Contoh: Capaian Statistik 2026" style="width:100%;">
+                        </div>
+                        <div>
+                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">URL Iframe (HTTPS)</label>
+                            <input type="url" name="mm_new_url" required placeholder="https://capaian.pa-...go.id/statistik.php" style="width:100%;">
+                        </div>
+                        <div>
+                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Tinggi (px)</label>
+                            <input type="number" name="mm_new_height" value="760" min="260" max="1400" style="width:100%;">
+                        </div>
+                        <div>
+                            <button type="submit" class="button button-primary">+ Buat Menu Iframe</button>
+                        </div>
+                    </form>
 
-            <form method="post" id="pa-mm-del-form" style="display:none;">
-                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
-                <input type="hidden" name="pa_sinova_action" value="mm_delete_item">
-                <input type="hidden" name="mm_delete_id" id="pa-mm-del-id" value="0">
-            </form>
+                    <form method="post" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:10px;border-top:1px dashed #cbd5e1;">
+                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                        <input type="hidden" name="pa_sinova_action" value="ifr_test_url">
+                        <strong style="font-size:12px;color:#043927;">🔍 Uji URL:</strong>
+                        <input type="url" name="ifr_test_url_val" value="<?php echo esc_attr($testedUrl); ?>" required placeholder="https://capaian.pa-...go.id/..." style="flex:1;min-width:240px;">
+                        <button type="submit" class="button button-secondary">Cek Status Iframe</button>
+                    </form>
+                </div>
+
+                <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:16px 18px;">
+                    <form method="post" id="pa-ifr-save-form">
+                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                        <input type="hidden" name="pa_sinova_action" value="ifr_save_mappings">
+                        <input type="hidden" name="ifr_payload_json" id="pa-ifr-payload-json" value="">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+                            <strong style="color:#056e4f;font-size:15px;">Pemetaan Massal Target &amp; Sematan Menu <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Atur sekaligus apakah setiap menu/sub-menu menunjuk ke Laman WP lain, Arsip Kategori Pos, URL luar, Iframe Penuh, atau Custom HTML.', 'Info Pemetaan Massal') : ''; ?></strong>
+                            <button type="submit" class="button button-primary">Simpan Semua Pengaturan Iframe &amp; Menu</button>
+                        </div>
+
+                        <div class="pa-table-responsive">
+                            <table class="pa-ifr-tbl">
+                                <thead>
+                                    <tr>
+                                        <th style="width:24%;">Menu / Sub-Menu</th>
+                                        <th style="width:15%;">Status Aktif</th>
+                                        <th style="width:20%;">Mode Tampilan</th>
+                                        <th style="width:30%;">Laman WP / URL Iframe / Tujuan</th>
+                                        <th style="width:11%;">Tinggi / Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($parents as $pr) :
+                                        $pid  = (int) $pr->ID;
+                                        $kids = $children[$pid] ?? array();
+                                        pa_sinova_mm_render_iframe_row($pr, 1, $pages, $cats);
+                                        foreach ($kids as $kd) :
+                                            $kid       = (int) $kd->ID;
+                                            $grandkids = $children[$kid] ?? array();
+                                            pa_sinova_mm_render_iframe_row($kd, 2, $pages, $cats);
+                                            foreach ($grandkids as $gk) {
+                                                pa_sinova_mm_render_iframe_row($gk, 3, $pages, $cats);
+                                            }
+                                        endforeach;
+                                    endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </form>
+
+                    <form method="post" id="pa-ifr-conv-form" style="display:none;">
+                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                        <input type="hidden" name="pa_sinova_action" value="ifr_convert_custom">
+                        <input type="hidden" name="ifr_item_id" id="pa-ifr-conv-id" value="0">
+                        <input type="hidden" name="ifr_item_height" value="760">
+                    </form>
+                </div>
+            </div>
+
             <script>
             (function(){
+                var segTabs = Array.prototype.slice.call(document.querySelectorAll('.pa-mm-segtab'));
+                var pTree   = document.getElementById('pa-mm-pane-tree');
+                var pIfr    = document.getElementById('pa-mm-pane-iframes');
+                segTabs.forEach(function(tab){
+                    tab.addEventListener('click', function(){
+                        var key = tab.getAttribute('data-mm-subtab') || 'tree';
+                        segTabs.forEach(function(t){
+                            var on = (t === tab);
+                            t.classList.toggle('is-active', on);
+                            t.setAttribute('aria-selected', on ? 'true' : 'false');
+                        });
+                        if (pTree) pTree.hidden = (key !== 'tree');
+                        if (pIfr) {
+                            pIfr.hidden = (key !== 'iframes');
+                            pIfr.style.display = (key === 'iframes') ? 'grid' : 'none';
+                        }
+                    });
+                });
+
+                var addBtn = document.getElementById('pa-mm-toggle-add');
+                var clsBtn = document.getElementById('pa-mm-close-add');
+                var addBox = document.getElementById('pa-mm-add-drawer');
+                if (addBtn && addBox) {
+                    addBtn.addEventListener('click', function(){
+                        var open = addBox.hidden;
+                        addBox.hidden = !open;
+                        addBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                    });
+                }
+                if (clsBtn && addBox && addBtn) {
+                    clsBtn.addEventListener('click', function(){
+                        addBox.hidden = true;
+                        addBtn.setAttribute('aria-expanded', 'false');
+                    });
+                }
+
                 function syncMmRow(sel){
                     var row = sel.getAttribute('data-row');
                     var wrap = document.querySelector('.pa-mm-subfold-body[data-mm-row="' + row + '"]');
@@ -1390,9 +1578,191 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                         uSub.addEventListener('input', function(){ uTop.value = uSub.value; });
                     }
                 });
+
+                function recomputeHierarchyOrders(){
+                    var orderIdx = 1;
+                    var tree = document.getElementById('pa-mm-tree');
+                    if (!tree) return;
+                    Array.prototype.slice.call(tree.querySelectorAll(':scope > .pa-mm-parent-card')).forEach(function(pCard){
+                        var pid = parseInt(pCard.getAttribute('data-mm-item') || '0', 10);
+                        var pOrd = pCard.querySelector(':scope > .pa-mm-phead input[name="mm_order[' + pid + ']"]');
+                        var pPar = pCard.querySelector(':scope > .pa-mm-phead input[name="mm_parent[' + pid + ']"]');
+                        if (pOrd) pOrd.value = String(orderIdx++);
+                        if (pPar) pPar.value = '0';
+
+                        var childBox = pCard.querySelector(':scope > .pa-mm-children-list');
+                        if (!childBox) return;
+                        var subWraps = Array.prototype.slice.call(childBox.querySelectorAll(':scope > .pa-mm-sub-wrap'));
+                        var emptyHint = childBox.querySelector('.pa-mm-empty-drop');
+                        if (emptyHint) emptyHint.hidden = subWraps.length > 0;
+                        subWraps.forEach(function(sw){
+                            var subItem = sw.querySelector(':scope > .pa-mm-sub-item');
+                            if (!subItem) return;
+                            var kid = parseInt(subItem.getAttribute('data-mm-item') || '0', 10);
+                            var kOrd = subItem.querySelector('input[name="mm_order[' + kid + ']"]');
+                            var kPar = subItem.querySelector('input[name="mm_parent[' + kid + ']"]');
+                            var kRep = subItem.querySelector('.pa-mm-reparent-sel[data-row="' + kid + '"]');
+                            if (kOrd) kOrd.value = String(orderIdx++);
+                            if (kPar) kPar.value = String(pid);
+                            if (kRep) kRep.value = String(pid);
+
+                            var l3Box = sw.querySelector(':scope > .pa-mm-lvl3-wrap');
+                            if (l3Box) {
+                                Array.prototype.slice.call(l3Box.querySelectorAll(':scope > .pa-mm-lvl3-item')).forEach(function(l3Item){
+                                    var gkId = parseInt(l3Item.getAttribute('data-mm-item') || '0', 10);
+                                    var gOrd = l3Item.querySelector('input[name="mm_order[' + gkId + ']"]');
+                                    var gPar = l3Item.querySelector('input[name="mm_parent[' + gkId + ']"]');
+                                    if (gOrd) gOrd.value = String(orderIdx++);
+                                    if (gPar) gPar.value = String(kid);
+                                });
+                            }
+                        });
+                    });
+                }
+
+                // Reparent via dropdown (mobile/keyboard friendly)
+                document.querySelectorAll('.pa-mm-reparent-sel').forEach(function(sel){
+                    sel.addEventListener('change', function(){
+                        var kid = sel.getAttribute('data-row');
+                        var newPid = sel.value;
+                        var sw = sel.closest('.pa-mm-sub-wrap');
+                        var targetBox = document.querySelector('.pa-mm-children-list[data-mm-parent-box="' + newPid + '"]');
+                        if (sw && targetBox && targetBox !== sw.parentElement) {
+                            targetBox.appendChild(sw);
+                            recomputeHierarchyOrders();
+                        }
+                    });
+                });
+
+                // Accessible arrow buttons for reordering
+                var treeEl = document.getElementById('pa-mm-tree');
+                if (treeEl) {
+                    treeEl.addEventListener('click', function(e){
+                        var pBtn = e.target.closest ? e.target.closest('.pa-mm-move-parent') : null;
+                        if (pBtn) {
+                            var card = pBtn.closest('.pa-mm-parent-card');
+                            var dir = parseInt(pBtn.getAttribute('data-dir') || '1', 10);
+                            if (card && card.parentNode) {
+                                if (dir < 0 && card.previousElementSibling) card.parentNode.insertBefore(card, card.previousElementSibling);
+                                else if (dir > 0 && card.nextElementSibling) card.parentNode.insertBefore(card.nextElementSibling, card);
+                                recomputeHierarchyOrders();
+                            }
+                            return;
+                        }
+                        var mBtn = e.target.closest ? e.target.closest('.pa-mm-move-btn') : null;
+                        if (mBtn) {
+                            var dirM = parseInt(mBtn.getAttribute('data-dir') || '1', 10);
+                            var rowEl = mBtn.closest('.pa-mm-lvl3-item') || mBtn.closest('.pa-mm-sub-wrap');
+                            if (rowEl && rowEl.parentNode) {
+                                if (dirM < 0 && rowEl.previousElementSibling && rowEl.previousElementSibling.hasAttribute('data-mm-subwrap') || (dirM < 0 && rowEl.classList.contains('pa-mm-lvl3-item') && rowEl.previousElementSibling && rowEl.previousElementSibling.classList.contains('pa-mm-lvl3-item'))) {
+                                    rowEl.parentNode.insertBefore(rowEl, rowEl.previousElementSibling);
+                                } else if (dirM > 0 && rowEl.nextElementSibling && (rowEl.nextElementSibling.hasAttribute('data-mm-subwrap') || (rowEl.classList.contains('pa-mm-lvl3-item') && rowEl.nextElementSibling.classList.contains('pa-mm-lvl3-item')))) {
+                                    rowEl.parentNode.insertBefore(rowEl.nextElementSibling, rowEl);
+                                }
+                                recomputeHierarchyOrders();
+                            }
+                        }
+                    });
+                }
+
+                // HTML5 Drag & Drop on grip handles (inputs stay cleanly editable)
+                var dragEl = null;
+                var dragKind = '';
+                document.querySelectorAll('#pa-mm-tree .pa-mm-grip').forEach(function(grip){
+                    grip.addEventListener('pointerdown', function(){
+                        var target = grip.closest('.pa-mm-lvl3-item') || grip.closest('.pa-mm-sub-wrap') || grip.closest('.pa-mm-parent-card');
+                        if (target) target.setAttribute('draggable', 'true');
+                    });
+                    grip.addEventListener('pointerup', function(){
+                        var target = grip.closest('[draggable="true"]');
+                        if (target) target.removeAttribute('draggable');
+                    });
+                });
+                if (treeEl) {
+                    treeEl.addEventListener('dragstart', function(e){
+                        var el = e.target.closest('[draggable="true"]');
+                        if (!el) return;
+                        dragEl = el;
+                        if (el.classList.contains('pa-mm-parent-card')) dragKind = 'parent';
+                        else if (el.classList.contains('pa-mm-lvl3-item')) dragKind = 'lvl3';
+                        else if (el.classList.contains('pa-mm-sub-wrap')) dragKind = 'sub';
+                        el.classList.add('is-dragging');
+                        if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'mm'); }
+                    });
+                    treeEl.addEventListener('dragend', function(){
+                        if (dragEl) {
+                            dragEl.classList.remove('is-dragging');
+                            dragEl.removeAttribute('draggable');
+                        }
+                        treeEl.querySelectorAll('.pa-mm-drop-target').forEach(function(x){ x.classList.remove('pa-mm-drop-target'); });
+                        dragEl = null;
+                        dragKind = '';
+                        recomputeHierarchyOrders();
+                    });
+                    treeEl.addEventListener('dragover', function(e){
+                        if (!dragEl) return;
+                        if (dragKind === 'parent') {
+                            var pTgt = e.target.closest('.pa-mm-parent-card');
+                            if (pTgt && pTgt !== dragEl) {
+                                e.preventDefault();
+                                var rectP = pTgt.getBoundingClientRect();
+                                var afterP = (e.clientY > rectP.top + rectP.height / 2) || (e.clientX > rectP.left + rectP.width / 2);
+                                treeEl.insertBefore(dragEl, afterP ? pTgt.nextElementSibling : pTgt);
+                            }
+                        } else if (dragKind === 'sub') {
+                            var sTgt = e.target.closest('.pa-mm-sub-wrap');
+                            var cBox = e.target.closest('.pa-mm-children-list');
+                            if (sTgt && sTgt !== dragEl) {
+                                e.preventDefault();
+                                var rectS = sTgt.getBoundingClientRect();
+                                var afterS = e.clientY > rectS.top + rectS.height / 2;
+                                sTgt.parentNode.insertBefore(dragEl, afterS ? sTgt.nextElementSibling : sTgt);
+                            } else if (cBox) {
+                                e.preventDefault();
+                                cBox.classList.add('pa-mm-drop-target');
+                                cBox.appendChild(dragEl);
+                            }
+                        } else if (dragKind === 'lvl3') {
+                            var l3Tgt = e.target.closest('.pa-mm-lvl3-item');
+                            if (l3Tgt && l3Tgt !== dragEl && l3Tgt.parentNode === dragEl.parentNode) {
+                                e.preventDefault();
+                                var rect3 = l3Tgt.getBoundingClientRect();
+                                var after3 = e.clientY > rect3.top + rect3.height / 2;
+                                l3Tgt.parentNode.insertBefore(dragEl, after3 ? l3Tgt.nextElementSibling : l3Tgt);
+                            }
+                        }
+                    });
+                }
+
+                // Instant Search filter
+                var srch = document.getElementById('pa-mm-search');
+                if (srch && treeEl) {
+                    srch.addEventListener('input', function(){
+                        var q = (srch.value || '').trim().toLowerCase();
+                        treeEl.querySelectorAll('.pa-mm-parent-card').forEach(function(card){
+                            if (!q) {
+                                card.style.display = '';
+                                card.querySelectorAll('.pa-mm-sub-wrap').forEach(function(sw){ sw.style.display = ''; });
+                                return;
+                            }
+                            var pTitle = (card.querySelector('.pa-mm-phead input[type="text"]') || {}).value || '';
+                            var matchParent = pTitle.toLowerCase().indexOf(q) !== -1;
+                            var anyKid = false;
+                            card.querySelectorAll('.pa-mm-sub-wrap').forEach(function(sw){
+                                var txt = Array.prototype.slice.call(sw.querySelectorAll('input[type="text"]')).map(function(i){ return i.value; }).join(' ').toLowerCase();
+                                var ok = matchParent || txt.indexOf(q) !== -1;
+                                sw.style.display = ok ? '' : 'none';
+                                if (ok) anyKid = true;
+                            });
+                            card.style.display = (matchParent || anyKid) ? '' : 'none';
+                        });
+                    });
+                }
+
                 var saveForm = document.getElementById('pa-mm-save-form');
                 if (saveForm) {
                     saveForm.addEventListener('submit', function(){
+                        recomputeHierarchyOrders();
                         var items = [];
                         saveForm.querySelectorAll('.pa-mm-row-wrap[data-mm-item]').forEach(function(box){
                             var id = parseInt(box.getAttribute('data-mm-item') || '0', 10);
@@ -1436,6 +1806,61 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                         document.getElementById('pa-mm-del-form').submit();
                     });
                 });
+
+                function syncIfrRow(sel){
+                    var id = sel.getAttribute('data-row');
+                    if (!id) return;
+                    var v = sel.value || 'default';
+                    var d = document.getElementById('pa-ifr-def-' + id);
+                    var u = document.getElementById('pa-ifr-url-' + id);
+                    var h = document.getElementById('pa-ifr-html-' + id);
+                    var p = document.getElementById('pa-ifr-page-' + id);
+                    var c = document.getElementById('pa-ifr-cat-' + id);
+                    if (d) d.hidden = (v !== 'default');
+                    if (p) p.hidden = (v !== 'switch_page');
+                    if (c) c.hidden = (v !== 'switch_category');
+                    if (h) h.hidden = (v !== 'custom_html');
+                    if (u) u.hidden = (v === 'default' || v === 'custom_html' || v === 'switch_page' || v === 'switch_category');
+                }
+                document.querySelectorAll('.pa-ifr-conv-btn').forEach(function(btn){
+                    btn.addEventListener('click', function(){
+                        if (!confirm('Konversi tautan menu ini menjadi Halaman Iframe Portal (dengan sidebar navigasi & perlindungan anti-block)?')) return;
+                        document.getElementById('pa-ifr-conv-id').value = btn.getAttribute('data-id') || '0';
+                        document.getElementById('pa-ifr-conv-form').submit();
+                    });
+                });
+                document.querySelectorAll('.pa-ifr-mode-sel').forEach(function(sel){
+                    syncIfrRow(sel);
+                    sel.addEventListener('change', function(){ syncIfrRow(sel); });
+                });
+                var ifrForm = document.getElementById('pa-ifr-save-form');
+                if (ifrForm) {
+                    ifrForm.addEventListener('submit', function(){
+                        var items = [];
+                        ifrForm.querySelectorAll('tr[data-ifr-item]').forEach(function(tr){
+                            var id = parseInt(tr.getAttribute('data-ifr-item') || '0', 10);
+                            if (!id) return;
+                            var g = function(n){ return tr.querySelector('[name="' + n + '[' + id + ']"]'); };
+                            var mEl = g('ifr_mode'), uEl = g('ifr_url'), hEl = g('ifr_html'), hgEl = g('ifr_height'), pEl = g('ifr_target_page'), cEl = g('ifr_target_cat');
+                            items.push({
+                                id: id,
+                                mode: mEl ? mEl.value : 'default',
+                                url: uEl ? uEl.value : '',
+                                html: hEl ? hEl.value : '',
+                                height: hgEl ? parseInt(hgEl.value || '740', 10) : 740,
+                                target_page: pEl ? parseInt(pEl.value || '0', 10) : 0,
+                                target_cat: cEl ? parseInt(cEl.value || '0', 10) : 0
+                            });
+                        });
+                        var payloadEl = document.getElementById('pa-ifr-payload-json');
+                        if (payloadEl && items.length) {
+                            payloadEl.value = JSON.stringify(items);
+                            ifrForm.querySelectorAll('select[name^="ifr_mode["],select[name^="ifr_target_page["],select[name^="ifr_target_cat["],input[name^="ifr_url["],textarea[name^="ifr_html["],input[name^="ifr_height["]').forEach(function(el){
+                                el.removeAttribute('name');
+                            });
+                        }
+                    });
+                }
             })();
             </script>
         </div>
@@ -1445,194 +1870,6 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
 
 if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
     function pa_sinova_mm_render_iframes_tab(): void {
-        $menu = pa_sinova_mm_get_primary_menu();
-        if (!$menu) {
-            echo '<div class="notice notice-warning"><p>Menu utama belum tersedia. Jalankan <strong>Seeder 1-Klik</strong> di Pengaturan Lanjutan (IT) → Setup Awal, Seeder &amp; Migrasi terlebih dahulu.</p></div>';
-            return;
-        }
-        $grouped   = pa_sinova_mm_grouped_items((int) $menu->term_id);
-        $parents   = $grouped['parents'];
-        $children  = $grouped['children'];
-        $pages     = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
-        $cats      = get_categories(array('hide_empty' => false, 'orderby' => 'name', 'order' => 'ASC'));
-        $testedUrl = isset($_POST['ifr_test_url_val']) ? trim(wp_unslash((string) $_POST['ifr_test_url_val'])) : '';
-        ?>
-        <style>
-            .pa-ifr-grid{display:grid;grid-template-columns:1fr 1fr 1.3fr 84px auto;gap:10px;align-items:end}
-            @media(max-width:1100px){.pa-ifr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-            @media(max-width:640px){.pa-ifr-grid{grid-template-columns:1fr}}
-            .pa-ifr-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
-            .pa-ifr-tbl th{background:#f1f5f9;color:#043927;text-align:left;padding:9px 10px;border-bottom:2px solid #cbd5e1;font-size:12px}
-            .pa-ifr-tbl td{padding:8px 10px;border-bottom:1px solid #e2e8f0;vertical-align:middle}
-            .pa-ifr-parent-row td{background:#f8fbf9;font-weight:800;color:#043927}
-        </style>
-        <div style="display:grid;grid-template-columns:1fr;gap:18px;">
-            <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #C9A227;border-radius:10px;padding:16px 18px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
-                    <h2 style="margin:0;color:#056e4f;font-size:16px;">
-                        + Buat Menu / Sub-Menu Iframe Portal (1-Klik Anti-Blokir)
-                        <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Buat sub-menu baru yang menampilkan link aplikasi satker (misal Capaian Statistik Perkara / SIPP / Looker Studio) rapi di dalam bingkai portal ber-sidebar tanpa error "This content is blocked".', 'Info Buat Menu Iframe') : ''; ?>
-                    </h2>
-                    <span class="pa-sec-pill is-ok">🛡 Auto CSP *.go.id + Smart Fallback</span>
-                </div>
-                <p style="margin:0 0 12px;font-size:12.5px;color:#475569;">
-                    Setiap tautan yang dipasang di menu ini otomatis diizinkan oleh <em>Content Security Policy (CSP)</em> halaman, termasuk pada akses admin/non-cache. Bila server tujuan mengaktifkan header anti-iframe (<code>X-Frame-Options: SAMEORIGIN</code>), Smart Iframe otomatis menampilkan Kartu Portal elegan + tombol Tab Baru agar pengunjung tidak melihat kotak abu-abu <em>&ldquo;This content is blocked&rdquo;</em>.
-                </p>
-
-                <form method="post" class="pa-ifr-grid" style="margin-bottom:14px;">
-                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
-                    <input type="hidden" name="pa_sinova_action" value="ifr_create_menu_page">
-                    <input type="hidden" name="mm_new_open_mode" value="iframe">
-                    <div>
-                        <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Masuk ke Menu Induk</label>
-                        <select name="mm_new_parent" style="width:100%;">
-                            <?php pa_sinova_mm_render_parent_options($parents, $children); ?>
-                        </select>
-                    </div>
-                    <div>
-                        <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Label Menu / Sub-Menu</label>
-                        <input type="text" name="mm_new_title" required placeholder="Contoh: Capaian Statistik 2026" style="width:100%;">
-                    </div>
-                    <div>
-                        <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">URL Iframe (HTTPS)</label>
-                        <input type="url" name="mm_new_url" required placeholder="https://capaian.pa-...go.id/statistik_publik.php?tahun=2026" style="width:100%;">
-                    </div>
-                    <div>
-                        <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Tinggi (px)</label>
-                        <input type="number" name="mm_new_height" value="760" min="260" max="1400" style="width:100%;">
-                    </div>
-                    <div>
-                        <button type="submit" class="button button-primary">+ Buat Menu Iframe</button>
-                    </div>
-                </form>
-
-                <form method="post" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:10px;border-top:1px dashed #cbd5e1;">
-                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
-                    <input type="hidden" name="pa_sinova_action" value="ifr_test_url">
-                    <strong style="font-size:12px;color:#043927;">🔍 Uji URL Sebelum Dipasang:</strong>
-                    <input type="url" name="ifr_test_url_val" value="<?php echo esc_attr($testedUrl); ?>" required placeholder="https://capaian.pa-muarateweh.go.id/statistik_publik.php?tahun=2026" style="flex:1;min-width:260px;">
-                    <button type="submit" class="button button-secondary">Cek Status Iframe</button>
-                </form>
-            </div>
-
-            <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:16px 18px;">
-                <form method="post" id="pa-ifr-save-form">
-                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
-                    <input type="hidden" name="pa_sinova_action" value="ifr_save_mappings">
-                    <input type="hidden" name="ifr_payload_json" id="pa-ifr-payload-json" value="">
-                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-                        <div>
-                            <h2 style="margin:0;color:#056e4f;font-size:16px;">Atur Semua Menu &amp; Sub-Menu (Jadikan Laman, Iframe, atau Link Luar)</h2>
-                            <p style="margin:3px 0 0;font-size:12px;color:#64748b;">Ubah sub-menu mana pun agar menunjuk ke Laman WP lain, menampilkan Iframe URL eksternal dengan sidebar kiri tetap aktif, atau langsung mengarah ke link luar.</p>
-                        </div>
-                        <button type="submit" class="button button-primary button-large">Simpan Semua Pengaturan Iframe &amp; Menu</button>
-                    </div>
-
-                    <div class="pa-table-responsive">
-                        <table class="pa-ifr-tbl">
-                            <thead>
-                                <tr>
-                                    <th style="width:24%;">Menu / Sub-Menu</th>
-                                    <th style="width:15%;">Status Aktif</th>
-                                    <th style="width:20%;">Mode Tampilan</th>
-                                    <th style="width:30%;">Laman WP / URL Iframe / Link Tujuan</th>
-                                    <th style="width:11%;">Tinggi / Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($parents as $pr) :
-                                    $pid  = (int) $pr->ID;
-                                    $kids = $children[$pid] ?? array();
-                                    pa_sinova_mm_render_iframe_row($pr, 1, $pages, $cats);
-                                    foreach ($kids as $kd) :
-                                        $kid       = (int) $kd->ID;
-                                        $grandkids = $children[$kid] ?? array();
-                                        pa_sinova_mm_render_iframe_row($kd, 2, $pages, $cats);
-                                        foreach ($grandkids as $gk) {
-                                            pa_sinova_mm_render_iframe_row($gk, 3, $pages, $cats);
-                                        }
-                                    endforeach;
-                                endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </form>
-
-                <form method="post" id="pa-ifr-conv-form" style="display:none;">
-                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
-                    <input type="hidden" name="pa_sinova_action" value="ifr_convert_custom">
-                    <input type="hidden" name="ifr_item_id" id="pa-ifr-conv-id" value="0">
-                    <input type="hidden" name="ifr_item_height" value="760">
-                </form>
-                <script>
-                (function(){
-                    function syncIfrRow(sel){
-                        var id = sel.getAttribute('data-row');
-                        if (!id) return;
-                        var v = sel.value || 'default';
-                        var d = document.getElementById('pa-ifr-def-' + id);
-                        var u = document.getElementById('pa-ifr-url-' + id);
-                        var h = document.getElementById('pa-ifr-html-' + id);
-                        var p = document.getElementById('pa-ifr-page-' + id);
-                        var c = document.getElementById('pa-ifr-cat-' + id);
-                        if (d) d.hidden = (v !== 'default');
-                        if (p) p.hidden = (v !== 'switch_page');
-                        if (c) c.hidden = (v !== 'switch_category');
-                        if (h) h.hidden = (v !== 'custom_html');
-                        if (u) u.hidden = (v === 'default' || v === 'custom_html' || v === 'switch_page' || v === 'switch_category');
-                    }
-                    document.querySelectorAll('.pa-ifr-conv-btn').forEach(function(btn){
-                        btn.addEventListener('click', function(){
-                            if (!confirm('Konversi tautan menu ini menjadi Halaman Iframe Portal (dengan sidebar navigasi & perlindungan anti-block)?')) return;
-                            document.getElementById('pa-ifr-conv-id').value = btn.getAttribute('data-id') || '0';
-                            document.getElementById('pa-ifr-conv-form').submit();
-                        });
-                    });
-                    document.querySelectorAll('.pa-ifr-mode-sel').forEach(function(sel){
-                        syncIfrRow(sel);
-                        sel.addEventListener('change', function(){ syncIfrRow(sel); });
-                    });
-                    var ifrForm = document.getElementById('pa-ifr-save-form');
-                    if (ifrForm) {
-                        ifrForm.addEventListener('submit', function(){
-                            var items = [];
-                            ifrForm.querySelectorAll('tr[data-ifr-item]').forEach(function(tr){
-                                var id = parseInt(tr.getAttribute('data-ifr-item') || '0', 10);
-                                if (!id) return;
-                                var g = function(n){ return tr.querySelector('[name="' + n + '[' + id + ']"]'); };
-                                var mEl = g('ifr_mode'), uEl = g('ifr_url'), hEl = g('ifr_html'), hgEl = g('ifr_height'), pEl = g('ifr_target_page'), cEl = g('ifr_target_cat');
-                                items.push({
-                                    id: id,
-                                    mode: mEl ? mEl.value : 'default',
-                                    url: uEl ? uEl.value : '',
-                                    html: hEl ? hEl.value : '',
-                                    height: hgEl ? parseInt(hgEl.value || '740', 10) : 740,
-                                    target_page: pEl ? parseInt(pEl.value || '0', 10) : 0,
-                                    target_cat: cEl ? parseInt(cEl.value || '0', 10) : 0
-                                });
-                            });
-                            var payloadEl = document.getElementById('pa-ifr-payload-json');
-                            if (payloadEl && items.length) {
-                                payloadEl.value = JSON.stringify(items);
-                                ifrForm.querySelectorAll('select[name^="ifr_mode["],select[name^="ifr_target_page["],select[name^="ifr_target_cat["],input[name^="ifr_url["],textarea[name^="ifr_html["],input[name^="ifr_height["]').forEach(function(el){
-                                    el.removeAttribute('name');
-                                });
-                            }
-                        });
-                    }
-                })();
-                </script>
-            </div>
-
-            <div style="background:#f8fbf9;border:1px solid #c7e0d4;border-left:4px solid #056e4f;border-radius:10px;padding:14px 16px;">
-                <strong style="color:#043927;font-size:13.5px;display:block;margin-bottom:4px;">Tips Sematan Manual (Shortcode Anti-Blokir &amp; KangDevlp Builder)</strong>
-                <p style="margin:0;font-size:12.5px;color:#334155;line-height:1.55;">
-                    Untuk menyematkan aplikasi di dalam isi artikel, halaman Elementor, atau akun non-administrator tanpa terhapus WordPress, gunakan shortcode:<br>
-                    <code>[pa_iframe url="https://capaian.pa-muarateweh.go.id/statistik_publik.php?tahun=2026" title="Statistik Perkara 2026" height="760"]</code><br>
-                    atau pakai widget <strong>Sematan Iframe</strong> langsung di visual builder <strong>Edit with KangDevlp</strong>.
-                </p>
-            </div>
-        </div>
-        <?php
+        pa_sinova_mm_render_tab('iframes');
     }
 }

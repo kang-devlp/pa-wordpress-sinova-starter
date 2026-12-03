@@ -1,12 +1,29 @@
-# Catatan Rilis Resmi `v3.1 — Canopus`
+# Catatan Rilis Resmi `v3.1.1 — Canopus`
 
-**Tanggal Rilis:** 3 Desember 2026  
-**Versi & Kode Generasi:** `v3.1 — Canopus` (`build 20261203-5`)  
+**Tanggal Rilis:** 4 Desember 2026  
+**Versi & Kode Generasi:** `v3.1.1 — Canopus` (`build 20261204-3`)  
 **Kompatibilitas Minimum:** WordPress `6.2+` · PHP `8.1 – 8.4` · Tema **Astra Free** / Block Theme
 
 ---
 
-## Ringkasan Pembaruan Utama (`v3.1`)
+## Pembaruan Utama `v3.1.1` (`build 20261204-3`) — Kebebasan Kreatif Setara Elementor Pro Tanpa Plugin Berbayar
+
+1. **Perbaikan Navbar Desktop & Sub-Menu Ringkas:** Menyempurnakan bilah menu pada lebar layar `1024px–1220px` agar tidak bergeser atau meluap ke kanan, memperbaiki tombol cari terpadu (`#pa-cmdk-dialog`), mengeksklusifkan **Logo Tengah** pada paket **Opsi C · Canopus**, serta meringkas ukuran & spasi mega-menu (`sm`/`md`/`lg` maks `860px`).
+2. **Panah Emas Coverflow 3D + Pimpinan Kompak & Kanal YouTube Playlist (`[pa_youtube_playlist]`):** Memperbaiki ukuran ikon panah emas pada Coverflow Pimpinan, menghadirkan mode kompak (`w: 5`), dan menyandingkannya dengan **Kanal YouTube & Playlist Satker** (`w: 7`) memakai *Lite Facade* 16:9 + playlist tanpa API key.
+3. **Sambutan Pimpinan & Maklumat PTSP di Atas Berita Secara Default:** Memindahkan blok `welcome` di atas Berita & Pengumuman pada paket `Altair`, `Baham`, dan `Canopus` (tetap bebas digeser admin di Grid 12 Kolom).
+4. **Paket Fitur Pro Gratis (Setara Elementor Pro):**
+   - **Sidebar Dinamis Artikel & Laman + Auto-TOC** (kanan/kiri global maupun per-post Meta Box `_pa_sinova_sidebar_mode`, Daftar Isi otomatis, cari cepat, pintasan layanan, berita terbaru/kategori, widget area WordPress).
+   - **Upgrade Visual Builder `Edit with KangDevlp` Pro** (Tab Konten, Counter Angka, Timeline, Notifikasi, Galeri Lightbox, YouTube Playlist, + 4 Template Siap Pakai 1-Klik).
+   - **Popup Pengumuman Beranda Opsional (`<dialog>`)** + **Institutional Voice Reader Pro** (Mini Player, *Klik-Baca*, sorot paragraf, & dukungan BYO ResponsiveVoice API Key opsional).
+
+---
+
+## Ringkasan Pembaruan Utama (`v3.1` · `build 20261204-2`)
+
+0. **4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom Satker`), Drag-and-Drop Menu, Identitas 4 Tab, & Upload 3-Langkah:**
+   - **Paket Tampilan Beranda 1-Klik Non-Destruktif:** Mengubah gaya visual & susunan blok beranda (`Opsi A · Altair`, `Opsi B · Baham`, `Opsi C · Canopus`, atau `Opsi D · Custom Satker` dengan snapshot tahan upgrade + ekspor/impor JSON) sembari menjaga menu navigasi, sub-menu, dan data dokumen 100% utuh sesuai SK Dirjen Badilag 2722/2026.
+   - **The Judicial Registry, Ledger 01–08, Band Zamrud Kontras (Canopus), & Slider Penuh Editorial (Canopus):** Menambah 6 pilihan gaya Pintasan Layanan Utama serta opsi Hero Slider penuh dengan indikator oranye `#ff9900` dan tombol navigasi aksesibel WCAG 2.2 AA.
+   - **SINOVA Hub Ramah Non-IT:** Kelola Menu mendukung *drag-and-drop* (`⋮⋮`) dan sematan iframe terpadu; Identitas Satker & Footer dirapikan menjadi 4 tab + akordeon + bilah simpan lengket; dan fitur Upload Dokumen disederhanakan lewat panduan 3 langkah, pil tahun/periode cepat, seret-lepas PDF auto-isi, serta pengelompokan 12 bulan per Triwulan.
 
 1. **Lipat Otomatis Konten Tahun Mendatang (`2027`), Triwulan, Semester, & Bulan (`pa-sinova-hub.php`):**
    - Tahun berjalan (mis. `2026`) terbuka penuh secara default, sedangkan slot tahun mendatang yang masih kosong (mis. `2027`), serta triwulan, semester, dan bulan yang belum tiba otomatis diringkas agar halaman tidak memanjang ke bawah.

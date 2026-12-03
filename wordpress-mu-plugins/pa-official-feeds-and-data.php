@@ -4053,6 +4053,12 @@ function pa_portal_normalize_youtube_feed_url(string $input): string {
     if ($val === '') {
         return '';
     }
+    if (preg_match('/^(?:PL|UU|OLAK|FL)[a-zA-Z0-9_-]{12,48}$/', $val)) {
+        return 'https://www.youtube.com/feeds/videos.xml?playlist_id=' . $val;
+    }
+    if (preg_match('/[?&]list=((?:PL|UU|OLAK|FL)[a-zA-Z0-9_-]{12,48})/i', $val, $m)) {
+        return 'https://www.youtube.com/feeds/videos.xml?playlist_id=' . $m[1];
+    }
     if (preg_match('/^(UC[a-zA-Z0-9_-]{16,32})$/', $val, $m)) {
         return 'https://www.youtube.com/feeds/videos.xml?channel_id=' . $m[1];
     }
@@ -4063,6 +4069,126 @@ function pa_portal_normalize_youtube_feed_url(string $input): string {
         return esc_url_raw($val, array('https'));
     }
     return '';
+}
+
+function pa_portal_extract_youtube_video_id(string $raw): string {
+    $s = trim($raw);
+    if ($s === '') {
+        return '';
+    }
+    if (preg_match('/^[a-zA-Z0-9_-]{11}$/', $s)) {
+        return $s;
+    }
+    if (preg_match('~(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:[^#]*&)?v=|embed/|shorts/|live/))([a-zA-Z0-9_-]{11})~i', $s, $m)) {
+        return $m[1];
+    }
+    return '';
+}
+
+function pa_portal_fetch_youtube_playlist(string $source = '', int $limit = 6, string $manualRaw = ''): array {
+    $cfg          = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $limit        = max(2, min(10, $limit));
+    $effSource    = trim($source) !== '' ? trim($source) : (trim((string) ($cfg['youtube_playlist_id'] ?? '')) ?: trim((string) ($cfg['social_feed_yt_channel'] ?? '')));
+    $effManual    = trim($manualRaw) !== '' ? trim($manualRaw) : trim((string) ($cfg['youtube_manual_urls'] ?? ''));
+    $socialYtUrl  = trim((string) ($cfg['social_youtube'] ?? ''));
+    $channelUrl   = esc_url_raw($socialYtUrl, array('http', 'https'));
+
+    if ($channelUrl === '' && $effSource !== '') {
+        if (preg_match('/^(?:PL|UU|OLAK|FL)[a-zA-Z0-9_-]{12,48}$/', $effSource)) {
+            $channelUrl = 'https://www.youtube.com/playlist?list=' . $effSource;
+        } elseif (preg_match('/^(UC[a-zA-Z0-9_-]{16,32})$/', $effSource)) {
+            $channelUrl = 'https://www.youtube.com/channel/' . $effSource;
+        } elseif (preg_match('#^https?://(?:www\.)?youtube\.com/#i', $effSource)) {
+            $channelUrl = esc_url_raw($effSource, array('https'));
+        }
+    }
+
+    $items   = array();
+    $seenIds = array();
+
+    if ($effManual !== '') {
+        foreach (preg_split('/[\r\n]+/', $effManual) ?: array() as $idx => $line) {
+            $line = trim((string) $line);
+            if ($line === '') {
+                continue;
+            }
+            $parts = array_map('trim', explode('|', $line, 2));
+            $vidId = pa_portal_extract_youtube_video_id((string) ($parts[0] ?? ''));
+            if ($vidId === '' || isset($seenIds[$vidId])) {
+                continue;
+            }
+            $seenIds[$vidId] = true;
+            $vidTitle        = sanitize_text_field((string) ($parts[1] ?? ''));
+            $items[]         = array(
+                'video_id'   => $vidId,
+                'title'      => $vidTitle !== '' ? $vidTitle : sprintf('Video Informasi Layanan #%d', count($items) + 1),
+                'thumb_url'  => 'https://i.ytimg.com/vi/' . $vidId . '/hqdefault.jpg',
+                'watch_url'  => 'https://www.youtube.com/watch?v=' . $vidId,
+                'date_label' => 'Playlist Satker',
+            );
+            if (count($items) >= $limit) {
+                break;
+            }
+        }
+    }
+
+    $feedUrl = pa_portal_normalize_youtube_feed_url($effSource);
+    if ($feedUrl !== '' && count($items) < $limit) {
+        $cacheKey = 'pa_sinova_ytpl_' . md5($feedUrl);
+        $staleKey = 'pa_sinova_ytpl_stale_' . md5($feedUrl);
+        $cached   = get_transient($cacheKey);
+        if (!is_array($cached)) {
+            $resp = pa_portal_ssrf_safe_get($feedUrl, array('youtube.com'), 5, array('Accept' => 'application/atom+xml, application/xml, text/xml;q=0.9'));
+            if (!empty($resp['ok']) && !empty($resp['body'])) {
+                $parsed = pa_portal_parse_social_feed_payload((string) $resp['body'], 'YouTube', 10);
+                $fresh  = array();
+                foreach ($parsed as $row) {
+                    $vidId = pa_portal_extract_youtube_video_id((string) ($row['link_url'] ?? ''));
+                    if ($vidId === '' && preg_match('#/vi/([a-zA-Z0-9_-]{11})/#', (string) ($row['image_url'] ?? ''), $tm)) {
+                        $vidId = $tm[1];
+                    }
+                    if ($vidId === '') {
+                        continue;
+                    }
+                    $fresh[] = array(
+                        'video_id'   => $vidId,
+                        'title'      => (string) ($row['caption'] ?? 'Video Satker'),
+                        'thumb_url'  => 'https://i.ytimg.com/vi/' . $vidId . '/hqdefault.jpg',
+                        'watch_url'  => 'https://www.youtube.com/watch?v=' . $vidId,
+                        'date_label' => (string) ($row['date_label'] ?? ''),
+                    );
+                }
+                if (!empty($fresh)) {
+                    $cached = $fresh;
+                    set_transient($cacheKey, $cached, HOUR_IN_SECONDS);
+                    update_option($staleKey, $cached, false);
+                }
+            }
+            if (!is_array($cached)) {
+                $stale = get_option($staleKey, array());
+                $cached = is_array($stale) ? $stale : array();
+                set_transient($cacheKey, $cached, 10 * MINUTE_IN_SECONDS);
+            }
+        }
+        foreach ($cached as $cItem) {
+            $vidId = (string) ($cItem['video_id'] ?? '');
+            if ($vidId === '' || isset($seenIds[$vidId])) {
+                continue;
+            }
+            $seenIds[$vidId] = true;
+            $items[]         = $cItem;
+            if (count($items) >= $limit) {
+                break;
+            }
+        }
+    }
+
+    return array(
+        'items'          => $items,
+        'channel_url'    => $channelUrl,
+        'feed_url'       => $feedUrl,
+        'is_configured'  => !empty($items) || $feedUrl !== '' || $channelUrl !== '',
+    );
 }
 
 function pa_portal_parse_social_manual_items(string $raw): array {
@@ -5287,6 +5413,90 @@ add_shortcode('pa_struktur_organisasi', static function () {
         html[data-pa-theme="dark"] .pa-str-node strong{color:#E5C158}
         html[data-pa-theme="dark"] .pa-str-node span,html[data-pa-theme="dark"] .pa-struktur-wrap figcaption{color:#cbd5e1}
     </style>
+    <?php
+    return (string) ob_get_clean();
+});
+
+// ============================================================================
+// 6. KANAL YOUTUBE & PLAYLIST SATKER ([pa_youtube_playlist]) — LITE FACADE
+// ============================================================================
+add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
+    $a = shortcode_atts(array(
+        'source' => '',
+        'limit'  => 6,
+        'manual' => '',
+        'title'  => '',
+    ), is_array($atts) ? $atts : array(), 'pa_youtube_playlist');
+
+    $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $satker   = trim((string) ($cfg['satker_name'] ?? 'Pengadilan Agama'));
+    $secTitle = trim((string) $a['title']) ?: (trim((string) ($cfg['youtube_section_title'] ?? '')) ?: 'Kanal YouTube & Playlist Satker');
+    $data     = pa_portal_fetch_youtube_playlist((string) $a['source'], (int) $a['limit'], (string) $a['manual']);
+    $items    = $data['items'];
+    $chUrl    = (string) ($data['channel_url'] ?? '');
+
+    ob_start();
+    ?>
+    <section class="pa-yt-panel" aria-label="<?php echo esc_attr($secTitle); ?>">
+        <div class="pa-yt-head">
+            <div>
+                <span class="pa-yt-kicker">Kanal Multimedia</span>
+                <h3><?php echo esc_html($secTitle); ?></h3>
+            </div>
+            <?php if ($chUrl !== '') : ?>
+                <a class="pa-yt-chbtn" href="<?php echo esc_url($chUrl); ?>" target="_blank" rel="noopener noreferrer">Kunjungi Kanal ↗</a>
+            <?php endif; ?>
+        </div>
+
+        <?php if (!empty($items)) :
+            $first = $items[0];
+        ?>
+            <div class="pa-yt-stage">
+                <div class="pa-yt-player" data-yt-player data-yt-id="<?php echo esc_attr($first['video_id']); ?>" data-yt-title="<?php echo esc_attr($first['title']); ?>">
+                    <img class="pa-yt-poster" src="<?php echo esc_url($first['thumb_url']); ?>" alt="<?php echo esc_attr($first['title']); ?>" width="640" height="360" loading="lazy" decoding="async">
+                    <button type="button" class="pa-yt-play" data-yt-trigger aria-label="<?php echo esc_attr('Putar video: ' . $first['title']); ?>">
+                        <span class="pa-yt-play-ico" aria-hidden="true">▶</span>
+                    </button>
+                    <div class="pa-yt-nowcap">
+                        <span class="pa-yt-nowtag">DIPUTAR</span>
+                        <strong data-yt-active-title><?php echo esc_html($first['title']); ?></strong>
+                    </div>
+                </div>
+
+                <div class="pa-yt-playlist" role="list" aria-label="Daftar Playlist Video <?php echo esc_attr($satker); ?>">
+                    <div class="pa-yt-pl-bar">
+                        <span>Playlist Video (<?php echo count($items); ?>)</span>
+                        <span>Klik untuk memutar</span>
+                    </div>
+                    <?php foreach ($items as $idx => $it) : ?>
+                        <button type="button"
+                                class="pa-yt-item<?php echo $idx === 0 ? ' is-active' : ''; ?>"
+                                role="listitem"
+                                data-yt-select="<?php echo esc_attr($it['video_id']); ?>"
+                                data-yt-item-title="<?php echo esc_attr($it['title']); ?>"
+                                data-yt-thumb="<?php echo esc_attr($it['thumb_url']); ?>"
+                                aria-pressed="<?php echo $idx === 0 ? 'true' : 'false'; ?>">
+                            <span class="pa-yt-num"><?php echo (int) ($idx + 1); ?></span>
+                            <img class="pa-yt-ithumb" src="<?php echo esc_url($it['thumb_url']); ?>" alt="" width="76" height="44" loading="lazy" decoding="async">
+                            <span class="pa-yt-imeta">
+                                <strong><?php echo esc_html($it['title']); ?></strong>
+                                <?php if (!empty($it['date_label'])) : ?><small><?php echo esc_html($it['date_label']); ?></small><?php endif; ?>
+                            </span>
+                        </button>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        <?php else : ?>
+            <div class="pa-yt-empty">
+                <div class="pa-yt-empty-ico" aria-hidden="true">▶</div>
+                <h4>Kanal YouTube &amp; Playlist <?php echo esc_html($satker); ?></h4>
+                <p>Hubungkan Channel ID (`UC...`), Playlist ID (`PL...`), atau tempel URL video YouTube satker pada <strong>SINOVA Hub → Identitas Satker → Integrasi &amp; Medsos</strong> untuk menampilkan pemutar video &amp; daftar putar resmi tanpa API Key.</p>
+                <?php if ($chUrl !== '') : ?>
+                    <a class="pa-yt-chbtn" href="<?php echo esc_url($chUrl); ?>" target="_blank" rel="noopener noreferrer">Tonton Video di YouTube ↗</a>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+    </section>
     <?php
     return (string) ob_get_clean();
 });

@@ -106,6 +106,63 @@
 
     btnDesktop.addEventListener('click', function () { setMode('desktop'); });
     btnMobile.addEventListener('click', function () { setMode('mobile'); });
+
+    var presetBtns = document.querySelectorAll('[data-preset-pick]');
+    var urlEl = document.getElementById('preview-preset-url');
+    var navPill = document.getElementById('m-nav-pill');
+    var kickerEl = document.getElementById('m-hero-kicker');
+    var titleEl = document.getElementById('m-hero-title');
+    var subEl = document.getElementById('m-hero-sub');
+    var z1c1 = document.getElementById('m-z1-c1');
+    var badgeEl = document.getElementById('m-preset-badge');
+
+    var PRESET_META = {
+      altair: {
+        url: 'pa-satker.go.id · Opsi A Altair',
+        pill: 'Navbar Klasik Zamrud-Emas',
+        kicker: 'Opsi A · Altair · Minimalis Publik',
+        title: 'The Judicial Registry — Portal Formal',
+        sub: 'Sambutan PTSP di Atas Berita · Pimpinan Kompak + YouTube',
+        z1c1: 'The Judicial Registry',
+        badge: 'Style: Altair →'
+      },
+      baham: {
+        url: 'pa-satker.go.id · Opsi B Baham',
+        pill: 'Navbar Klasik Zamrud-Oranye',
+        kicker: 'Opsi B · Baham · Bento Produktif',
+        title: 'Ledger Layanan 01–08 & Live PTSP',
+        sub: 'Kontras #056e4f + #ff9900 · Pimpinan & YouTube Sejajar',
+        z1c1: 'Ledger Nomor 01–08',
+        badge: 'Style: Baham →'
+      },
+      canopus: {
+        url: 'pa-satker.go.id · Opsi C Canopus',
+        pill: 'Logo Tengah · Khusus Canopus',
+        kicker: 'Opsi C · Canopus · Editorial Slider',
+        title: 'Slider Editorial & Band Zamrud Layanan',
+        sub: 'Sambutan PTSP di Atas Berita · Pimpinan Kompak + YouTube Playlist',
+        z1c1: 'Band Zamrud Canopus',
+        badge: 'Style: Canopus →'
+      }
+    };
+
+    presetBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-preset-pick') || 'canopus';
+        var m = PRESET_META[key] || PRESET_META.canopus;
+        viewport.setAttribute('data-preset', key);
+        presetBtns.forEach(function (b) {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        if (urlEl) urlEl.textContent = m.url;
+        if (navPill) navPill.textContent = m.pill;
+        if (kickerEl) kickerEl.textContent = m.kicker;
+        if (titleEl) titleEl.textContent = m.title;
+        if (subEl) subEl.textContent = m.sub;
+        if (z1c1) z1c1.textContent = m.z1c1;
+        if (badgeEl) badgeEl.textContent = m.badge;
+      });
+    });
   }
 
   function initTabGroups() {

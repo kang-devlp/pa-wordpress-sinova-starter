@@ -1,8 +1,8 @@
 <?php
 /**
  * Module Name: PA SINOVA — Visual Builder (Edit with KangDevlp)
- * Description: Visual Page & Post Builder 2-panel layar penuh ala Elementor yang ringan untuk PA SINOVA: drag-and-drop widget dasar, HTML Custom, Embed PDF/Maps, Tabel Responsif, serta widget dinamis SINOVA Hub, lalu dikompilasi ke HTML bersih tanpa beban JS di frontend.
- * Version: 3.1
+ * Description: Visual Page & Post Builder 2-panel layar penuh ala Elementor yang ringan untuk PA SINOVA: drag-and-drop widget dasar & Pro (Tab, Counter, Timeline, Notifikasi, Galeri Lightbox, Playlist YouTube), Template Siap Pakai 1-Klik, HTML Custom, Embed PDF/Maps, Tabel Responsif, serta widget dinamis SINOVA Hub, lalu dikompilasi ke HTML bersih tanpa beban JS berlebih.
+ * Version: 3.1.1
  */
 
 defined('ABSPATH') || exit;
@@ -36,6 +36,7 @@ if (!function_exists('pa_kd_builder_sinova_widgets')) {
             'pa_sinova_zi_grid'            => 'Zona Integritas (WBK / WBBM)',
             'pa_kpi_bar'                   => 'Ringkasan Kinerja & KPI',
             'pa_social_feed'               => 'Sorotan Media Sosial (Opsional)',
+            'pa_youtube_playlist'          => 'Kanal YouTube & Playlist Satker',
             'pa_direktori_putusan'         => 'Direktori Putusan Pilihan',
             'pa_yurisdiksi_grid'           => 'Wilayah Yurisdiksi',
             'pa_inovasi_satker'            => 'Inovasi Layanan Satker',
@@ -272,10 +273,137 @@ if (!function_exists('pa_kd_builder_compile_block')) {
                             $attrParts[] = 'show_excerpt="' . (!empty($data['show_excerpt']) ? '1' : '0') . '"';
                         }
                         $inner = '[' . implode(' ', $attrParts) . ']';
+                    } elseif ($sc === 'pa_youtube_playlist') {
+                        $ytClean = static function (string $val): string {
+                            return str_replace(array('[', ']'), array('&#91;', '&#93;'), esc_attr($val));
+                        };
+                        $ytAttrs = array('pa_youtube_playlist');
+                        if (!empty($data['title'])) {
+                            $ytAttrs[] = 'title="' . $ytClean((string) $data['title']) . '"';
+                        }
+                        if (!empty($data['source'])) {
+                            $ytAttrs[] = 'source="' . $ytClean((string) $data['source']) . '"';
+                        }
+                        if (!empty($data['count'])) {
+                            $ytAttrs[] = 'limit="' . max(2, min(12, (int) $data['count'])) . '"';
+                        }
+                        $inner = '[' . implode(' ', $ytAttrs) . ']';
                     } else {
                         $inner = '[' . $sc . ']';
                     }
                 }
+                break;
+
+            case 'tabs':
+                $rawTabs = (string) ($data['items'] ?? '');
+                $tabRows = array();
+                foreach (preg_split('/\R+/', trim($rawTabs), -1, PREG_SPLIT_NO_EMPTY) as $ln) {
+                    $parts = array_map('trim', explode('|', $ln, 2));
+                    if (($parts[0] ?? '') !== '') {
+                        $tabRows[] = array('title' => $parts[0], 'body' => $parts[1] ?? '');
+                    }
+                }
+                if (!empty($tabRows)) {
+                    $barHtml   = '';
+                    $panelHtml = '';
+                    foreach ($tabRows as $ti => $tr) {
+                        $actCls    = ($ti === 0) ? ' is-active' : '';
+                        $selAttr   = ($ti === 0) ? 'true' : 'false';
+                        $hidAttr   = ($ti === 0) ? '' : ' hidden';
+                        $barHtml   .= '<button type="button" class="pa-kd-tab-btn' . $actCls . '" role="tab" aria-selected="' . $selAttr . '">' . esc_html($tr['title']) . '</button>';
+                        $panelHtml .= '<div class="pa-kd-tab-panel" role="tabpanel"' . $hidAttr . '>' . wp_kses_post(nl2br(esc_html($tr['body']))) . '</div>';
+                    }
+                    $inner = '<div class="pa-kd-tabs" role="region" aria-label="Tab Informasi"><div class="pa-kd-tabs-bar" role="tablist">' . $barHtml . '</div>' . $panelHtml . '</div>';
+                }
+                break;
+
+            case 'counter':
+                $rawCnt = (string) ($data['items'] ?? '');
+                $cards  = '';
+                foreach (preg_split('/\R+/', trim($rawCnt), -1, PREG_SPLIT_NO_EMPTY) as $ln) {
+                    $parts = array_map('trim', explode('|', $ln, 2));
+                    $valS  = (string) ($parts[0] ?? '0');
+                    $lblS  = (string) ($parts[1] ?? '');
+                    if ($lblS === '') {
+                        continue;
+                    }
+                    $numOnly = '';
+                    $sufOnly = '';
+                    if (preg_match('/^([0-9]+(?:[.,][0-9]+)?)(.*)$/', $valS, $mCnt)) {
+                        $numOnly = str_replace(',', '.', (string) $mCnt[1]);
+                        $sufOnly = trim((string) $mCnt[2]);
+                    }
+                    $dataAttr = $numOnly !== '' ? (' data-kd-target="' . esc_attr($numOnly) . '" data-kd-suffix="' . esc_attr($sufOnly) . '"') : '';
+                    $cards .= '<div class="pa-kd-stat-card"><span class="pa-kd-stat-val"' . $dataAttr . '>' . esc_html($valS) . '</span><span class="pa-kd-stat-lbl">' . esc_html($lblS) . '</span></div>';
+                }
+                if ($cards !== '') {
+                    $inner = '<div class="pa-kd-stats-grid">' . $cards . '</div>';
+                }
+                break;
+
+            case 'timeline':
+                $rawTl = (string) ($data['items'] ?? '');
+                $lis   = '';
+                foreach (preg_split('/\R+/', trim($rawTl), -1, PREG_SPLIT_NO_EMPTY) as $ln) {
+                    $parts = array_map('trim', explode('|', $ln, 3));
+                    if (($parts[0] ?? '') === '' && ($parts[1] ?? '') === '') {
+                        continue;
+                    }
+                    $step = (string) ($parts[0] ?? 'Tahap');
+                    $tit  = (string) ($parts[1] ?? $step);
+                    $desc = (string) ($parts[2] ?? '');
+                    $lis .= '<li class="pa-kd-tl-item"><span class="pa-kd-tl-step">' . esc_html($step) . '</span><h4 class="pa-kd-tl-title">' . esc_html($tit) . '</h4>' . ($desc !== '' ? '<p class="pa-kd-tl-desc">' . esc_html($desc) . '</p>' : '') . '</li>';
+                }
+                if ($lis !== '') {
+                    $inner = '<ol class="pa-kd-timeline">' . $lis . '</ol>';
+                }
+                break;
+
+            case 'alert':
+                $varRaw = sanitize_key((string) ($data['variant'] ?? 'info'));
+                $var    = in_array($varRaw, array('info', 'success', 'warning', 'danger'), true) ? $varRaw : 'info';
+                $aTit   = trim((string) ($data['title'] ?? 'Pemberitahuan'));
+                $aBody  = trim((string) ($data['body'] ?? ''));
+                $inner  = '<div class="pa-kd-alert is-' . esc_attr($var) . '" role="note">' . ($aTit !== '' ? '<strong>' . esc_html($aTit) . '</strong>' : '') . ($aBody !== '' ? '<p>' . nl2br(esc_html($aBody)) . '</p>' : '') . '</div>';
+                break;
+
+            case 'gallery':
+                $rawGal = (string) ($data['items'] ?? '');
+                $gBtns  = '';
+                foreach (preg_split('/\R+/', trim($rawGal), -1, PREG_SPLIT_NO_EMPTY) as $ln) {
+                    $parts = array_map('trim', explode('|', $ln, 2));
+                    $u     = esc_url_raw((string) ($parts[0] ?? ''), array('http', 'https'));
+                    $cap   = (string) ($parts[1] ?? '');
+                    if ($u === '') {
+                        continue;
+                    }
+                    $gBtns .= '<button type="button" class="pa-kd-gal-item" aria-label="' . esc_attr($cap ?: 'Lihat foto') . '"><img src="' . esc_url($u) . '" alt="' . esc_attr($cap ?: 'Dokumentasi') . '" loading="lazy" decoding="async">' . ($cap !== '' ? '<span class="pa-kd-gal-cap">' . esc_html($cap) . '</span>' : '') . '</button>';
+                }
+                if ($gBtns !== '') {
+                    $inner = '<div class="pa-kd-gallery-grid">' . $gBtns . '</div>';
+                }
+                break;
+
+            case 'youtube':
+                $ytClean = static function (string $val): string {
+                    return str_replace(array('[', ']'), array('&#91;', '&#93;'), esc_attr($val));
+                };
+                $ytAttrs = array('pa_youtube_playlist');
+                $ytTit   = trim((string) ($data['title'] ?? ''));
+                $ytSrc   = trim((string) ($data['source'] ?? ''));
+                $ytMan   = trim((string) ($data['manual'] ?? ''));
+                $ytLim   = max(2, min(12, (int) ($data['limit'] ?? 6)));
+                if ($ytTit !== '') {
+                    $ytAttrs[] = 'title="' . $ytClean($ytTit) . '"';
+                }
+                if ($ytSrc !== '') {
+                    $ytAttrs[] = 'source="' . $ytClean($ytSrc) . '"';
+                }
+                if ($ytMan !== '') {
+                    $ytAttrs[] = 'manual="' . $ytClean(str_replace(array("\r\n", "\r", "\n"), ' ;; ', $ytMan)) . '"';
+                }
+                $ytAttrs[] = 'limit="' . $ytLim . '"';
+                $inner = '[' . implode(' ', $ytAttrs) . ']';
                 break;
         }
 
@@ -584,6 +712,10 @@ if (!function_exists('pa_kd_builder_render_page')) {
             .kd-wbtn span{font-size:18px}
             .kd-wbtn-plus{position:absolute;top:4px;right:4px;width:18px;height:18px;border-radius:5px;background:rgba(201,162,39,.18);color:#E5C158;font-size:12px;font-weight:900;line-height:18px;text-align:center;opacity:.75}
             .kd-wbtn:hover .kd-wbtn-plus{opacity:1;background:#C9A227;color:#022c22}
+            .kd-tpl-grid{display:grid;grid-template-columns:1fr;gap:6px}
+            .kd-tpl-btn{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:#182231;border:1px solid #374151;border-radius:8px;color:#f3f4f6;font-size:11.5px;font-weight:700;cursor:pointer;text-align:left}
+            .kd-tpl-btn:hover{border-color:#C9A227;background:#1f2f42}
+            .kd-tpl-btn span{font-size:10.5px;color:#E5C158;font-weight:800}
             .kd-whint{font-size:11px;color:#9ca3af;background:#1f2937;border:1px dashed #374151;border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.45}
             .kd-item.kd-drop-before{box-shadow:0 -4px 0 0 #056e4f,0 -8px 14px -4px rgba(5,110,79,.45);border-top-color:#C9A227}
             .kd-item.kd-drop-after{box-shadow:0 4px 0 0 #056e4f,0 8px 14px -4px rgba(5,110,79,.45);border-bottom-color:#C9A227}
@@ -665,10 +797,28 @@ if (!function_exists('pa_kd_builder_render_page')) {
                             <button type="button" class="kd-wbtn" draggable="true" data-add="table"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>⊞</span>Tabel Responsif</button>
                         </div>
 
+                        <div class="kd-wgrp">Widget Pro (Setara Elementor Pro)</div>
+                        <div class="kd-wgrid">
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="tabs"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>📑</span>Tab Konten</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="counter"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>🔢</span>Counter Angka</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="timeline"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>🧭</span>Alur Timeline</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="alert"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>⚠️</span>Notifikasi</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="gallery"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>🖼️</span>Galeri Lightbox</button>
+                            <button type="button" class="kd-wbtn" draggable="true" data-add="youtube"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>▶</span>YouTube Playlist</button>
+                        </div>
+
                         <div class="kd-wgrp">Dinamis SINOVA Hub</div>
                         <div class="kd-wgrid">
                             <button type="button" class="kd-wbtn" draggable="true" data-add="sinova_docs"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>📚</span>Arsip Dokumen</button>
                             <button type="button" class="kd-wbtn" draggable="true" data-add="sinova_widget"><i class="kd-wbtn-plus" title="Tambah cepat">+</i><span>🏛️</span>Widget Data PA</button>
+                        </div>
+
+                        <div class="kd-wgrp">Template Siap Pakai (1-Klik)</div>
+                        <div class="kd-tpl-grid">
+                            <button type="button" class="kd-tpl-btn" data-tpl="service_hero">🏛️ Halaman Layanan &amp; Persyaratan <span>+ Sisip</span></button>
+                            <button type="button" class="kd-tpl-btn" data-tpl="alur_perkara">🧭 Infografis Alur Berperkara (4 Tahap) <span>+ Sisip</span></button>
+                            <button type="button" class="kd-tpl-btn" data-tpl="faq_notice">⚠️ Pengumuman + Accordion FAQ PTSP <span>+ Sisip</span></button>
+                            <button type="button" class="kd-tpl-btn" data-tpl="stats_gallery">🔢 Capaian Kinerja &amp; Galeri Foto <span>+ Sisip</span></button>
                         </div>
                     </div>
                     <div class="kd-side-scroll" id="kd-panel-inspector" style="display:none;"></div>
@@ -738,6 +888,12 @@ if (!function_exists('pa_kd_builder_render_page')) {
                     iframe:        { title: 'Statistik Perkara', url: '', height: 480 },
                     table:         { rows: 'No | Uraian | Keterangan\n1 | Contoh Baris 1 | Aktif\n2 | Contoh Baris 2 | Selesai' },
                     spacer:        { height: 24, divider: true },
+                    tabs:          { items: 'Persyaratan | KTP asli, Kartu Keluarga, & Surat Permohonan\nAlur PTSP | Pendaftaran via e-Court atau meja informasi PTSP\nBiaya Panjar | Estimasi biaya sesuai radius wilayah yurisdiksi' },
+                    counter:       { items: '98.6% | Indeks Kepuasan Masyarakat\n1.240 | Perkara Diselesaikan\n24 Jam | Layanan Informasi e-Court\n0 Rp | Pungutan Liar (WBK)' },
+                    timeline:      { items: 'Tahap 1 | Pendaftaran Perkara | Pengajuan permohonan di meja PTSP atau aplikasi e-Court.\nTahap 2 | Penetapan Majelis & Jurusita | Ketua menetapkan Majelis Hakim serta jadwal sidang pertama.\nTahap 3 | Persidangan Terbuka | Proses pemeriksaan dan mediasi sesuai hukum acara.' },
+                    alert:         { variant: 'info', title: 'Informasi Resmi PTSP', body: 'Pastikan Anda membawa identitas asli atau mengakses layanan resmi melalui domain .go.id tanpa perantara.' },
+                    gallery:       { items: '' },
+                    youtube:       { title: 'Kanal YouTube & Playlist Satker', source: '', limit: 6, manual: '' },
                     sinova_docs:   { slug: (DOC_OPTIONS[0] && DOC_OPTIONS[0].slug) || 'lra' },
                     sinova_widget: { shortcode: 'pa_sinova_latest_posts' }
                 };
@@ -813,6 +969,35 @@ if (!function_exists('pa_kd_builder_render_page')) {
                     case 'sinova_widget':
                         var swExtra = (d.category ? (' category="' + esc(d.category) + '"') : '') + (d.count ? (' count="' + esc(d.count) + '"') : '');
                         html = '<div class="kd-sinova-ph">🏛️ Widget Dinamis PA SINOVA: <code>[' + esc(d.shortcode) + swExtra + ']</code></div>';
+                        break;
+                    case 'tabs':
+                        var tLns = String(d.items || '').split(/\r?\n/).filter(Boolean);
+                        html = '<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">'
+                            + tLns.map(function(l, i){ var t = l.split('|')[0] || ('Tab '+(i+1)); return '<span style="padding:4px 10px;border-radius:6px;font-size:12px;font-weight:700;'+(i===0?'background:#056e4f;color:#fff;':'background:#f1f5f9;color:#334155;')+'">'+esc(t.trim())+'</span>'; }).join('')
+                            + '</div><div style="font-size:12.5px;color:#475569;">' + esc((tLns[0] || '').split('|')[1] || 'Isi tab aktif...') + '</div></div>';
+                        break;
+                    case 'counter':
+                        var cLns = String(d.items || '').split(/\r?\n/).filter(Boolean);
+                        html = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;">'
+                            + cLns.map(function(l){ var p = l.split('|'); return '<div style="padding:10px;border:1px solid #d5e6dc;border-top:3px solid #C9A227;border-radius:8px;text-align:center;"><strong style="font-size:18px;color:#056e4f;display:block;">'+esc((p[0]||'').trim())+'</strong><span style="font-size:11.5px;color:#475569;">'+esc((p[1]||'').trim())+'</span></div>'; }).join('')
+                            + '</div>';
+                        break;
+                    case 'timeline':
+                        var tlLns = String(d.items || '').split(/\r?\n/).filter(Boolean);
+                        html = '<div style="border-left:2px solid #C9A227;padding-left:14px;display:flex;flex-direction:column;gap:8px;">'
+                            + tlLns.map(function(l){ var p = l.split('|'); return '<div style="padding:8px 10px;border:1px solid #e2e8f0;border-radius:7px;"><small style="color:#056e4f;font-weight:800;">'+esc((p[0]||'').trim())+'</small><div><strong>'+esc((p[1]||'').trim())+'</strong></div><div style="font-size:12px;color:#475569;">'+esc((p[2]||'').trim())+'</div></div>'; }).join('')
+                            + '</div>';
+                        break;
+                    case 'alert':
+                        var alBg = d.variant === 'warning' ? '#fffbeb;border-color:#d97706' : (d.variant === 'danger' ? '#fef2f2;border-color:#dc2626' : (d.variant === 'success' ? '#ecfdf5;border-color:#056e4f' : '#f0f9ff;border-color:#0284c7'));
+                        html = '<div style="padding:12px 14px;border-radius:8px;border-left:4px solid;background:' + alBg + ';"><strong>' + esc(d.title || 'Info') + '</strong><p style="margin:4px 0 0;font-size:13px;">' + esc(d.body || '') + '</p></div>';
+                        break;
+                    case 'gallery':
+                        var gLns = String(d.items || '').split(/\r?\n/).filter(Boolean);
+                        html = gLns.length ? ('<div class="kd-sinova-ph">🖼️ Galeri Lightbox (' + gLns.length + ' foto siap klik perbesar)</div>') : '<div class="kd-sinova-ph">🖼️ Galeri Lightbox: isi URL foto pada panel Pengaturan kiri</div>';
+                        break;
+                    case 'youtube':
+                        html = '<div class="kd-sinova-ph">▶ Kanal YouTube &amp; Playlist: <strong>' + esc(d.title || 'Video Satker') + '</strong></div>';
                         break;
                 }
                 return wrapOpen + html + '</div>';
@@ -1081,6 +1266,26 @@ if (!function_exists('pa_kd_builder_render_page')) {
                                 + '<div class="kd-fld"><label><input type="checkbox" data-k="show_badge" '+((d.show_badge !== undefined ? !!d.show_badge : d.shortcode === 'pa_category_posts') ? 'checked' : '')+'> Tampilkan badge kategori</label></div>'
                                 + '<div class="kd-fld"><label><input type="checkbox" data-k="show_excerpt" '+(d.show_excerpt !== false ? 'checked' : '')+'> Tampilkan ringkasan singkat</label></div>';
                         }
+                    } else if (b.type === 'tabs') {
+                        html += '<div class="kd-fld"><label>Daftar Tab (format 1 baris: <code>Judul Tab | Isi Konten</code>)</label><textarea rows="9" data-k="items">'+esc(d.items || '')+'</textarea></div>';
+                    } else if (b.type === 'counter') {
+                        html += '<div class="kd-fld"><label>Statistik Counter (format: <code>Angka+Akhiran | Keterangan</code>)</label><textarea rows="8" data-k="items">'+esc(d.items || '')+'</textarea></div>';
+                    } else if (b.type === 'timeline') {
+                        html += '<div class="kd-fld"><label>Langkah Timeline (format: <code>Tahap | Judul | Uraian</code>)</label><textarea rows="9" data-k="items">'+esc(d.items || '')+'</textarea></div>';
+                    } else if (b.type === 'alert') {
+                        html += '<div class="kd-fld"><label>Jenis Notifikasi</label><select data-k="variant">'
+                            + [['info','Info Biru'],['success','Sukses / Resmi Hijau'],['warning','Peringatan Kuning'],['danger','Penting / Darurat Merah']].map(function(o){ return '<option value="'+o[0]+'"'+(d.variant===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')
+                            + '</select></div>'
+                            + '<div class="kd-fld"><label>Judul Notifikasi</label><input type="text" data-k="title" value="'+esc(d.title || '')+'"></div>'
+                            + '<div class="kd-fld"><label>Pesan Notifikasi</label><textarea rows="5" data-k="body">'+esc(d.body || '')+'</textarea></div>';
+                    } else if (b.type === 'gallery') {
+                        html += '<div class="kd-fld"><label>Daftar Foto Lightbox (format: <code>URL Foto | Keterangan</code>)</label><textarea rows="8" data-k="items" placeholder="https://.../foto1.jpg | Kegiatan Sidang Keliling">'+esc(d.items || '')+'</textarea></div>'
+                            + '<div class="kd-fld"><button type="button" class="kd-top-save" id="kd-add-gal-media" style="width:100%;">📁 Tambah Foto dari Media Library</button></div>';
+                    } else if (b.type === 'youtube') {
+                        html += '<div class="kd-fld"><label>Judul Seksi Video</label><input type="text" data-k="title" value="'+esc(d.title || '')+'"></div>'
+                            + '<div class="kd-fld"><label>Channel ID (`UC...`) atau Playlist ID (`PL...`)</label><input type="text" data-k="source" value="'+esc(d.source || '')+'" placeholder="Kosong = pakai pengaturan global Hub"></div>'
+                            + '<div class="kd-fld"><label>Jumlah Video (2–12)</label><input type="number" min="2" max="12" data-k="limit" value="'+esc(d.limit || 6)+'"></div>'
+                            + '<div class="kd-fld"><label>Daftar Video Manual (opsional: <code>URL YouTube | Judul</code>)</label><textarea rows="5" data-k="manual">'+esc(d.manual || '')+'</textarea></div>';
                     }
                 } else if (t === 'style') {
                     html += '<div class="kd-fld"><label>Warna Latar (Hex, contoh #f4f9f6)</label><input type="text" data-sk="bg" value="'+esc(s.bg)+'" placeholder="#ffffff"></div>'
@@ -1165,6 +1370,22 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         frame.open();
                     });
                 }
+                var galBtn = document.getElementById('kd-add-gal-media');
+                if (galBtn && window.wp && wp.media) {
+                    galBtn.addEventListener('click', function(){
+                        var frame = wp.media({ title: 'Tambah Foto Galeri', button: { text: 'Tambahkan ke Galeri' }, multiple: true });
+                        frame.on('select', function(){
+                            var lines = String(b.data.items || '').split(/\r?\n/).filter(Boolean);
+                            frame.state().get('selection').forEach(function(att){
+                                var j = att.toJSON();
+                                if (j && j.url) lines.push(j.url + ' | ' + (j.title || j.alt || 'Dokumentasi'));
+                            });
+                            b.data.items = lines.join('\n');
+                            renderCanvas(); renderInspector();
+                        });
+                        frame.open();
+                    });
+                }
                 var pageCssEl = document.getElementById('kd-page-css');
                 if (pageCssEl) {
                     pageCssEl.addEventListener('input', function(){ state.pageCss = pageCssEl.value; });
@@ -1206,6 +1427,46 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         return;
                     }
                     toast('Tips: Seret (drag) widget ke kanvas, atau klik ganda / ikon + untuk langsung masuk');
+                });
+            });
+            var PRO_TEMPLATES = {
+                service_hero: [
+                    { type: 'heading', data: { tag: 'h2', text: 'Standar & Informasi Layanan Publik' }, style: { marginBottom: 10 } },
+                    { type: 'alert', data: { variant: 'success', title: 'Layanan Resmi Bebas Pungli (WBK)', body: 'Seluruh informasi pendaftaran, panjar biaya, dan antrean PTSP mengikuti standar resmi Ditjen Badilag.' }, style: { marginBottom: 14 } },
+                    { type: 'tabs', data: { items: 'Persyaratan | Bawa KTP asli, KK, serta dokumen pendukung terkait perkara.\nMekanisme | Ambil nomor antrean di meja PTSP atau daftar mandiri lewat e-Court.\nBiaya & Waktu | Panjar dihitung berdasarkan radius; estimasi antrean transparan.' }, style: { marginBottom: 18 } }
+                ],
+                alur_perkara: [
+                    { type: 'heading', data: { tag: 'h2', text: 'Alur Berperkara di Pengadilan Agama' }, style: { marginBottom: 12 } },
+                    { type: 'timeline', data: { items: 'Langkah 1 | Konsultasi & Pendaftaran | Pemohon mendaftarkan perkara melalui PTSP atau e-Court Mahkamah Agung.\nLangkah 2 | Pembayaran Panjar & Register | Pemohon menyetor panjar biaya melalui Bank/Virtual Account untuk mendapat nomor perkara.\nLangkah 3 | Panggilan & Persidangan | Jurusita menyampaikan relaas panggilan dan Majelis Hakim memimpin persidangan.\nLangkah 4 | Putusan & Produk Pengadilan | Akta Cerai / Salinan Putusan dapat diambil resmi atau diakses elektronik.' }, style: { marginBottom: 18 } }
+                ],
+                faq_notice: [
+                    { type: 'alert', data: { variant: 'warning', title: 'Perhatian Pemohon Layanan', body: 'Jangan gunakan jasa perantara tidak resmi. Konsultasi Posbakum tersedia gratis di gedung layanan PTSP.' }, style: { marginBottom: 14 } },
+                    { type: 'accordion', data: { title: 'Apakah pendaftaran bisa dilakukan secara online?', body: 'Ya, advokat maupun pengguna terdaftar dapat mendaftar perkara melalui portal e-Court Mahkamah Agung.' }, style: { marginBottom: 10 } },
+                    { type: 'accordion', data: { title: 'Kapan sisa panjar biaya perkara dikembalikan?', body: 'Setelah perkara putus/inkrah, sisa panjar wajib dikembalikan dan dapat dicek di menu Keterbukaan Sisa Panjar.' }, style: { marginBottom: 18 } }
+                ],
+                stats_gallery: [
+                    { type: 'heading', data: { tag: 'h2', text: 'Capaian Kinerja & Dokumentasi Satker' }, style: { marginBottom: 12 } },
+                    { type: 'counter', data: { items: '4.00 | Indeks SKM\n98% | Rasio Penyelesaian Perkara\n100% | Keterbukaan Informasi Publik\n0 Rp | Zero Gratifikasi' }, style: { marginBottom: 18 } },
+                    { type: 'gallery', data: { items: '' }, style: { marginBottom: 18 } }
+                ]
+            };
+            document.querySelectorAll('[data-tpl]').forEach(function(tBtn){
+                tBtn.addEventListener('click', function(){
+                    var tplKey = tBtn.getAttribute('data-tpl');
+                    var listTpl = PRO_TEMPLATES[tplKey];
+                    if (!listTpl || !listTpl.length) return;
+                    snapshot();
+                    var firstId = null;
+                    listTpl.forEach(function(item){
+                        var nb = defaultBlock(item.type);
+                        nb.data = JSON.parse(JSON.stringify(item.data || nb.data));
+                        if (item.style) Object.assign(nb.style, item.style);
+                        if (!firstId) firstId = nb.id;
+                        state.blocks.push(nb);
+                    });
+                    if (firstId) state.selectedId = firstId;
+                    renderCanvas(); renderInspector();
+                    toast('Template siap pakai berhasil disisipkan ✓');
                 });
             });
             document.querySelectorAll('[data-vp]').forEach(function(btn){

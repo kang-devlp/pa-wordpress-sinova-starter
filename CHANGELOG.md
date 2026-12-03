@@ -8,14 +8,34 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.1`** *(Aktif)* | **Canopus** | Generasi Sekarang | Rombak total mobile & Beranda **4 Zona**, Coverflow 3D Pimpinan, SIMTEPA Plug-and-Play, Arsip 2027/Triwulan/Bulan Auto-Collapse, & Feed Medsos opsional |
+| **`v3.0 – v3.1.1`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Coverflow 3D + YouTube Playlist tanpa API, Sidebar Artikel + Auto-TOC, Visual Builder Pro, Voice Reader Pro, Arsip 2027 Auto-Collapse |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
 
 ---
 
-## [3.1] — Canopus (2026-12-03) · Penyempurnaan Menyeluruh & Audit Produksi
+## [3.1.1] — Canopus (`build 20261204-3`) · Fitur Kreatif Setara Elementor Pro, YouTube Playlist & Pembaruan UI
+
+### Ditambahkan & Disempurnakan
+- **Perbaikan Navbar Desktop & Mega-Menu Ringkas (`pa-ui-performance-a11y.php`):** Mengatasi pergeseran dan luapan horizontal navbar `ma_centered` pada layar `1024px–1220px`, memperbaiki tombol pencarian `#pa-cmdk-dialog` yang tertahan typo ID, memperketat lebar & jarak panel mega-menu (`sm`/`md`/`lg` maks `860px`) lengkap dengan *edge viewport clamp*, serta merapikan klik toggle pada tautan `#`.
+- **Navbar Logo Tengah Eksklusif Opsi C (`Canopus`):** Memastikan opsi `navbar_style = 'ma_centered'` aktif secara eksklusif pada paket **Opsi C · Canopus** (sementara `Altair` dan `Baham` memakai bilah klasik), dilengkapi label jelas di SINOVA Hub.
+- **Perbaikan Panah Emas Coverflow 3D & Kolom Seimbang Pimpinan + Kanal YouTube Playlist (`pa-official-feeds-and-data.php` & `00-pa-sinova-config.php`):** Memperbaiki SVG panah emas `.pa-cf3d-nav` yang tertekan aturan padding bawaan tema Astra, menambah mode `.pa-cf3d-section.is-compact`, menghadirkan shortcode/blok `[pa_youtube_playlist]` (*Lite Facade* 16:9 + playlist tergulir dari RSS Playlist/Channel atau entri manual tanpa API key), dan menyandingkan `pimpinan_coverflow` (`w: 5`) dengan `youtube_channel` (`w: 7`).
+- **Sambutan Pimpinan & Maklumat PTSP di Atas Berita Secara Default:** Memindahkan blok `welcome` di atas seksi berita dan pengumuman pada paket `Altair`, `Baham`, dan `Canopus` (tetap bebas digeser via Grid 12 Kolom Hub) sambil mencegah duplikasi Coverflow inline saat blok Coverflow terpasang.
+- **Fitur Setara Elementor Pro Gratis:**
+  - **Sidebar Dinamis Setiap Post & Laman + Auto-TOC:** Sidebar kanan/kiri global atau per konten via Meta Box `_pa_sinova_sidebar_mode`, area widget `pa-sinova-post-sidebar`, Daftar Isi otomatis (`h2`/`h3`), pencarian cepat, pintasan layanan, daftar berita, dan mini YouTube.
+  - **Upgrade `Edit with KangDevlp` Pro (`pa-visual-builder.php`):** 6 widget Pro baru (`tabs`, `counter`, `timeline`, `alert`, `gallery` lightbox `<dialog>`, `youtube`), dukungan `pa_youtube_playlist` di Widget Data PA, serta 4 Template Siap Pakai 1-Klik.
+  - **Popup Pengumuman Beranda (`#pa-promo-popup`):** Modal opsional berbasis `<dialog>` dengan kontrol frekuensi (`daily`/`session`/`always`) dan cakupan (`home`/`all`).
+- **Pembaca Suara Institusional Pro (`Institutional Voice Reader Pro`):** Pemutar mini melayang `#pa-tts-bar` (Putar/Jeda, Paragraf Sebelum/Berikutnya, Kecepatan `0.85×–1.45×`), sorot paragraf aktif, mode **👆 Klik-Baca**, pemilihan suara bahasa Indonesia otomatis via Web Speech API tanpa API key, serta dukungan **BYO ResponsiveVoice API Key** opsional di tab Keamanan (dengan pelonggaran CSP bersyarat).
+- **Pratinjau Interaktif GitHub Pages (`site/`):** Menambahkan pemilih **Opsi A · Altair | Opsi B · Baham | Opsi C · Canopus** langsung pada pratinjau di `site/index.html`.
+
+---
+
+## [3.1] — Canopus (`build 20261204-2`) · Penyempurnaan Menyeluruh & Audit Produksi
 
 ### Ditambahkan
+- **4 Paket Tampilan Beranda Non-Destruktif (`Altair`, `Baham`, `Canopus`, & `Custom Satker`):** Memilih paket gaya visual (`navbar_style`, `accent_palette`, `hero_layout`, `hero_pattern`, `services_style`, `leader_display_mode`, `home_scroll_fx`) dan susunan blok 12 kolom tanpa menyentuh `wp_nav_menu`, sub-menu, postingan, maupun dokumen. Profil Kustom Satker tersimpan permanen di `pa_sinova_custom_theme_snapshot` (tahan upgrade versi) lengkap dengan fitur ekspor/impor JSON.
+- **Alur Gaya Cepat & Pintasan Layanan Institusional (`pa-ui-performance-a11y.php`):** Menambahkan **The Judicial Registry** (`Grand Registry × The Chancery`), **Ledger Pelayanan Publik 01–08**, **Band Zamrud Kontras (Canopus)**, serta **Hero Slider Penuh Editorial (Canopus)** beraksen hijau `#056e4f` & oranye `#ff9900`.
+- **Kelola Menu Drag-and-Drop + Sematan Iframe Terpadu (`pa-menu-manager.php`):** Menggeser posisi induk maupun memindah sub-menu antar induk dengan pegangan seret (`⋮⋮`), tombol panah, & sub-tab terintegrasi *Sematan Iframe & Uji URL*.
+- **Identitas Satker & Footer 4 Tab Berakordeon + Upload Dokumen 3-Langkah (`pa-sinova-hub.php`):** Pengaturan dikelompokkan dalam 4 tab (`Identitas & Pimpinan`, `Tampilan & Hero`, `Integrasi & Medsos`, `Footer & Hak Cipta`) dengan panel lipat & tombol simpan lengket; unggah dokumen disederhanakan lewat alur 3 langkah, pil tahun cepat, seret-lepas berkas PDF auto-isi judul/periode, serta slot 12 bulan berkelompok Triwulan I–IV.
 - **Lipat Otomatis Konten Masa Mendatang (`2027`, Triwulan, Semester, & Bulan):** `pa_sinova_archive_time_context()` dan `pa_sinova_split_archive_years()` pada halaman dokumen `[pa_sinova_docs]` secara otomatis melipat slot kosong tahun `2027` (selama berjalan di `2026`), serta triwulan, semester, dan bulan yang belum tiba — dan **terbuka otomatis** saat kalender memasukinya atau ketika dokumen sudah diunggah.
 - **Tab `Transparansi & 23 Modul` + Pintasan Sidebar Lengkap di SINOVA Hub:** Mengungkap seluruh 23 modul dokumen publik (termasuk `Neraca`, `CALK`, `PNBP`, `BMN/Aset`, `Prodeo`, `LHKASN`, `LIPA 17/18`, dan `MoU`) agar tidak ada modul yang tersembunyi di dashboard admin, lengkap dengan pintasan kategori berbasis RBAC.
 - **Integrasi SIMTEPA Plug-and-Play (`/share/profil_ketua/json/...` & multi-URL):** Menempel tautan berbagi JSON atau HTML SIMTEPA langsung diuraikan otomatis (`nama_gelar`, `FotoFormal`/`FotoPegawai` -> `img.badilag.net/cache/foto_formal/300/...`, pembersihan tag `<ol><li>` riwayat pendidikan/jabatan, `LHKPN`, pangkat/golongan, TMT, serta sinkronisasi opsional profil Ketua PA).

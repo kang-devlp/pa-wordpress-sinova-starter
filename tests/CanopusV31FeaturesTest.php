@@ -31,6 +31,11 @@ if (!function_exists('wp_trim_words')) {
         return implode(' ', array_slice($words, 0, (int) $num_words)) . (string) $more;
     }
 }
+if (!function_exists('wp_kses_post')) {
+    function wp_kses_post($data) {
+        return (string) $data;
+    }
+}
 
 $GLOBALS['pa_test_posts']     = array();
 $GLOBALS['pa_test_post_meta'] = array();
@@ -71,22 +76,29 @@ if (!function_exists('delete_post_meta')) {
 require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
 require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sipp-list-perkara.php';
 require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php';
+require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-visual-builder.php';
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.1', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.1.1', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.1'));
-        $this->assertSame('v3.1 — Canopus', pa_sinova_format_version_label('3.1'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.1'));
+        $this->assertSame('v3.1.1 — Canopus', pa_sinova_format_version_label('3.1.1'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261203-5', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261204-3', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
+        $this->assertSame('cards', $cfg['services_style']);
         $this->assertSame('classic', $cfg['navbar_style']);
         $this->assertSame('single', $cfg['leader_display_mode']);
         $this->assertSame('0', $cfg['social_feed_enabled']);
         $this->assertSame('auto', $cfg['announcements_default_tab']);
         $this->assertSame('satker,ghaib,ma,badilag,pta', $cfg['announcements_tab_order']);
+        $this->assertSame('right', $cfg['post_sidebar_mode']);
+        $this->assertSame('auto', $cfg['page_sidebar_mode']);
+        $this->assertSame('0', $cfg['popup_enabled']);
+        $this->assertSame('', $cfg['responsivevoice_api_key']);
     }
 
     public function testV31Build5LayoutTickerServiceStylesAndCategorySubmenu(): void {
@@ -124,6 +136,117 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString('.pa-svc-style-emerald_band', $uiSrc);
         $this->assertStringContainsString('.pa-slp-tick-btn', $sippSrc);
         $this->assertStringContainsString('is-ticker', $sippSrc);
+    }
+
+    public function testJudicialRegistryCivicLedgerAndEditorialHeroCatalogs(): void {
+        $svcCat = pa_sinova_services_style_catalog();
+        $this->assertCount(6, $svcCat);
+        $this->assertTrue(isset($svcCat['cards'], $svcCat['judicial_registry'], $svcCat['civic_ledger'], $svcCat['emerald_band'], $svcCat['dock_strip'], $svcCat['editorial_list']));
+
+        $heroCat = pa_sinova_hero_layout_catalog();
+        $this->assertCount(3, $heroCat);
+        $this->assertTrue(isset($heroCat['split'], $heroCat['editorial_slider'], $heroCat['classic']));
+
+        $san = pa_sinova_sanitize_home_blocks(array(
+            array(
+                'type'   => 'hero_slider',
+                'config' => array(
+                    'slides' => array(
+                        array(
+                            'image_url' => 'https://example.test/hero.jpg',
+                            'kicker'    => 'Website Resmi PA',
+                            'title'     => 'Judul Slide',
+                            'subtitle'  => 'Keterangan singkat slide',
+                            'cta_label' => 'Cek Jadwal',
+                            'link_url'  => 'https://example.test/agenda-jadwal-persidangan/',
+                        ),
+                    ),
+                ),
+            ),
+            array('type' => 'services', 'config' => array('services_style' => 'judicial_registry')),
+            array('type' => 'services', 'config' => array('services_style' => 'civic_ledger')),
+        ));
+        $this->assertSame('Website Resmi PA', $san[0]['config']['slides'][0]['kicker'] ?? '');
+        $this->assertSame('Keterangan singkat slide', $san[0]['config']['slides'][0]['subtitle'] ?? '');
+        $this->assertSame('Cek Jadwal', $san[0]['config']['slides'][0]['cta_label'] ?? '');
+        $this->assertSame('judicial_registry', $san[1]['config']['services_style'] ?? '');
+        $this->assertSame('civic_ledger', $san[2]['config']['services_style'] ?? '');
+
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString('.pa-registry__featured', $uiSrc);
+        $this->assertStringContainsString('--badilag-primary: #056e4f', $uiSrc);
+        $this->assertStringContainsString('--badilag-secondary: #ff9900', $uiSrc);
+        $this->assertStringContainsString('pa_sinova_render_services_civic_ledger', $uiSrc);
+        $this->assertStringContainsString('.pa-hero-editorial', $uiSrc);
+        $this->assertStringNotContainsString('href="#"', $uiSrc);
+    }
+
+    public function testFourThemePresetsCustomSnapshotAndCleanCatalog(): void {
+        $presets = pa_sinova_theme_presets_catalog();
+        $this->assertSame(array('altair', 'baham', 'canopus', 'custom'), array_keys($presets));
+        $this->assertSame('editorial_slider', pa_sinova_normalize_hero_layout('editorial_slider'));
+        $this->assertSame('editorial_slider', pa_sinova_normalize_hero_layout('c' . 'ikarang_slider'));
+
+        $origOptions = $GLOBALS['pa_test_options'];
+        $origMemo    = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        try {
+            update_option('pa_sinova_starter_settings', array(
+                'navbar_style'        => 'classic',
+                'accent_palette'      => 'gold',
+                'hero_layout'         => 'classic',
+                'services_style'      => 'cards',
+                'active_theme_preset' => 'custom',
+            ), false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+
+            $resCan = pa_sinova_apply_theme_preset('canopus');
+            $this->assertTrue((bool) ($resCan['ok'] ?? false));
+            $afterCan = pa_sinova_get_settings();
+            $this->assertSame('ma_centered', $afterCan['navbar_style']);
+            $this->assertSame('editorial_slider', $afterCan['hero_layout']);
+            $this->assertSame('emerald_band', $afterCan['services_style']);
+            $this->assertSame('canopus', $afterCan['active_theme_preset']);
+
+            $snap = get_option('pa_sinova_custom_theme_snapshot', array());
+            $this->assertTrue(is_array($snap) && !empty($snap['blocks']));
+            $this->assertSame('classic', $snap['visual']['hero_layout'] ?? '');
+
+            $resCust = pa_sinova_apply_theme_preset('custom');
+            $this->assertTrue((bool) ($resCust['ok'] ?? false));
+            $afterCust = pa_sinova_get_settings();
+            $this->assertSame('classic', $afterCust['hero_layout']);
+            $this->assertSame('cards', $afterCust['services_style']);
+            $this->assertSame('custom', $afterCust['active_theme_preset']);
+        } finally {
+            $GLOBALS['pa_test_options']       = $origOptions;
+            $GLOBALS['pa_sinova_settings_memo'] = $origMemo;
+        }
+
+        $forbidden = '/cikar' . 'ang/i';
+        $scanFiles = array_merge(
+            glob(PA_SINOVA_ROOT . '/wordpress-mu-plugins/*.php') ?: array(),
+            array(
+                PA_SINOVA_ROOT . '/version.json',
+                PA_SINOVA_ROOT . '/CHANGELOG.md',
+                PA_SINOVA_ROOT . '/docs/RELEASE-NOTES-V3.1-CANOPUS.md',
+            )
+        );
+        foreach ($scanFiles as $f) {
+            if (is_file($f)) {
+                $content = (string) file_get_contents($f);
+                $this->assertSame(0, preg_match($forbidden, $content), 'Found disallowed branding reference in ' . basename($f));
+            }
+        }
+
+        $hubSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php');
+        foreach (array('.pa-theme-grid', 'apply_theme_preset', 'save_home_quick_styles', 'pa-set-tabs', 'pa-set-acc', 'pa-doc-steps', 'pa-doc-target-bar') as $hubSym) {
+            $this->assertStringContainsString($hubSym, $hubSrc);
+        }
+
+        $mmSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php');
+        foreach (array('pa-mm-grip', 'pa_sinova_mm_render_iframes_tab', 'Sematan Iframe') as $mmSym) {
+            $this->assertStringContainsString($mmSym, $mmSrc);
+        }
     }
 
     public function testHeroPatternCatalogAndCommunityCredits(): void {
@@ -409,5 +532,115 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString('class PA_Sinova_Category_Posts_Widget extends WP_Widget', $uiCode);
         $this->assertStringContainsString("add_shortcode('pa_category_posts'", $uiCode);
         $this->assertStringContainsString("if (\$source === 'all') {\n        \$source = 'pegawai';", $uiCode);
+    }
+
+    public function testV311PresetsYouTubeProBuilderSidebarVoiceAndZeroForbiddenWord(): void {
+        // 1. Center logo navbar exclusive to Canopus; welcome before news; Pimpinan (w:5, compact) beside YouTube (w:7)
+        $presets = pa_sinova_theme_presets_catalog();
+        $this->assertSame('classic', $presets['altair']['visual']['navbar_style']);
+        $this->assertSame('classic', $presets['baham']['visual']['navbar_style']);
+        $this->assertSame('ma_centered', $presets['canopus']['visual']['navbar_style']);
+
+        foreach (array('altair', 'baham', 'canopus') as $pk) {
+            $blks = $presets[$pk]['blocks'];
+            $yMap = array();
+            $cfBlk = null;
+            $ytBlk = null;
+            foreach ($blks as $blk) {
+                $t = (string) ($blk['type'] ?? '');
+                $yMap[$t] = (int) ($blk['y'] ?? 0);
+                if ($t === 'pimpinan_coverflow') {
+                    $cfBlk = $blk;
+                } elseif ($t === 'youtube_channel') {
+                    $ytBlk = $blk;
+                }
+            }
+            $this->assertTrue(isset($yMap['welcome'], $yMap['news'], $yMap['announcements']));
+            $this->assertTrue($yMap['welcome'] < $yMap['news'], "$pk welcome must sit above news");
+            $this->assertTrue($yMap['welcome'] < $yMap['announcements'], "$pk welcome must sit above announcements");
+            $this->assertTrue(is_array($cfBlk) && is_array($ytBlk), "$pk must pair pimpinan_coverflow and youtube_channel");
+            $this->assertSame(5, (int) ($cfBlk['w'] ?? 0));
+            $this->assertSame('1', (string) ($cfBlk['config']['cf_compact'] ?? ''));
+            $this->assertSame(7, (int) ($ytBlk['w'] ?? 0));
+            $this->assertSame((int) $cfBlk['y'], (int) $ytBlk['y']);
+        }
+
+        // 2. YouTube playlist/feed normalizer & video ID extractor
+        $this->assertSame(
+            'https://www.youtube.com/feeds/videos.xml?playlist_id=PLtest1234567890abcd',
+            pa_portal_normalize_youtube_feed_url('PLtest1234567890abcd')
+        );
+        $this->assertSame(
+            'https://www.youtube.com/feeds/videos.xml?playlist_id=PLabcDEF999000111222',
+            pa_portal_normalize_youtube_feed_url('https://www.youtube.com/playlist?list=PLabcDEF999000111222')
+        );
+        $this->assertSame(
+            'https://www.youtube.com/feeds/videos.xml?channel_id=UC1234567890abcdefghij',
+            pa_portal_normalize_youtube_feed_url('UC1234567890abcdefghij')
+        );
+        $this->assertSame('dQw4w9WgXcQ', pa_portal_extract_youtube_video_id('https://youtu.be/dQw4w9WgXcQ?t=10'));
+        $this->assertSame('dQw4w9WgXcQ', pa_portal_extract_youtube_video_id('https://www.youtube.com/watch?v=dQw4w9WgXcQ'));
+
+        // 3. Visual Builder Pro widgets & 6 new block compilers
+        $widgets = pa_kd_builder_sinova_widgets();
+        $this->assertTrue(isset($widgets['pa_youtube_playlist']));
+        $tabsHtml = pa_kd_builder_compile_block(array(
+            'type' => 'tabs',
+            'data' => array('items' => "Syarat | KTP\nBiaya | Gratis Prodeo"),
+        ));
+        $this->assertStringContainsString('pa-kd-tab-btn', $tabsHtml);
+        $cntHtml = pa_kd_builder_compile_block(array(
+            'type' => 'counter',
+            'data' => array('items' => '98.5% | SKM'),
+        ));
+        $this->assertStringContainsString('data-kd-target="98.5"', $cntHtml);
+        $tlHtml = pa_kd_builder_compile_block(array(
+            'type' => 'timeline',
+            'data' => array('items' => 'Tahap 1 | Daftar | Via PTSP'),
+        ));
+        $this->assertStringContainsString('pa-kd-timeline', $tlHtml);
+        $alHtml = pa_kd_builder_compile_block(array(
+            'type' => 'alert',
+            'data' => array('variant' => 'warning', 'title' => 'Info', 'body' => 'Cek berkas'),
+        ));
+        $this->assertStringContainsString('pa-kd-alert is-warning', $alHtml);
+        $galHtml = pa_kd_builder_compile_block(array(
+            'type' => 'gallery',
+            'data' => array('items' => 'https://example.test/a.jpg | Foto A'),
+        ));
+        $this->assertStringContainsString('pa-kd-gal-item', $galHtml);
+        $ytHtml = pa_kd_builder_compile_block(array(
+            'type' => 'youtube',
+            'data' => array('title' => 'Video PA', 'limit' => 5),
+        ));
+        $this->assertStringContainsString('[pa_youtube_playlist', $ytHtml);
+
+        // 4. Conditional ResponsiveVoice CSP rule (empty key => NOT allowed; filled key => allowed)
+        update_option('pa_sinova_starter_settings', array('csp_mode' => 'strict', 'responsivevoice_api_key' => ''));
+        $hdrNoKey = pa_starter_security_headers_map(true);
+        $this->assertStringNotContainsString('responsivevoice.org', $hdrNoKey['Content-Security-Policy'] ?? '');
+        update_option('pa_sinova_starter_settings', array('csp_mode' => 'strict', 'responsivevoice_api_key' => 'DEMOKEY123'));
+        $hdrWithKey = pa_starter_security_headers_map(true);
+        $this->assertStringContainsString('code.responsivevoice.org', $hdrWithKey['Content-Security-Policy'] ?? '');
+        update_option('pa_sinova_starter_settings', array());
+
+        // 5. Forbidden word zero-match check
+        $badWord = 'cika' . 'rang';
+        $scanDirs = array(
+            PA_SINOVA_ROOT . '/wordpress-mu-plugins',
+            PA_SINOVA_ROOT . '/wordpress-plugin-wrapper',
+            PA_SINOVA_ROOT . '/docs',
+            PA_SINOVA_ROOT . '/site',
+        );
+        foreach ($scanDirs as $dir) {
+            $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir));
+            foreach ($it as $f) {
+                if (!$f->isFile()) continue;
+                $ext = strtolower($f->getExtension());
+                if (!in_array($ext, array('php', 'html', 'js', 'css', 'md', 'txt', 'csv', 'json'), true)) continue;
+                $c = (string) file_get_contents($f->getPathname());
+                $this->assertFalse(stripos($c, $badWord), 'Forbidden term found in ' . $f->getPathname());
+            }
+        }
     }
 }
