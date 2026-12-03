@@ -1284,7 +1284,8 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         $shMr    = ((string) ($bCfg['show_more'] ?? '1') === '0') ? '0' : '1';
         $catSlug = trim((string) ($bCfg['category_slug'] ?? ''));
         $excCat  = trim((string) ($bCfg['exclude_cat'] ?? ''));
-        $ordBy   = in_array((string) ($bCfg['orderby'] ?? 'date'), array('date', 'modified', 'rand'), true) ? (string) $bCfg['orderby'] : 'date';
+        $ordRaw  = (string) ($bCfg['orderby'] ?? 'date');
+        $ordBy   = in_array($ordRaw, array('date', 'modified', 'rand'), true) ? $ordRaw : 'date';
         $defTit  = $isCatBlock ? 'PUBLIKASI KATEGORI' : 'BERITA TERKINI SATKER';
         if ($isCatBlock && function_exists('pa_sinova_render_posts_collection')) {
             return pa_sinova_render_posts_collection(array(
@@ -1900,16 +1901,20 @@ if (!function_exists('pa_sinova_render_posts_collection')) {
      */
     function pa_sinova_render_posts_collection(array $opts = array()): string {
         $count      = max(1, min(12, (int) ($opts['count'] ?? 4)));
-        $sizeReq    = in_array((string) ($opts['size'] ?? 'auto'), array('auto', 'compact', 'normal', 'large'), true) ? (string) $opts['size'] : 'auto';
-        $cols       = in_array((string) ($opts['columns'] ?? 'auto'), array('auto', '2', '3', '4'), true) ? (string) $opts['columns'] : 'auto';
-        $layout     = in_array((string) ($opts['layout'] ?? 'grid'), array('grid', 'bento', 'magazine', 'list'), true) ? (string) $opts['layout'] : 'grid';
+        $sizeRaw    = (string) ($opts['size'] ?? 'auto');
+        $sizeReq    = in_array($sizeRaw, array('auto', 'compact', 'normal', 'large'), true) ? $sizeRaw : 'auto';
+        $colsRaw    = (string) ($opts['columns'] ?? 'auto');
+        $cols       = in_array($colsRaw, array('auto', '2', '3', '4'), true) ? $colsRaw : 'auto';
+        $layoutRaw  = (string) ($opts['layout'] ?? 'grid');
+        $layout     = in_array($layoutRaw, array('grid', 'bento', 'magazine', 'list'), true) ? $layoutRaw : 'grid';
         $showEx     = ((string) ($opts['show_excerpt'] ?? '1') !== '0');
         $showDt     = ((string) ($opts['show_date'] ?? '1') !== '0');
         $showThumb  = ((string) ($opts['show_thumb'] ?? '1') !== '0');
         $showBadge  = ((string) ($opts['show_badge'] ?? '0') === '1');
         $showMore   = ((string) ($opts['show_more'] ?? '1') !== '0');
         $showHeader = ((string) ($opts['show_header'] ?? '1') !== '0');
-        $orderBy    = in_array((string) ($opts['orderby'] ?? 'date'), array('date', 'modified', 'rand'), true) ? (string) $opts['orderby'] : 'date';
+        $ordRaw     = (string) ($opts['orderby'] ?? 'date');
+        $orderBy    = in_array($ordRaw, array('date', 'modified', 'rand'), true) ? $ordRaw : 'date';
         $order      = (strtoupper((string) ($opts['order'] ?? 'DESC')) === 'ASC') ? 'ASC' : 'DESC';
         $catRaw     = trim((string) ($opts['category'] ?? ($opts['category_slug'] ?? '')));
         $excRaw     = trim((string) ($opts['exclude_cat'] ?? ''));
@@ -9717,9 +9722,12 @@ if (class_exists('WP_Widget') && !class_exists('PA_Sinova_Category_Posts_Widget'
             $title      = trim((string) ($instance['title'] ?? ''));
             $catSlug    = trim((string) ($instance['category'] ?? ''));
             $count      = max(1, min(12, (int) ($instance['count'] ?? 5)));
-            $layout     = in_array((string) ($instance['layout'] ?? 'list'), array('list', 'grid', 'bento', 'magazine'), true) ? (string) $instance['layout'] : 'list';
-            $columns    = in_array((string) ($instance['columns'] ?? 'auto'), array('auto', '2', '3', '4'), true) ? (string) $instance['columns'] : 'auto';
-            $orderBy    = in_array((string) ($instance['orderby'] ?? 'date'), array('date', 'modified', 'rand'), true) ? (string) $instance['orderby'] : 'date';
+            $layRaw     = (string) ($instance['layout'] ?? 'list');
+            $layout     = in_array($layRaw, array('list', 'grid', 'bento', 'magazine'), true) ? $layRaw : 'list';
+            $colsRaw    = (string) ($instance['columns'] ?? 'auto');
+            $columns    = in_array($colsRaw, array('auto', '2', '3', '4'), true) ? $colsRaw : 'auto';
+            $ordRaw     = (string) ($instance['orderby'] ?? 'date');
+            $orderBy    = in_array($ordRaw, array('date', 'modified', 'rand'), true) ? $ordRaw : 'date';
             $showThumb  = !isset($instance['show_thumb']) || !empty($instance['show_thumb']) ? '1' : '0';
             $showDate   = !isset($instance['show_date']) || !empty($instance['show_date']) ? '1' : '0';
             $showEx     = !empty($instance['show_excerpt']) ? '1' : '0';
@@ -9831,9 +9839,12 @@ if (class_exists('WP_Widget') && !class_exists('PA_Sinova_Category_Posts_Widget'
             $out['title']        = sanitize_text_field((string) ($new_instance['title'] ?? ''));
             $out['category']     = sanitize_text_field((string) ($new_instance['category'] ?? ''));
             $out['count']        = max(1, min(12, (int) ($new_instance['count'] ?? 5)));
-            $out['layout']       = in_array((string) ($new_instance['layout'] ?? 'list'), array('list', 'grid', 'bento', 'magazine'), true) ? (string) $new_instance['layout'] : 'list';
-            $out['columns']      = in_array((string) ($new_instance['columns'] ?? 'auto'), array('auto', '2', '3', '4'), true) ? (string) $new_instance['columns'] : 'auto';
-            $out['orderby']      = in_array((string) ($new_instance['orderby'] ?? 'date'), array('date', 'modified', 'rand'), true) ? (string) $new_instance['orderby'] : 'date';
+            $layRaw              = (string) ($new_instance['layout'] ?? 'list');
+            $colsRaw             = (string) ($new_instance['columns'] ?? 'auto');
+            $ordRaw              = (string) ($new_instance['orderby'] ?? 'date');
+            $out['layout']       = in_array($layRaw, array('list', 'grid', 'bento', 'magazine'), true) ? $layRaw : 'list';
+            $out['columns']      = in_array($colsRaw, array('auto', '2', '3', '4'), true) ? $colsRaw : 'auto';
+            $out['orderby']      = in_array($ordRaw, array('date', 'modified', 'rand'), true) ? $ordRaw : 'date';
             $out['show_thumb']   = !empty($new_instance['show_thumb']) ? 1 : 0;
             $out['show_date']    = !empty($new_instance['show_date']) ? 1 : 0;
             $out['show_excerpt'] = !empty($new_instance['show_excerpt']) ? 1 : 0;

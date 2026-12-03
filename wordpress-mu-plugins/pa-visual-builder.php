@@ -246,9 +246,12 @@ if (!function_exists('pa_kd_builder_compile_block')) {
                         $catSlug   = trim((string) ($data['category'] ?? ''));
                         $titText   = trim((string) ($data['title'] ?? ''));
                         $cnt       = isset($data['count']) && (int) $data['count'] > 0 ? max(1, min(12, (int) $data['count'])) : 4;
-                        $lay       = in_array((string) ($data['layout'] ?? 'grid'), array('grid', 'bento', 'magazine', 'list'), true) ? (string) $data['layout'] : 'grid';
-                        $sz        = in_array((string) ($data['size'] ?? 'auto'), array('auto', 'compact', 'normal', 'large'), true) ? (string) $data['size'] : 'auto';
-                        $cols      = in_array((string) ($data['columns'] ?? 'auto'), array('auto', '2', '3', '4'), true) ? (string) $data['columns'] : 'auto';
+                        $layRaw    = (string) ($data['layout'] ?? 'grid');
+                        $szRaw     = (string) ($data['size'] ?? 'auto');
+                        $colsRaw   = (string) ($data['columns'] ?? 'auto');
+                        $lay       = in_array($layRaw, array('grid', 'bento', 'magazine', 'list'), true) ? $layRaw : 'grid';
+                        $sz        = in_array($szRaw, array('auto', 'compact', 'normal', 'large'), true) ? $szRaw : 'auto';
+                        $cols      = in_array($colsRaw, array('auto', '2', '3', '4'), true) ? $colsRaw : 'auto';
                         $cleanAttr = static function (string $val): string {
                             return str_replace(array('[', ']'), array('&#91;', '&#93;'), esc_attr($val));
                         };
