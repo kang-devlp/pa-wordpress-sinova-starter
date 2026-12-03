@@ -80,11 +80,50 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertSame('v3.1 — Canopus', pa_sinova_format_version_label('3.1'));
 
         $cfg = pa_sinova_get_settings();
+        $this->assertSame('20261203-5', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('classic', $cfg['navbar_style']);
         $this->assertSame('single', $cfg['leader_display_mode']);
         $this->assertSame('0', $cfg['social_feed_enabled']);
         $this->assertSame('auto', $cfg['announcements_default_tab']);
         $this->assertSame('satker,ghaib,ma,badilag,pta', $cfg['announcements_tab_order']);
+    }
+
+    public function testV31Build5LayoutTickerServiceStylesAndCategorySubmenu(): void {
+        $sanSvc = pa_sinova_sanitize_home_blocks(array(
+            array(
+                'type'   => 'services',
+                'config' => array('services_style' => 'emerald_band'),
+            ),
+            array(
+                'type'   => 'category_posts',
+                'config' => array('category' => 'berita,artikel', 'show_tabs' => 1),
+            ),
+            array(
+                'type'   => 'sipp_perkara',
+                'config' => array('ticker_scroll' => '1'),
+            ),
+        ));
+        $this->assertSame('emerald_band', $sanSvc[0]['config']['services_style'] ?? '');
+        $this->assertSame('1', (string) ($sanSvc[1]['config']['show_tabs'] ?? ''));
+        $this->assertSame(5, (int) ($sanSvc[2]['config']['limit'] ?? 0));
+        $this->assertSame('1', (string) ($sanSvc[2]['config']['ticker_scroll'] ?? ''));
+
+        $GLOBALS['pa_test_posts'][90012] = array('post_type' => 'nav_menu_item', 'post_title' => 'Kategori Berita');
+        $catMode = pa_sinova_mm_save_item_override(90012, 'switch_category', array('target_cat' => '17'));
+        $this->assertTrue((bool) ($catMode['ok'] ?? false));
+        $this->assertSame('taxonomy', (string) get_post_meta(90012, '_menu_item_type', true));
+        $this->assertSame('category', (string) get_post_meta(90012, '_menu_item_object', true));
+        $this->assertSame('17', (string) get_post_meta(90012, '_menu_item_object_id', true));
+        unset($GLOBALS['pa_test_posts'][90012], $GLOBALS['pa_test_post_meta'][90012]);
+
+        $uiSrc   = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $sippSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sipp-list-perkara.php');
+        $this->assertStringContainsString('.pa-news-card[hidden]', $uiSrc);
+        $this->assertStringContainsString('transform: none', $uiSrc);
+        $this->assertStringContainsString('.pa-svc-style-emerald_band', $uiSrc);
+        $this->assertStringContainsString('.pa-slp-tick-btn', $sippSrc);
+        $this->assertStringContainsString('is-ticker', $sippSrc);
     }
 
     public function testHeroPatternCatalogAndCommunityCredits(): void {
@@ -271,10 +310,10 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
             }
         }
         $this->assertTrue(is_array($sippDef));
-        $this->assertSame(7, (int) ($sippDef['config']['limit'] ?? 0));
+        $this->assertSame(5, (int) ($sippDef['config']['limit'] ?? 0));
 
         $sanSipp = pa_sinova_sanitize_home_blocks(array(array('type' => 'sipp_perkara')));
-        $this->assertSame(7, (int) ($sanSipp[0]['config']['limit'] ?? 0));
+        $this->assertSame(5, (int) ($sanSipp[0]['config']['limit'] ?? 0));
 
         $presets = pa_sinova_home_layout_presets();
         $artDef  = null;
@@ -286,7 +325,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertTrue(is_array($artDef));
         $this->assertSame('tabs', (string) ($artDef['config']['article_layout'] ?? ''));
 
-        $sippFetch = pa_sipp_list_perkara_fetch('', 7, false);
+        $sippFetch = pa_sipp_list_perkara_fetch('', 5, false);
         $this->assertFalse((bool) ($sippFetch['ok'] ?? true));
         $this->assertSame(array(), $sippFetch['items'] ?? null);
     }

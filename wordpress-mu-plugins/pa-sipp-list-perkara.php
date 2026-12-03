@@ -103,7 +103,7 @@ if (!function_exists('pa_sipp_list_perkara_parse_html')) {
 }
 
 if (!function_exists('pa_sipp_list_perkara_fetch')) {
-    function pa_sipp_list_perkara_fetch(string $overrideUrl = '', int $limit = 7, bool $allowSyncFetch = false, bool $force = false): array {
+    function pa_sipp_list_perkara_fetch(string $overrideUrl = '', int $limit = 5, bool $allowSyncFetch = false, bool $force = false): array {
         $targetUrl = pa_sipp_list_perkara_resolve_url($overrideUrl);
         if ($targetUrl === '') {
             return array('ok' => false, 'url' => '', 'items' => array(), 'fetched_at' => '', 'pending' => false, 'error' => 'URL SIPP belum diatur pada Identitas Satker.');
@@ -245,12 +245,16 @@ add_action('rest_api_init', static function () {
 if (!function_exists('pa_sipp_list_perkara_render')) {
     function pa_sipp_list_perkara_render(array $atts = array()): string {
         $a = shortcode_atts(array(
-            'limit' => 7,
-            'title' => 'Daftar Perkara Terbaru (Live SIPP)',
-            'url'   => '',
+            'limit'    => 5,
+            'title'    => 'Daftar Perkara Terbaru (Live SIPP)',
+            'url'      => '',
+            'ticker'   => '1',
+            'interval' => 3200,
         ), $atts, 'pa_sipp_list_perkara');
 
         $defaultLimit = max(3, min(25, (int) $a['limit']));
+        $tickerOn     = ((string) $a['ticker'] !== '0');
+        $intervalMs   = max(1800, min(10000, (int) $a['interval']));
         $fetchLimit   = max(25, $defaultLimit);
         $data         = pa_sipp_list_perkara_fetch((string) $a['url'], $fetchLimit, false);
         $items        = (array) ($data['items'] ?? array());
@@ -295,12 +299,17 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                 .pa-slp-limit-wrap{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;white-space:nowrap}
                 .pa-slp-limit{border:0;background:transparent;color:#043927;font-size:12px;font-weight:800;cursor:pointer;padding:2px 4px}
                 .pa-slp-limit:focus{outline:none}
+                .pa-slp-tick-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#ecfdf5;color:#065f46;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .15s}
+                .pa-slp-tick-btn:hover{border-color:#056e4f}
+                .pa-slp-tick-btn.is-paused{background:#f8fafc;color:#475569}
                 .pa-slp-pills{display:flex;flex-wrap:wrap;gap:5px}
                 .pa-slp-pill{padding:5px 10px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;transition:all .15s}
                 .pa-slp-pill.is-active,.pa-slp-pill:hover{background:#056e4f;border-color:#056e4f;color:#fff}
                 .pa-slp-tbl-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #e2e8f0;border-radius:10px}
+                .pa-slp-tbl-wrap.is-ticker{overflow-y:hidden;position:relative;transition:max-height .32s ease}
                 .pa-slp-tbl{width:100%;border-collapse:collapse;font-size:12.8px;font-variant-numeric:tabular-nums}
-                .pa-slp-tbl th{background:#043927;color:#fff;font-weight:700;text-align:left;padding:9px 12px;font-size:11.5px;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
+                .pa-slp-tbl thead{position:relative;z-index:3}
+                .pa-slp-tbl th{background:#043927;color:#fff;font-weight:700;text-align:left;padding:9px 12px;font-size:11.5px;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;position:sticky;top:0;z-index:3}
                 .pa-slp-tbl td{padding:8px 12px;border-bottom:1px solid #edf2f7;vertical-align:middle;color:#1e293b}
                 .pa-slp-tbl tbody tr:last-child td{border-bottom:0}
                 .pa-slp-tbl tbody tr:nth-child(even){background:#f9fcfa}
@@ -330,6 +339,8 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                 [data-pa-theme="dark"] .pa-slp-wrap{background:#0f1f1a;border-color:#1f3a31}
                 [data-pa-theme="dark"] .pa-slp-title,[data-pa-theme="dark"] .pa-slp-no{color:#a7f3d0}
                 [data-pa-theme="dark"] .pa-slp-search,[data-pa-theme="dark"] .pa-slp-pill,[data-pa-theme="dark"] .pa-slp-limit-wrap{background:#132822;border-color:#1f3a31;color:#e2e8f0}
+                [data-pa-theme="dark"] .pa-slp-tick-btn{background:#123428;border-color:#2c5243;color:#a7f3d0}
+                [data-pa-theme="dark"] .pa-slp-tick-btn.is-paused{background:#132822;color:#94a3b8}
                 [data-pa-theme="dark"] .pa-slp-limit{color:#a7f3d0}
                 [data-pa-theme="dark"] .pa-slp-tbl td{color:#e2e8f0;border-color:#1f3a31}
                 [data-pa-theme="dark"] .pa-slp-tbl tbody tr:nth-child(even){background:#132822}
@@ -366,6 +377,9 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                                 <?php endforeach; ?>
                             </select>
                         </label>
+                        <?php if ($tickerOn && count($items) > $defaultLimit) : ?>
+                            <button type="button" class="pa-slp-tick-btn" aria-pressed="false" title="Jeda atau jalankan daftar perkara berjalan ke atas">⏸ Auto</button>
+                        <?php endif; ?>
                     </div>
                     <div class="pa-slp-pills">
                         <button type="button" class="pa-slp-pill is-active" data-klas="">Semua (<?php echo count($items); ?>)</button>
@@ -430,44 +444,169 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                     if (!root) return;
                     var inp = root.querySelector('.pa-slp-search');
                     var limSel = root.querySelector('.pa-slp-limit');
+                    var tickBtn = root.querySelector('.pa-slp-tick-btn');
                     var pills = root.querySelectorAll('.pa-slp-pill');
-                    var rows = root.querySelectorAll('tbody tr');
+                    var tblWrap = root.querySelector('.pa-slp-tbl-wrap');
+                    var thead = root.querySelector('.pa-slp-tbl thead');
+                    var tbody = root.querySelector('.pa-slp-tbl tbody');
                     var cntEl = root.querySelector('.pa-slp-count');
                     var curKlas = '';
                     var defaultLim = <?php echo (int) $defaultLimit; ?>;
+                    var tickerCfg = <?php echo $tickerOn ? 'true' : 'false'; ?>;
+                    var intervalMs = <?php echo (int) $intervalMs; ?>;
+                    var userPaused = false;
+                    var hoverPaused = false;
+                    var offscreenPaused = false;
+                    var animating = false;
+                    var timerId = 0;
+
+                    function reduceMotion() {
+                        return (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+                            || document.documentElement.getAttribute('data-pa-nomotion') === '1';
+                    }
+                    function getRows() {
+                        return tbody ? Array.prototype.slice.call(tbody.querySelectorAll('tr')) : [];
+                    }
+                    function curLimitVal() {
+                        return limSel ? (parseInt(limSel.value, 10) || defaultLim) : defaultLim;
+                    }
+                    function rowOuterHeight(tr) {
+                        if (!tr) return 0;
+                        var h = tr.getBoundingClientRect().height || 0;
+                        var mb = parseFloat(window.getComputedStyle(tr).marginBottom || '0') || 0;
+                        return h + mb;
+                    }
+                    function updateViewportHeight() {
+                        if (!tblWrap || !tbody) return;
+                        var curLimit = curLimitVal();
+                        var visRows = getRows().filter(function(tr){ return tr.style.display !== 'none'; });
+                        if (!visRows.length) { tblWrap.style.maxHeight = ''; return; }
+                        var headH = (thead && window.getComputedStyle(thead).display !== 'none') ? (thead.getBoundingClientRect().height || 0) : 0;
+                        var rowsH = 0;
+                        var n = Math.min(curLimit, visRows.length);
+                        for (var i = 0; i < n; i++) rowsH += rowOuterHeight(visRows[i]);
+                        if (rowsH > 0) tblWrap.style.maxHeight = Math.ceil(headH + rowsH) + 'px';
+                    }
+                    function canTick() {
+                        if (!tickerCfg || !tbody || !tblWrap || userPaused || reduceMotion()) return false;
+                        var q = (inp ? inp.value : '').trim();
+                        if (q !== '' || curKlas !== '') return false;
+                        return getRows().length > curLimitVal();
+                    }
                     function filter() {
                         var q = (inp ? inp.value : '').trim().toLowerCase();
-                        var curLimit = limSel ? (parseInt(limSel.value, 10) || defaultLim) : defaultLim;
+                        var curLimit = curLimitVal();
+                        var rows = getRows();
                         var vis = 0;
                         var matched = 0;
+                        var tickActive = canTick();
+                        if (tbody) {
+                            tbody.style.transition = '';
+                            tbody.style.transform = '';
+                        }
+                        animating = false;
                         rows.forEach(function(tr){
                             var okQ = !q || (tr.getAttribute('data-search') || '').indexOf(q) !== -1;
                             var okK = !curKlas || (tr.getAttribute('data-klas') || '') === curKlas;
                             if (okQ && okK) {
                                 matched++;
-                                var show = vis < curLimit;
-                                tr.style.display = show ? '' : 'none';
-                                if (show) vis++;
+                                if (tickActive) {
+                                    tr.style.display = '';
+                                    if (vis < curLimit) vis++;
+                                } else {
+                                    var show = vis < curLimit;
+                                    tr.style.display = show ? '' : 'none';
+                                    if (show) vis++;
+                                }
                             } else {
                                 tr.style.display = 'none';
                             }
                         });
+                        if (tblWrap) {
+                            if (tickActive) {
+                                tblWrap.classList.add('is-ticker');
+                                updateViewportHeight();
+                            } else {
+                                tblWrap.classList.remove('is-ticker');
+                                tblWrap.style.maxHeight = '';
+                            }
+                        }
+                        if (tickBtn) {
+                            tickBtn.hidden = (q !== '' || curKlas !== '' || rows.length <= curLimit);
+                        }
                         if (cntEl) {
                             cntEl.textContent = (q || curKlas)
                                 ? ('Menampilkan ' + vis + ' dari ' + matched + ' perkara cocok')
-                                : ('Menampilkan ' + vis + ' dari ' + rows.length + ' perkara terbaru');
+                                : ('Menampilkan ' + vis + ' dari ' + rows.length + ' perkara terbaru' + (tickActive ? ' · gulir otomatis' : ''));
                         }
                     }
-                    if (inp) inp.addEventListener('input', filter);
-                    if (limSel) limSel.addEventListener('change', filter);
+                    function stepOnce() {
+                        if (animating || hoverPaused || offscreenPaused || document.hidden || !canTick()) return;
+                        var rows = getRows();
+                        if (rows.length <= curLimitVal()) return;
+                        var first = rows[0];
+                        var stepH = rowOuterHeight(first);
+                        if (!(stepH > 0)) return;
+                        animating = true;
+                        tbody.style.transition = 'transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)';
+                        tbody.style.transform = 'translate3d(0, -' + stepH + 'px, 0)';
+                        var done = false;
+                        var finish = function() {
+                            if (done) return;
+                            done = true;
+                            tbody.removeEventListener('transitionend', finish);
+                            tbody.style.transition = 'none';
+                            tbody.style.transform = 'none';
+                            tbody.appendChild(first);
+                            void tbody.offsetHeight;
+                            updateViewportHeight();
+                            animating = false;
+                        };
+                        tbody.addEventListener('transitionend', finish);
+                        window.setTimeout(finish, 720);
+                    }
+                    function syncTimer() {
+                        if (timerId) { window.clearInterval(timerId); timerId = 0; }
+                        if (canTick()) {
+                            timerId = window.setInterval(stepOnce, intervalMs);
+                        }
+                    }
+                    if (inp) inp.addEventListener('input', function(){ filter(); syncTimer(); });
+                    if (limSel) limSel.addEventListener('change', function(){ filter(); syncTimer(); });
+                    if (tickBtn) {
+                        tickBtn.addEventListener('click', function(){
+                            userPaused = !userPaused;
+                            tickBtn.classList.toggle('is-paused', userPaused);
+                            tickBtn.setAttribute('aria-pressed', userPaused ? 'true' : 'false');
+                            tickBtn.textContent = userPaused ? '▶ Auto' : '⏸ Auto';
+                            filter();
+                            syncTimer();
+                        });
+                    }
                     pills.forEach(function(btn){
                         btn.addEventListener('click', function(){
                             pills.forEach(function(b){ b.classList.remove('is-active'); });
                             btn.classList.add('is-active');
                             curKlas = btn.getAttribute('data-klas') || '';
                             filter();
+                            syncTimer();
                         });
                     });
+                    if (tblWrap) {
+                        tblWrap.addEventListener('mouseenter', function(){ hoverPaused = true; });
+                        tblWrap.addEventListener('mouseleave', function(){ hoverPaused = false; });
+                        tblWrap.addEventListener('focusin', function(){ hoverPaused = true; });
+                        tblWrap.addEventListener('focusout', function(){ hoverPaused = false; });
+                    }
+                    if ('IntersectionObserver' in window) {
+                        var io = new IntersectionObserver(function(entries){
+                            entries.forEach(function(en){ offscreenPaused = !en.isIntersecting; });
+                        }, { threshold: 0.05 });
+                        io.observe(root);
+                    }
+                    window.addEventListener('resize', function(){ if (canTick()) updateViewportHeight(); });
+                    filter();
+                    syncTimer();
                 })();
                 </script>
             <?php else : ?>

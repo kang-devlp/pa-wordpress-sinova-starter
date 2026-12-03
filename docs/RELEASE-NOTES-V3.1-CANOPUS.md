@@ -1,7 +1,7 @@
 # Catatan Rilis Resmi `v3.1 — Canopus`
 
 **Tanggal Rilis:** 3 Desember 2026  
-**Versi & Kode Generasi:** `v3.1 — Canopus` (`build 20261203-4`)  
+**Versi & Kode Generasi:** `v3.1 — Canopus` (`build 20261203-5`)  
 **Kompatibilitas Minimum:** WordPress `6.2+` · PHP `8.1 – 8.4` · Tema **Astra Free** / Block Theme
 
 ---
@@ -22,11 +22,14 @@
    - Opsi `navbar_style = 'ma_centered'` untuk menampilkan bilah navigasi putih bersih dengan logo satker tepat di tengah (menu klasik hijau-emas tetap menjadi bawaan aman).
 5. **9 Variasi Backdrop Hero Kantor Elegan (`pa_sinova_hero_pattern_catalog()`):**
    - Menambah pilihan corak latar di belakang foto gedung satker menjadi 9 opsi berwibawa (`islamic`, `mihrab_gold`, `emerald_silk`, `judicial_marble`, `batik`, `nusantara_parang`, `songket`, `celestial_grid`, `none`).
-6. **Live PTSP Ringkas (Default `7` Perkara), Tab Artikel & Pengaturan Pengumuman/Ghaib, Berita Adaptif, & Feed Media Sosial:**
-   - **Live PTSP (`[pa_sipp_list_perkara]`):** Default diringkas menjadi `7` perkara, tabel rapi dengan tampilan kartu mobile, non-blocking public SSR, dan cron sinkronisasi 15 menit.
+6. **Live PTSP 5 Perkara + Auto-Scroll ke Atas, Gaya Pintasan Layanan, SKM Rapi, Tooltip Anti-Ketutup, & Kategori Pos:**
+   - **Live PTSP (`[pa_sipp_list_perkara]`):** Default diringkas menjadi **`5` perkara** yang tampil dengan animasi gulir ke atas bertahap (*auto-scroll ticker* menelusuri hingga 25 perkara terkini layaknya layar jadwal sidang/PTSP), tombol jeda `⏸ Auto`, jeda otomatis saat kursor/filter aktif, serta non-blocking public SSR.
+   - **Pintasan Layanan Utama 4 Gaya + Keseimbangan SKM & Direktori Publik:** Tersedia 4 variasi (`cards`, `emerald_band`, `dock_strip`, `editorial_list`) dengan ruang napas lebih lega; kartu SKM tidak lagi tertarik memanjang kosong dan Direktori Publik desktop ditata 3 kolom.
+   - **Audit Tooltip & Hover Stacking:** Tooltip Area I–VI Zona Integritas dan subjudul kartu kini membuka ke atas tanpa tertutup kartu tetangga (`transform: none` setelah reveal + penyesuaian `z-index`).
    - **Pengumuman & Panggilan Ghaib:** Tab **Panggilan Ghaib** dipisahkan sebagai tab tersendiri; operator dapat mengatur urutan tab dan tab aktif pertama (`satker`, `ghaib`, `ma`, `badilag`, `pta`, atau otomatis).
    - **Pojok Edukasi & Tab Artikel Hukum:** Shortcode `[pa_sinova_articles layout="tabs"]` ditempatkan di Zona 3 dan halaman `/artikel-hukum/`.
-   - **Berita Satker Adaptif & Widget Pos per Kategori (`[pa_category_posts]`):** Dukungan `size` (`auto|compact|normal|large`), `columns` (`auto|2|3|4`), `layout` (`grid|bento|magazine|list`), adaptasi simetris `@container`, widget WordPress **`PA SINOVA — Pos per Kategori`**, blok beranda `category_posts`, serta integrasi `Edit with KangDevlp`.
+   - **Berita Satker Adaptif, Widget Pos per Kategori & Sub-Menu Kategori (`[pa_category_posts]`):** Dukungan `size`, `columns`, `layout`, tab filter multi-kategori otomatis (`show_tabs`), widget WordPress **`PA SINOVA — Pos per Kategori`**, blok beranda `category_posts`, `Edit with KangDevlp`, serta target sub-menu **`Arahkan ke Kategori Pos WP`** (`switch_category`).
+   - **Footer Bersih & Panduan Fitur v3.1 (PDF):** Baris hak cipta footer bersih tanpa `Devlpr Community` (otomatis nama Satuan Kerja), dan ringkasan penggunaan fitur tersedia di [`docs/PANDUAN-FITUR-BARU-V3.1-CANOPUS.pdf`](PANDUAN-FITUR-BARU-V3.1-CANOPUS.pdf).
    - **Feed Media Sosial Opsional (`[pa_social_feed]`):** Menampilkan foto & caption singkat dari Instagram RSS/Behold JSON, YouTube RSS **tanpa API**, TikTok/FB/X RSS, atau input manual.
 7. **Perbaikan Target Sub-Menu, Kehalusan Animasi, Cache & Kredit Komunitas:**
    - **Target Sub-Menu & Pengalihan Laman (`pa-menu-manager.php`):** Mendukung ganti Laman WP tujuan (`switch_page`), arahkan URL tab sama (`redirect_same`) / tab baru (`redirect`), penyematan terisolasi per `nav_menu_item`, URL relatif/domain telanjang, serta penyimpanan JSON bulk tahan batas `max_input_vars`.

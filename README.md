@@ -11,7 +11,7 @@ Diselaraskan dengan standar penilaian aplikasi **SINOVA Ditjen Badilag (`SK Dirj
 [![Lisensi](https://img.shields.io/badge/Lisensi-MIT_(Gratis)-b4892a?style=flat-square)](LICENSE)
 [![Landing Page](https://img.shields.io/badge/Landing_Page-Live-022c22?style=flat-square&logo=githubpages&logoColor=white)](https://kang-devlp.github.io/pa-wordpress-sinova-starter/)
 
-**[🌐 Buka Landing Page Interaktif](https://kang-devlp.github.io/pa-wordpress-sinova-starter/)** · **[⬇️ Unduh Plugin `v3.1` (.zip)](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)** · **[📘 Buku Panduan Admin (PDF)](docs/PANDUAN-ADMIN-PA-SINOVA.pdf)** · **[📜 Changelog](CHANGELOG.md)** · **[🚀 Catatan Rilis v3.1](docs/RELEASE-NOTES-V3.1-CANOPUS.md)**
+**[🌐 Buka Landing Page Interaktif](https://kang-devlp.github.io/pa-wordpress-sinova-starter/)** · **[⬇️ Unduh Plugin `v3.1` (.zip)](https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip)** · **[📘 Panduan Fitur Baru v3.1 (PDF)](docs/PANDUAN-FITUR-BARU-V3.1-CANOPUS.pdf)** · **[📘 Buku Panduan Admin (PDF)](docs/PANDUAN-ADMIN-PA-SINOVA.pdf)** · **[📜 Changelog](CHANGELOG.md)** · **[🚀 Catatan Rilis v3.1](docs/RELEASE-NOTES-V3.1-CANOPUS.md)**
 
 </div>
 
@@ -203,6 +203,7 @@ Untuk menjaga dokumentasi ini ringkas dan selalu mutakhir, **pratinjau interakti
 
 | Dokumen | Format | Sasaran Pembaca |
 | :--- | :--- | :--- |
+| **[Panduan Fitur Baru & Cara Penggunaan v3.1 — Canopus](docs/PANDUAN-FITUR-BARU-V3.1-CANOPUS.pdf)** | PDF Siap Cetak (A4, 3 Halaman) | Ringkasan fitur baru v3.1 (Live PTSP 5 perkara + ticker, 4 gaya pintasan, widget kategori, SIMTEPA) |
 | **[Buku Panduan Admin Template Web PA WordPress](docs/PANDUAN-ADMIN-PA-SINOVA.pdf)** | PDF Siap Cetak (A4, 15 Halaman) | Admin Website, Humas, Kepaniteraan, Kesekretariatan, & Tim IT |
 | **[Panduan Admin & Operator Web](docs/PANDUAN-ADMIN-PA-SINOVA.md)** | Markdown (8 Bab Lengkap) | Dokumentasi cepat langsung di GitHub (dilengkapi tangkapan layar) |
 | **[Panduan Resmi Keamanan Web, CSP, HMAC API & Turnstile](docs/PANDUAN-KEAMANAN-WEB-CSP-API.md)** | Markdown (Khusus IT) | Konfigurasi CSP Strict/Compat, daftar izin iframe, 8 endpoint API SIPP, & pemulihan darurat |

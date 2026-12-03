@@ -2478,9 +2478,9 @@ function pa_sinova_render_admin_page(): void {
                 $acoSz = 'md';
             }
 
-            $footerCredit = sanitize_text_field(wp_unslash((string) ($_POST['footer_credit_text'] ?? ($cur['footer_credit_text'] ?? 'Pengadilan Agama Devlpr Community'))));
-            if ($footerCredit === '') {
-                $footerCredit = 'Pengadilan Agama Devlpr Community';
+            $footerCredit = sanitize_text_field(wp_unslash((string) ($_POST['footer_credit_text'] ?? ($cur['footer_credit_text'] ?? ''))));
+            if (strcasecmp($footerCredit, 'Pengadilan Agama Devlpr Community') === 0) {
+                $footerCredit = '';
             }
             $footerHover = sanitize_text_field(wp_unslash((string) ($_POST['footer_hover_text'] ?? ($cur['footer_hover_text'] ?? 'Developed with ♥ by PA Devlpr Community'))));
             if ($footerHover === '') {
@@ -7906,6 +7906,7 @@ function pa_sinova_render_admin_page(): void {
                             <label style="font-size:12px;"><input type="checkbox" id="pa-ed-news-excerpt" value="1" checked> Tampilkan ringkasan singkat</label>
                             <label style="font-size:12px;"><input type="checkbox" id="pa-ed-news-date" value="1" checked> Tampilkan tanggal terbit</label>
                             <label style="font-size:12px;"><input type="checkbox" id="pa-ed-news-badge" value="1"> Tampilkan badge kategori</label>
+                            <label style="font-size:12px;"><input type="checkbox" id="pa-ed-news-tabs" value="1"> Tampilkan tab filter kategori (bila &gt;1 kategori)</label>
                             <label style="font-size:12px;"><input type="checkbox" id="pa-ed-news-more" value="1" checked> Tampilkan tautan Lihat Semua</label>
                         </div>
                     </div>
@@ -8039,6 +8040,15 @@ function pa_sinova_render_admin_page(): void {
                     </div>
 
                     <div id="pa-ed-sec-cards" hidden>
+                        <div class="pa-dlg-field" id="pa-ed-svc-style-wrap" hidden>
+                            <label for="pa-ed-svc-style">Gaya Tampilan Pintasan Layanan</label>
+                            <select id="pa-ed-svc-style">
+                                <option value="cards">Kartu Standar Lega (4 Kolom)</option>
+                                <option value="emerald_band">Band Zamrud Kontras (Gaya PA Cikarang)</option>
+                                <option value="dock_strip">Pita Pil Ringkas (Dock Strip)</option>
+                                <option value="editorial_list">Daftar Editorial 2 Kolom</option>
+                            </select>
+                        </div>
                         <div class="pa-dlg-field">
                             <label for="pa-ed-cards-sub">Subjudul Seksi (Opsional)</label>
                             <input type="text" id="pa-ed-cards-sub" placeholder="Kosongkan untuk subjudul bawaan">
@@ -8284,8 +8294,8 @@ function pa_sinova_render_admin_page(): void {
                         if (b.type === 'sipp_perkara') {
                             cntInp.min = '3';
                             cntInp.max = '25';
-                            cntInp.value = b.config.limit || b.config.count || 7;
-                            if (cntLbl) cntLbl.textContent = 'Jumlah Perkara Terbaru Ditampilkan (3–25, default 7)';
+                            cntInp.value = b.config.limit || b.config.count || 5;
+                            if (cntLbl) cntLbl.textContent = 'Jumlah Perkara Tampil Sekaligus (3–25, default 5 · gulir vertikal)';
                             if (cntPre) cntPre.hidden = false;
                         } else {
                             cntInp.min = '1';
@@ -8319,6 +8329,7 @@ function pa_sinova_render_admin_page(): void {
                             document.getElementById('pa-ed-news-excerpt').checked = (b.config.show_excerpt !== '0');
                             document.getElementById('pa-ed-news-date').checked = (b.config.show_date !== '0');
                             document.getElementById('pa-ed-news-badge').checked = (b.config.show_badge !== undefined ? b.config.show_badge === '1' : b.type === 'category_posts');
+                            document.getElementById('pa-ed-news-tabs').checked = (b.config.show_tabs !== undefined ? b.config.show_tabs !== '0' : b.type === 'category_posts');
                             document.getElementById('pa-ed-news-more').checked = (b.config.show_more !== '0');
                         } else if (b.type === 'announcements') {
                             document.getElementById('pa-ed-sec-ann').hidden = false;
@@ -8367,6 +8378,10 @@ function pa_sinova_render_admin_page(): void {
                         document.getElementById('pa-ed-sec-cards').hidden = false;
                         activeCardType = b.type;
                         cardsResetFlag = false;
+                        var svcStWrap = document.getElementById('pa-ed-svc-style-wrap');
+                        var svcStSel  = document.getElementById('pa-ed-svc-style');
+                        if (svcStWrap) svcStWrap.hidden = (b.type !== 'services');
+                        if (svcStSel) svcStSel.value = b.config.services_style || 'cards';
                         var subEl = document.getElementById('pa-ed-cards-sub');
                         if (subEl) subEl.value = b.config.subtitle || '';
                         var initCards = (Array.isArray(b.config.items) && b.config.items.length)
@@ -8603,7 +8618,7 @@ function pa_sinova_render_admin_page(): void {
                     } else if (b.type === 'news' || b.type === 'category_posts' || b.type === 'announcements' || b.type === 'videos' || b.type === 'greetings' || b.type === 'dirput' || b.type === 'inovasi' || b.type === 'sipp_perkara' || b.type === 'central_feeds' || b.type === 'articles' || b.type === 'pimpinan_coverflow' || b.type === 'social_feed') {
                         var maxCnt = (b.type === 'sipp_perkara') ? 25 : 12;
                         var minCnt = (b.type === 'sipp_perkara') ? 3 : 1;
-                        var cnt = clamp(parseInt(document.getElementById('pa-ed-count').value, 10) || (b.type === 'sipp_perkara' ? 7 : 4), minCnt, maxCnt);
+                        var cnt = clamp(parseInt(document.getElementById('pa-ed-count').value, 10) || (b.type === 'sipp_perkara' ? 5 : 4), minCnt, maxCnt);
                         if (b.type === 'sipp_perkara') {
                             b.config.limit = cnt;
                             delete b.config.count;
@@ -8621,6 +8636,7 @@ function pa_sinova_render_admin_page(): void {
                             b.config.show_excerpt  = document.getElementById('pa-ed-news-excerpt').checked ? '1' : '0';
                             b.config.show_date     = document.getElementById('pa-ed-news-date').checked ? '1' : '0';
                             b.config.show_badge    = document.getElementById('pa-ed-news-badge').checked ? '1' : '0';
+                            b.config.show_tabs     = document.getElementById('pa-ed-news-tabs').checked ? '1' : '0';
                             b.config.show_more     = document.getElementById('pa-ed-news-more').checked ? '1' : '0';
                         } else if (b.type === 'announcements') {
                             var adt = document.getElementById('pa-ed-ann-default').value || 'auto';
@@ -8673,6 +8689,10 @@ function pa_sinova_render_admin_page(): void {
                         }
                         b.config.slides = collected;
                     } else if (b.type === 'services' || b.type === 'directory') {
+                        if (b.type === 'services') {
+                            var svcStSelSave = document.getElementById('pa-ed-svc-style');
+                            b.config.services_style = svcStSelSave ? (svcStSelSave.value || 'cards') : 'cards';
+                        }
                         if (cardsResetFlag) {
                             delete b.config.items;
                             delete b.config.subtitle;
@@ -8780,7 +8800,12 @@ function pa_sinova_render_admin_page(): void {
                         var sub = document.createElement('div');
                         sub.className = 'pa-gb-sub';
                         var subExtra = '';
-                        if (b.type === 'sipp_perkara') subExtra = ' · ' + ((b.config && (b.config.limit || b.config.count)) || 7) + ' perkara';
+                        if (b.type === 'sipp_perkara') subExtra = ' · ' + ((b.config && (b.config.limit || b.config.count)) || 5) + ' perkara (auto-scroll)';
+                        else if (b.type === 'services') {
+                            var stMap = { emerald_band: 'Band Zamrud', dock_strip: 'Dock Strip', editorial_list: 'Editorial 2-Kolom' };
+                            var stKey = (b.config && b.config.services_style) || 'cards';
+                            if (stMap[stKey]) subExtra = ' · ' + stMap[stKey];
+                        }
                         else if (b.type === 'news' || b.type === 'category_posts') {
                             var catInfo = (b.config && b.config.category_slug) ? (' · Kategori: ' + b.config.category_slug) : '';
                             var szInfo  = (b.config && b.config.card_size === 'compact') ? ' · Ringkas' : ((b.config && b.config.card_size === 'large') ? ' · Besar' : ((b.config && b.config.card_size === 'auto') ? ' · Adaptif' : ' · Standar'));
@@ -9158,7 +9183,7 @@ function pa_sinova_render_admin_page(): void {
                             </td></tr>
 
                             <tr><th colspan="2" style="padding:14px 0 4px;border-bottom:1px solid #e2e8f0;color:#056e4f;font-size:13.5px;">Kredit Footer &amp; Sorot Versi</th></tr>
-                            <tr><th>Teks Kredit Footer <?php echo pa_sinova_info_tip('Tampil setelah simbol © tahun pada bagian bawah footer.', 'Info teks kredit footer'); ?></th><td><input type="text" name="footer_credit_text" class="regular-text" value="<?php echo esc_attr($cfg['footer_credit_text'] ?? 'Pengadilan Agama Devlpr Community'); ?>"></td></tr>
+                            <tr><th>Teks Kredit Footer <?php echo pa_sinova_info_tip('Tampil setelah simbol © tahun pada bagian bawah footer. Kosongkan agar otomatis memakai nama Satuan Kerja.', 'Info teks kredit footer'); ?></th><td><input type="text" name="footer_credit_text" class="regular-text" value="<?php echo esc_attr(($cfg['footer_credit_text'] ?? '') === 'Pengadilan Agama Devlpr Community' ? '' : ($cfg['footer_credit_text'] ?? '')); ?>" placeholder="<?php echo esc_attr(($cfg['satker_name'] ?? '') !== '' ? $cfg['satker_name'] : 'Pengadilan Agama'); ?>"></td></tr>
                             <tr><th>Subteks Footer <?php echo pa_sinova_info_tip('Opsional: ditampilkan setelah tanda titik tengah, misal Portal Keterbukaan Informasi Publik.', 'Info subteks footer'); ?></th><td><input type="text" name="footer_credit_suffix" class="regular-text" value="<?php echo esc_attr($cfg['footer_credit_suffix'] ?? 'Portal Keterbukaan Informasi Publik'); ?>"></td></tr>
                             <tr><th>Teks Sorot Versi <?php echo pa_sinova_info_tip('Muncul saat bagian versi di footer disorot/fokus. Simbol ♥ atau {love} otomatis diganti ikon hati merah.', 'Info sorot versi'); ?></th><td><input type="text" name="footer_hover_text" class="regular-text" value="<?php echo esc_attr($cfg['footer_hover_text'] ?? 'Developed with ♥ by PA Devlpr Community'); ?>"></td></tr>
                             <tr><th>Subteks Sorot Versi <?php echo pa_sinova_info_tip('Keterangan singkat di baris kedua kartu sorot versi footer. Kosongkan agar otomatis menampilkan Laman Resmi {Nama Satker}.', 'Info subteks sorot versi'); ?></th><td><input type="text" name="footer_hover_subtext" class="regular-text" value="<?php echo esc_attr($cfg['footer_hover_subtext'] ?? ''); ?>" placeholder="<?php echo esc_attr('Kosongkan untuk otomatis: Laman Resmi ' . ($cfg['satker_name'] ?? 'Pengadilan Agama')); ?>"></td></tr>

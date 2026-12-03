@@ -1204,9 +1204,12 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                 array('slug' => 'akses-informasi', 'badge' => 'Layanan Publik', 'title' => 'PPID & Pengaduan', 'tip' => 'Layanan informasi publik & pengaduan', 'icon_key' => 'message'),
             );
         }
+        $svcStyleRaw = (string) ($bCfg['services_style'] ?? 'cards');
+        $svcStyle    = in_array($svcStyleRaw, array('cards', 'emerald_band', 'dock_strip', 'editorial_list'), true) ? $svcStyleRaw : 'cards';
+        $inlineDesc  = in_array($svcStyle, array('emerald_band', 'editorial_list'), true);
         ob_start();
         ?>
-        <section class="pa-section-block pa-hg-flush" aria-label="<?php echo esc_attr($title ?: 'Layanan Utama'); ?>">
+        <section class="pa-section-block pa-hg-flush pa-svc-style-<?php echo esc_attr($svcStyle); ?>" aria-label="<?php echo esc_attr($title ?: 'Layanan Utama'); ?>">
             <h2 class="pa-starter-heading"><?php echo esc_html(strtoupper($title ?: 'LAYANAN PERADILAN & INFORMASI PERKARA')); ?> <span class="pa-hint-i" aria-hidden="true">i</span></h2>
             <p class="pa-starter-sub"><?php echo esc_html($svcSub); ?></p>
             <div class="pa-services-grid <?php echo $w <= 8 ? 'pa-services-grid-compact' : 'pa-services-grid-8'; ?>">
@@ -1221,7 +1224,7 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                     $itIcon   = (string) ($svgIcons[$it['icon_key'] ?? 'star'] ?? $svgIcons['star']);
                     $itBlank  = !empty($it['new_tab']);
                 ?>
-                    <a class="pa-service-card" href="<?php echo esc_url($itHref); ?>"<?php echo $itTip !== '' ? ' data-pa-tip="' . esc_attr($itTip) . '"' : ''; ?><?php echo $itBlank ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
+                    <a class="pa-service-card" href="<?php echo esc_url($itHref); ?>"<?php echo (!$inlineDesc && $itTip !== '') ? ' data-pa-tip="' . esc_attr($itTip) . '"' : ''; ?><?php echo $itBlank ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
                         <div class="pa-svc-top">
                             <?php if ($itImg !== '') : ?>
                                 <span class="pa-svc-icon has-img" aria-hidden="true"><img src="<?php echo esc_url($itImg); ?>" alt="" loading="lazy" decoding="async"></span>
@@ -1230,7 +1233,10 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                             <?php endif; ?>
                             <?php if ($itBadge !== '') : ?><span class="pa-svc-badge"><?php echo esc_html($itBadge); ?></span><?php endif; ?>
                         </div>
-                        <strong><?php echo esc_html($itTitle); ?></strong>
+                        <div class="pa-svc-body">
+                            <strong><?php echo esc_html($itTitle); ?></strong>
+                            <?php if ($inlineDesc && $itTip !== '') : ?><small class="pa-svc-desc"><?php echo esc_html($itTip); ?></small><?php endif; ?>
+                        </div>
                     </a>
                 <?php endforeach; ?>
             </div>
@@ -1286,22 +1292,25 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         $excCat  = trim((string) ($bCfg['exclude_cat'] ?? ''));
         $ordRaw  = (string) ($bCfg['orderby'] ?? 'date');
         $ordBy   = in_array($ordRaw, array('date', 'modified', 'rand'), true) ? $ordRaw : 'date';
+        $shTabs  = isset($bCfg['show_tabs']) ? sanitize_key((string) $bCfg['show_tabs']) : ($isCatBlock ? 'auto' : '0');
         $defTit  = $isCatBlock ? 'PUBLIKASI KATEGORI' : 'BERITA TERKINI SATKER';
         if ($isCatBlock && function_exists('pa_sinova_render_posts_collection')) {
             return pa_sinova_render_posts_collection(array(
-                'category'     => $catSlug,
-                'exclude_cat'  => $excCat,
-                'count'        => $cnt,
-                'size'         => $sz,
-                'columns'      => $cols,
-                'layout'       => $nLay,
-                'show_excerpt' => $shEx,
-                'show_date'    => $shDt,
-                'show_badge'   => $shBg,
-                'show_more'    => $shMr,
-                'orderby'      => $ordBy,
-                'title'        => $title ?: $defTit,
-                'empty_text'   => 'Belum ada publikasi pada kategori yang dipilih.',
+                'category'            => $catSlug,
+                'exclude_cat'         => $excCat,
+                'count'               => $cnt,
+                'size'                => $sz,
+                'columns'             => $cols,
+                'layout'              => $nLay,
+                'show_excerpt'        => $shEx,
+                'show_date'           => $shDt,
+                'show_badge'          => $shBg,
+                'show_more'           => $shMr,
+                'show_tabs'           => $shTabs,
+                'orderby'             => $ordBy,
+                'title'               => $title ?: $defTit,
+                'force_category_mode' => true,
+                'empty_text'          => 'Belum ada publikasi pada kategori yang dipilih.',
             ));
         }
         $scTag = $isCatBlock ? 'pa_category_posts' : 'pa_sinova_latest_posts';
@@ -1318,6 +1327,7 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
             . ' show_date="' . esc_attr($shDt) . '"'
             . ' show_badge="' . esc_attr($shBg) . '"'
             . ' show_more="' . esc_attr($shMr) . '"'
+            . ' show_tabs="' . esc_attr($shTabs) . '"'
             . ' orderby="' . esc_attr($ordBy) . '"'
             . ' title="' . esc_attr($title ?: $defTit) . '"'
             . ']'
@@ -1355,7 +1365,7 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         $survSpkp  = trim((string) ($cfg['home_survey_spkp'] ?? '4.00 / 4.00')) ?: '4.00 / 4.00';
         ob_start();
         ?>
-        <section class="survey-panel pa-starter-survey pa-hg-fullh" aria-label="<?php echo esc_attr($title ?: 'Indeks Pelayanan Publik'); ?>">
+        <section class="survey-panel pa-starter-survey" aria-label="<?php echo esc_attr($title ?: 'Indeks Pelayanan Publik'); ?>">
             <div class="survey-slider" aria-live="polite">
                 <article class="survey-slide is-active" data-slide="0">
                     <div class="survey-head">
@@ -1444,8 +1454,9 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     }
 
     if ($type === 'sipp_perkara') {
-        $cnt = !empty($bCfg['limit']) ? (int) $bCfg['limit'] : (!empty($bCfg['count']) ? (int) $bCfg['count'] : 7);
-        return pa_ui_safe_shortcode('pa_sipp_list_perkara', '[pa_sipp_list_perkara limit="' . $cnt . '" title="' . esc_attr($title ?: 'Daftar Perkara Terbaru (Live SIPP)') . '"]');
+        $cnt    = !empty($bCfg['limit']) ? (int) $bCfg['limit'] : (!empty($bCfg['count']) ? (int) $bCfg['count'] : 5);
+        $tickOn = ((string) ($bCfg['ticker_scroll'] ?? '1') === '0') ? '0' : '1';
+        return pa_ui_safe_shortcode('pa_sipp_list_perkara', '[pa_sipp_list_perkara limit="' . $cnt . '" ticker="' . $tickOn . '" title="' . esc_attr($title ?: 'Daftar Perkara Terbaru (Live SIPP)') . '"]');
     }
 
     if ($type === 'pimpinan_coverflow') {
@@ -1919,11 +1930,13 @@ if (!function_exists('pa_sinova_render_posts_collection')) {
         $catRaw     = trim((string) ($opts['category'] ?? ($opts['category_slug'] ?? '')));
         $excRaw     = trim((string) ($opts['exclude_cat'] ?? ''));
         $isCatMode  = ($catRaw !== '' || !empty($opts['force_category_mode']));
+        $showTabs   = sanitize_key((string) ($opts['show_tabs'] ?? ($isCatMode ? 'auto' : '0')));
         $emptyText  = trim((string) ($opts['empty_text'] ?? ''));
 
         $catInfo    = pa_sinova_resolve_category_terms($catRaw);
         $excInfo    = pa_sinova_resolve_category_terms($excRaw);
         $hasBadCat  = ($catRaw !== '' && empty($catInfo['in']) && empty($catInfo['not_in']));
+        $useTabs    = ($showTabs !== '0' && count($catInfo['matched']) >= 2);
 
         $heading    = trim((string) ($opts['title'] ?? ''));
         $primaryCat = (!empty($catInfo['matched']) && count($catInfo['matched']) === 1) ? $catInfo['matched'][0] : null;
@@ -1987,7 +2000,36 @@ if (!function_exists('pa_sinova_render_posts_collection')) {
             $qArgs['category__not_in'] = array_values(array_unique(array_map('intval', $notIn)));
         }
 
-        $posts = get_posts($qArgs);
+        $tabTerms = array();
+        if ($useTabs) {
+            $postPool = array();
+            $tabTerms = array_slice($catInfo['matched'], 0, 6);
+            $perCat   = max(2, min(6, $count));
+            foreach ($tabTerms as $tTerm) {
+                $tArgs = $qArgs;
+                $tArgs['posts_per_page'] = $perCat;
+                $tArgs['category__in']   = array((int) $tTerm->term_id);
+                foreach ((array) get_posts($tArgs) as $tp) {
+                    if (is_object($tp) && !empty($tp->ID)) {
+                        $postPool[(int) $tp->ID] = $tp;
+                    }
+                }
+            }
+            if (!empty($postPool)) {
+                $posts = array_values($postPool);
+                if ($orderBy === 'date' || $orderBy === 'modified') {
+                    usort($posts, static function ($a, $b) use ($orderBy, $order) {
+                        $ka = $orderBy === 'modified' ? (string) $a->post_modified : (string) $a->post_date;
+                        $kb = $orderBy === 'modified' ? (string) $b->post_modified : (string) $b->post_date;
+                        return $order === 'ASC' ? strcmp($ka, $kb) : strcmp($kb, $ka);
+                    });
+                }
+            } else {
+                $posts = get_posts($qArgs);
+            }
+        } else {
+            $posts = get_posts($qArgs);
+        }
         if (empty($posts) && $fallbackExcludeAnn && empty($catInfo['in'])) {
             unset($qArgs['category__not_in']);
             $posts = get_posts($qArgs);
@@ -1999,14 +2041,14 @@ if (!function_exists('pa_sinova_render_posts_collection')) {
                 : '';
         }
 
-        $actualCount = count($posts);
+        $actualCount = $useTabs ? min($count, count($posts)) : count($posts);
         $effSize     = ($sizeReq === 'auto')
             ? (($actualCount <= 2) ? 'large' : (($actualCount >= 7) ? 'compact' : 'normal'))
             : $sizeReq;
 
         ob_start();
         ?>
-        <section class="pa-section-block pa-news-section pa-news-sz-<?php echo esc_attr($effSize); ?> pa-news-layout-<?php echo esc_attr($layout); ?>" data-news-count="<?php echo (int) $actualCount; ?>" data-news-cols="<?php echo esc_attr($cols); ?>" data-news-size="<?php echo esc_attr($effSize); ?>" data-news-layout="<?php echo esc_attr($layout); ?>" aria-label="<?php echo esc_attr($heading); ?>">
+        <section class="pa-section-block pa-news-section pa-news-sz-<?php echo esc_attr($effSize); ?> pa-news-layout-<?php echo esc_attr($layout); ?>" data-news-count="<?php echo (int) $actualCount; ?>" data-news-cols="<?php echo esc_attr($cols); ?>" data-news-size="<?php echo esc_attr($effSize); ?>" data-news-layout="<?php echo esc_attr($layout); ?>"<?php echo $useTabs ? ' data-cat-limit="' . (int) $count . '"' : ''; ?> aria-label="<?php echo esc_attr($heading); ?>">
             <?php if ($showHeader) : ?>
                 <div class="pa-news-head">
                     <div>
@@ -2016,8 +2058,19 @@ if (!function_exists('pa_sinova_render_posts_collection')) {
                         <?php endif; ?>
                     </div>
                     <?php if ($showMore && $allUrl !== '') : ?>
-                        <a class="pa-news-all" href="<?php echo esc_url($allUrl); ?>" data-pa-tip="Lihat seluruh arsip publikasi."><?php echo esc_html($allLabel); ?></a>
+                        <a class="pa-news-all" href="<?php echo esc_url($allUrl); ?>" data-default-href="<?php echo esc_url($allUrl); ?>" data-default-label="<?php echo esc_attr($allLabel); ?>" data-pa-tip="Lihat seluruh arsip publikasi."><?php echo esc_html($allLabel); ?></a>
                     <?php endif; ?>
+                </div>
+            <?php endif; ?>
+            <?php if ($useTabs && !empty($tabTerms)) : ?>
+                <div class="pa-cat-tabs" role="tablist" aria-label="Filter Kategori">
+                    <button type="button" class="pa-cat-tab-btn is-active" role="tab" aria-selected="true" data-cat-slug="" data-cat-url="<?php echo esc_url($allUrl); ?>" data-cat-label="<?php echo esc_attr($allLabel); ?>">Semua</button>
+                    <?php foreach ($tabTerms as $tt) :
+                        $ttUrl = function_exists('get_category_link') ? (string) get_category_link((int) $tt->term_id) : $allUrl;
+                        $ttLbl = 'Lihat Semua ' . (string) $tt->name . ' →';
+                    ?>
+                        <button type="button" class="pa-cat-tab-btn" role="tab" aria-selected="false" data-cat-slug="<?php echo esc_attr((string) $tt->slug); ?>" data-cat-url="<?php echo esc_url($ttUrl); ?>" data-cat-label="<?php echo esc_attr($ttLbl); ?>"><?php echo esc_html((string) $tt->name); ?></button>
+                    <?php endforeach; ?>
                 </div>
             <?php endif; ?>
             <div class="pa-news-grid">
@@ -2036,14 +2089,22 @@ if (!function_exists('pa_sinova_render_posts_collection')) {
                         }
                     }
                     $badgeName = '';
-                    if ($showBadge && function_exists('get_the_category')) {
+                    $postSlugs = array();
+                    if (function_exists('get_the_category')) {
                         $pCats = get_the_category($p->ID);
-                        if (!empty($pCats) && is_object($pCats[0])) {
-                            $badgeName = (string) $pCats[0]->name;
+                        if (is_array($pCats)) {
+                            foreach ($pCats as $pc) {
+                                if (is_object($pc) && !empty($pc->slug)) {
+                                    $postSlugs[] = (string) $pc->slug;
+                                }
+                            }
+                            if ($showBadge && !empty($pCats[0]) && is_object($pCats[0])) {
+                                $badgeName = (string) $pCats[0]->name;
+                            }
                         }
                     }
                 ?>
-                    <article class="pa-news-card<?php echo (($layout === 'bento' || $layout === 'magazine') && $pIdx === 0) ? ' is-bento-lead' : ''; ?><?php echo !$showThumb ? ' is-no-thumb' : ''; ?>">
+                    <article class="pa-news-card<?php echo (($layout === 'bento' || $layout === 'magazine') && $pIdx === 0) ? ' is-bento-lead' : ''; ?><?php echo !$showThumb ? ' is-no-thumb' : ''; ?>"<?php echo $useTabs ? ' data-pa-cats="' . esc_attr(implode(',', $postSlugs)) . '"' . ($pIdx >= $count ? ' hidden' : '') : ''; ?>>
                         <?php if ($showThumb) : ?>
                             <a class="pa-news-thumb" href="<?php echo esc_url((string) $permalink); ?>" aria-hidden="true" tabindex="-1">
                                 <?php if ($thumbUrl !== '') : ?>
@@ -2114,6 +2175,7 @@ add_shortcode('pa_category_posts', static function ($atts) {
         'show_badge'   => '1',
         'show_more'    => '1',
         'show_header'  => '1',
+        'show_tabs'    => 'auto',
         'orderby'      => 'date',
         'title'        => '',
         'subtitle'     => '',
@@ -3831,7 +3893,7 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
 
 /* CSS Beranda Portal Resmi Pengadilan Agama (Clean Hover-First + GPU Parallax) */
 .pa-starter-showcase { max-width: 1180px; margin: 6px auto 28px; font-family: 'Inter', system-ui, sans-serif; overflow: visible !important; }
-.pa-section-block { contain: style; }
+.pa-section-block { position: relative; z-index: 1; }
 .pa-section-block, .pa-services-grid, .pa-zi-grid, .pa-news-grid, .pa-split-section { overflow: visible !important; }
 .pa-ticker-bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; border-radius: 10px; background: #f4faf7; border: 1px solid #d5e6dc; border-left: 4px solid #C9A227; margin-bottom: 18px; font-size: 12.5px; color: #043927; overflow: hidden; }
 .pa-ticker-tag { padding: 3px 9px; border-radius: 6px; background: #056e4f; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; flex-shrink: 0; white-space: nowrap; }
@@ -3996,7 +4058,7 @@ html.pa-fx-ready body:not(.pa-scroll-fx-off) .pa-fx-reveal {
 }
 html.pa-fx-ready body:not(.pa-scroll-fx-off) .pa-fx-reveal.is-inview {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
     will-change: auto;
 }
 .pa-hero-media-badge { position: absolute; top: 10px; right: 10px; padding: 4px 10px; border-radius: 999px; background: rgba(2, 44, 34, 0.88); border: 1px solid #E5C158; color: #E5C158; font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; }
@@ -4009,8 +4071,10 @@ html.pa-fx-ready body:not(.pa-scroll-fx-off) .pa-fx-reveal.is-inview {
 .pa-btn-gold:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(0, 0, 0, 0.25); }
 .pa-btn-outline { display: inline-flex; align-items: center; padding: 11px 18px; border-radius: 10px; background: rgba(255, 255, 255, 0.1); border: 1.5px solid rgba(229, 193, 88, 0.55); color: #fff !important; font-weight: 700; font-size: 13.5px; text-decoration: none !important; transition: transform 0.16s ease, background-color 0.16s ease; }
 .pa-btn-outline:hover { background: rgba(255, 255, 255, 0.2); transform: translateY(-2px); }
-.pa-section-block { margin-bottom: 34px; text-align: center; position: relative; }
-.pa-starter-heading { margin: 0 0 18px; color: #056e4f; font-weight: 800; font-size: 1.35rem; display: inline-flex; align-items: center; gap: 8px; cursor: default; }
+.pa-section-block { margin-bottom: 42px; text-align: center; position: relative; z-index: 1; }
+.pa-section-block:hover,
+.pa-section-block:focus-within { z-index: 95 !important; }
+.pa-starter-heading { margin: 0 0 20px; color: #056e4f; font-weight: 800; font-size: 1.35rem; display: inline-flex; align-items: center; gap: 8px; cursor: default; }
 .pa-hint-i {
     display: inline-flex; align-items: center; justify-content: center;
     width: 18px; height: 18px; border-radius: 50%;
@@ -4020,31 +4084,104 @@ html.pa-fx-ready body:not(.pa-scroll-fx-off) .pa-fx-reveal.is-inview {
 }
 .pa-starter-heading:hover .pa-hint-i,
 .pa-starter-heading:focus-visible .pa-hint-i { background: #056e4f; color: #E5C158; border-color: #056e4f; opacity: 1; }
-.pa-services-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; text-align: left; }
-@media (max-width: 960px) { .pa-services-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; } }
+.pa-services-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; text-align: left; }
+@media (max-width: 960px) { .pa-services-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; } }
 @media (max-width: 640px) {
-    .pa-services-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .pa-service-card { padding: 12px 11px !important; gap: 7px; border-radius: 12px; }
+    .pa-services-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+    .pa-service-card { padding: 14px 12px !important; gap: 8px; border-radius: 12px; }
     .pa-service-card strong { font-size: 13px; line-height: 1.3; }
     .pa-svc-badge { font-size: 9.5px; padding: 2px 6px; }
 }
 .pa-service-card {
     position: relative; z-index: 1;
-    display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
-    padding: 16px 16px 15px; border-radius: 14px;
-    background: #ffffff; border: 1.5px solid #d5e6dc; border-top: 4px solid #056e4f;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+    padding: 20px 20px 18px; border-radius: 14px;
+    background: #ffffff; border: 1.5px solid #d5e6dc; border-top: 3px solid #056e4f;
     color: #1f2937 !important; text-decoration: none !important;
     box-shadow: 0 5px 14px rgba(4, 57, 39, 0.05);
-    transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.22s ease;
 }
 .pa-service-card:hover,
-.pa-service-card:focus-visible { transform: translateY(-4px); border-color: #C9A227; box-shadow: 0 12px 26px rgba(4, 57, 39, 0.14); z-index: 40; }
-.pa-svc-top { display: flex; align-items: center; justify-content: space-between; }
-.pa-svc-icon { width: 34px; height: 34px; border-radius: 9px; background: #ecfdf5; color: #056e4f; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; transition: background-color 0.18s ease, color 0.18s ease; }
+.pa-service-card:focus-visible { transform: translateY(-4px); border-color: #C9A227; box-shadow: 0 12px 26px rgba(4, 57, 39, 0.14); z-index: 95; }
+.pa-svc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pa-svc-icon { width: 40px; height: 40px; border-radius: 10px; background: #ecfdf5; color: #056e4f; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; transition: background-color 0.18s ease, color 0.18s ease; }
 .pa-service-card:hover .pa-svc-icon { background: #056e4f; color: #E5C158; }
-.pa-svc-icon svg { width: 18px; height: 18px; }
+.pa-svc-icon svg { width: 20px; height: 20px; }
 .pa-svc-icon.has-img { background: #f8fafc; border: 1px solid #cbd5e1; padding: 2px; box-sizing: border-box; }
-.pa-svc-icon.has-img img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; display: block; }
+.pa-svc-icon.has-img img { width: 100%; height: 100%; object-fit: cover; border-radius: 7px; display: block; }
+.pa-svc-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.pa-svc-desc { font-size: 12px; line-height: 1.45; color: #64748b; display: block; }
+/* Variasi Gaya Tampilan Pintasan Layanan: 1) Band Zamrud (gaya PA Cikarang) */
+.pa-svc-style-emerald_band {
+    padding: 28px 26px 30px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #022c22 0%, #05523b 62%, #066c4e 100%);
+    border: 1.5px solid rgba(201, 162, 39, 0.55);
+    box-shadow: 0 14px 32px rgba(2, 44, 34, 0.22);
+}
+.pa-svc-style-emerald_band .pa-starter-heading { color: #ffffff !important; }
+.pa-svc-style-emerald_band .pa-hint-i { border-color: rgba(229, 193, 88, 0.8); color: #E5C158; }
+.pa-svc-style-emerald_band .pa-service-card {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 18px 18px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-top-width: 1px;
+    color: #ffffff !important;
+    box-shadow: none;
+}
+.pa-svc-style-emerald_band .pa-service-card:hover,
+.pa-svc-style-emerald_band .pa-service-card:focus-visible {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: #E5C158;
+    transform: translateY(-3px);
+}
+.pa-svc-style-emerald_band .pa-svc-top { flex-direction: column; align-items: flex-start; gap: 6px; }
+.pa-svc-style-emerald_band .pa-svc-icon { background: rgba(229, 193, 88, 0.18); color: #E5C158; }
+.pa-svc-style-emerald_band .pa-svc-badge { display: none; }
+.pa-svc-style-emerald_band .pa-service-card strong { color: #ffffff !important; font-size: 14px; }
+.pa-svc-style-emerald_band .pa-svc-desc { color: #d1fae5 !important; }
+/* 2) Dock Strip Pill Ringkas */
+.pa-svc-style-dock_strip .pa-services-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 12px; }
+.pa-svc-style-dock_strip .pa-service-card {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px 10px 12px;
+    border-radius: 999px;
+    border: 1.5px solid #cde2d6;
+    border-top-width: 1.5px;
+    background: #f8fbf9;
+    box-shadow: 0 3px 10px rgba(4, 57, 39, 0.05);
+}
+.pa-svc-style-dock_strip .pa-service-card:hover,
+.pa-svc-style-dock_strip .pa-service-card:focus-visible { background: #ecfdf5; transform: translateY(-2px); }
+.pa-svc-style-dock_strip .pa-svc-icon { width: 32px; height: 32px; border-radius: 999px; }
+.pa-svc-style-dock_strip .pa-svc-icon svg { width: 16px; height: 16px; }
+.pa-svc-style-dock_strip .pa-svc-badge { display: none; }
+.pa-svc-style-dock_strip .pa-service-card strong { font-size: 13.5px; }
+/* 3) Daftar Editorial 2 Kolom */
+.pa-svc-style-editorial_list .pa-services-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 22px; }
+@media (max-width: 720px) { .pa-svc-style-editorial_list .pa-services-grid { grid-template-columns: 1fr; } }
+.pa-svc-style-editorial_list .pa-service-card {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    padding: 15px 18px;
+    border-radius: 12px;
+    border: 1px solid #d5e6dc;
+    border-left: 4px solid #056e4f;
+    border-top-width: 1px;
+    box-shadow: none;
+}
+.pa-svc-style-editorial_list .pa-service-card:hover { background: #f4faf7; transform: translateX(3px); border-color: #C9A227; }
+.pa-svc-style-editorial_list .pa-svc-badge { display: none; }
+@media (max-width: 640px) {
+    .pa-svc-style-emerald_band { padding: 18px 14px 20px; }
+    .pa-svc-style-dock_strip .pa-service-card { padding: 8px 13px 8px 10px !important; }
+}
 .pa-shortcut-item.has-thumb { flex-direction: row; align-items: center; gap: 10px; }
 .pa-sc-thumb { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; border: 1px solid #cbd5e1; flex-shrink: 0; }
 .pa-sc-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -4060,22 +4197,32 @@ html.pa-fx-ready body:not(.pa-scroll-fx-off) .pa-fx-reveal.is-inview {
 .pa-home-grid-12 {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 20px;
+    gap: 24px 22px;
     align-items: stretch;
 }
 .pa-hg-slot {
     grid-column: var(--pa-gx, 1) / span var(--pa-gw, 12);
     grid-row: var(--pa-gy, auto) / span var(--pa-gh, 1);
     min-width: 0;
+    position: relative;
+    z-index: 1;
+    overflow: visible !important;
     display: flex;
     flex-direction: column;
 }
+.pa-hg-slot:hover,
+.pa-hg-slot:focus-within { z-index: 95 !important; }
 .pa-hg-slot > .pa-section-block,
 .pa-hg-slot > .pa-welcome-grid,
 .pa-hg-slot > .pa-grid-panel,
 .pa-hg-slot > .pa-hg-fullh {
     margin-bottom: 0 !important;
     height: 100%;
+    box-sizing: border-box;
+}
+.pa-hg-slot > .pa-starter-survey {
+    margin-bottom: 0 !important;
+    height: auto;
     box-sizing: border-box;
 }
 .pa-hg-slot .pa-sched-hub { height: 100%; display: flex; flex-direction: column; }
@@ -5055,8 +5202,15 @@ html[data-pa-theme="dark"] .pa-aco-btn:focus-visible { background: #1e382b; bord
 .pa-news-card h3 a:hover { color: #056e4f !important; }
 .pa-news-card p { margin: 0; font-size: 12.5px; line-height: 1.5; color: #4b5563; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .pa-news-more { color: #056e4f !important; font-size: 12px; font-weight: 800; text-decoration: none !important; }
+.pa-news-card[hidden] { display: none !important; }
 .pa-news-empty-note { padding: 14px 16px; border-radius: 10px; background: #f8fafc; border: 1px dashed #cbd5e1; color: #64748b; font-size: 12.5px; text-align: center; }
 .pa-news-foot-more { margin-top: 10px; text-align: right; }
+.pa-cat-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.pa-cat-tab-btn { padding: 6px 13px; border-radius: 999px; border: 1px solid #cbd5e1; background: #ffffff; color: #043927; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.16s ease; }
+.pa-cat-tab-btn:hover { border-color: #056e4f; background: #ecfdf5; }
+.pa-cat-tab-btn.is-active { background: #056e4f; border-color: #056e4f; color: #ffffff; }
+html[data-pa-theme="dark"] .pa-cat-tab-btn { background: #14241c; border-color: #2c4c3b; color: #d1fae5; }
+html[data-pa-theme="dark"] .pa-cat-tab-btn.is-active { background: #E5C158; border-color: #E5C158; color: #022c22; }
 /* Layout List Ringkas (cocok untuk Sidebar Widget & Kolom Sempit) */
 .pa-news-layout-list .pa-news-grid { display: flex; flex-direction: column; gap: 10px; grid-template-columns: 1fr !important; }
 .pa-news-layout-list .pa-news-card { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: stretch; border-radius: 12px; }
@@ -5151,7 +5305,7 @@ html[data-pa-theme="dark"] .pa-image-banner-box figcaption,
 html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
 .pa-split-section { display: grid; grid-template-columns: 360px 1fr; gap: 20px; align-items: stretch; }
 @media (max-width: 880px) { .pa-split-section { grid-template-columns: 1fr; } }
-.pa-starter-survey { padding: 18px; border-radius: 16px; background: linear-gradient(155deg, #065f46 0%, #044e3a 52%, #022c22 100%); border: 1.5px solid #C9A227; color: #fff; text-align: left; display: flex; flex-direction: column; justify-content: space-between; }
+.pa-starter-survey { padding: 18px 20px; border-radius: 16px; background: linear-gradient(155deg, #065f46 0%, #044e3a 52%, #022c22 100%); border: 1.5px solid #C9A227; color: #fff; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; gap: 10px; }
 .pa-starter-survey .survey-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 10.5px; font-weight: 800; }
 .pa-starter-survey .survey-pill { padding: 3px 9px; border-radius: 999px; background: rgba(229, 193, 88, 0.18); border: 1px solid #C9A227; color: #E5C158; }
 .pa-starter-survey .survey-period-badge { padding: 3px 9px; border-radius: 999px; background: #d1fae5; color: #022c22; }
@@ -5165,14 +5319,16 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
 .pa-starter-survey .survey-dots { display: flex; justify-content: center; gap: 6px; margin-top: 14px; }
 .pa-starter-survey .survey-dot { padding: 5px 11px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.28); background: transparent; color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
 .pa-starter-survey .survey-dot.is-active { background: #E5C158; color: #022c22; border-color: #E5C158; }
-.pa-hub-shortcuts { background: #f4faf7; border: 1.5px solid #d5e6dc; border-radius: 16px; padding: 20px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; }
+.pa-hub-shortcuts { background: #f4faf7; border: 1.5px solid #d5e6dc; border-radius: 16px; padding: 20px; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; overflow: visible !important; }
 .pa-hub-shortcuts-head { position: relative; }
 .pa-hub-shortcuts-head h3 { margin: 0 0 12px; color: #043927; font-size: 1.15rem; font-weight: 800; display: inline-flex; align-items: center; gap: 8px; cursor: default; }
 .pa-hub-shortcuts-head p { margin: 0; color: #4b5563; font-size: 0.88rem; }
-.pa-shortcut-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pa-shortcut-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1080px) { .pa-shortcut-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .pa-shortcut-grid { grid-template-columns: 1fr; } }
-.pa-shortcut-item { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 10px; background: #ffffff; border: 1px solid #d5e6dc; text-decoration: none !important; transition: border-color 0.15s ease, transform 0.15s ease; }
-.pa-shortcut-item:hover { border-color: #C9A227; transform: translateY(-2px); z-index: 30; }
+.pa-shortcut-item { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 10px; background: #ffffff; border: 1px solid #d5e6dc; text-decoration: none !important; transition: border-color 0.15s ease, transform 0.15s ease; }
+.pa-shortcut-item:hover,
+.pa-shortcut-item:focus-visible { border-color: #C9A227; transform: translateY(-2px); z-index: 95; }
 .pa-shortcut-item span { font-size: 11px; font-weight: 800; color: #6e5204; text-transform: uppercase; }
 .pa-shortcut-item strong { font-size: 13.5px; color: #043927; }
 
@@ -5209,8 +5365,8 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
     html:not([data-pa-contrast="high"]) .pa-hub-shortcuts-head p {
         position: absolute;
         left: 50%;
-        top: 34px;
-        transform: translate(-50%, -4px);
+        top: -8px;
+        transform: translate(-50%, calc(-100% + 4px));
         margin: 0;
         padding: 7px 14px;
         border-radius: 9px;
@@ -5220,26 +5376,26 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
         font-size: 12px;
         font-weight: 600;
         white-space: nowrap;
-        max-width: 92vw;
+        max-width: min(560px, 90vw);
         overflow: hidden;
         text-overflow: ellipsis;
         box-shadow: 0 10px 24px rgba(2, 44, 34, 0.24);
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
-        z-index: 45;
+        z-index: 120;
         transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
     }
     html:not([data-pa-contrast="high"]) .pa-news-head .pa-starter-sub,
     html:not([data-pa-contrast="high"]) .pa-hub-shortcuts-head p {
         left: 0;
-        transform: translate(0, -4px);
+        transform: translate(0, calc(-100% + 4px));
     }
     html:not([data-pa-contrast="high"]) .pa-starter-heading:hover + .pa-starter-sub,
     html:not([data-pa-contrast="high"]) .pa-starter-heading:focus-visible + .pa-starter-sub {
         opacity: 1;
         visibility: visible;
-        transform: translate(-50%, 0);
+        transform: translate(-50%, -100%);
     }
     html:not([data-pa-contrast="high"]) .pa-news-head .pa-starter-heading:hover + .pa-starter-sub,
     html:not([data-pa-contrast="high"]) .pa-news-head .pa-starter-heading:focus-visible + .pa-starter-sub,
@@ -5247,7 +5403,7 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
     html:not([data-pa-contrast="high"]) .pa-hub-shortcuts-head:focus-within p {
         opacity: 1;
         visibility: visible;
-        transform: translate(0, 0);
+        transform: translate(0, -100%);
     }
 
     html:not([data-pa-contrast="high"]) .pa-service-card > span:last-child {
@@ -5255,7 +5411,7 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
         left: -1.5px;
         right: -1.5px;
         top: calc(100% - 6px);
-        z-index: 45;
+        z-index: 110;
         padding: 10px 14px 12px;
         border-radius: 0 0 14px 14px;
         background: #022c22;
@@ -5284,8 +5440,9 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
     html:not([data-pa-contrast="high"]) .pa-zi-card .pa-zi-desc {
         position: absolute;
         left: 50%;
-        top: calc(100% + 7px);
-        transform: translate(-50%, -4px);
+        top: auto;
+        bottom: calc(100% + 10px);
+        transform: translate(-50%, 4px);
         min-width: 175px;
         max-width: 220px;
         padding: 7px 10px;
@@ -5297,14 +5454,29 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
-        z-index: 45;
+        z-index: 120;
         transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+    }
+    html:not([data-pa-contrast="high"]) .pa-zi-grid > .pa-zi-card:first-child .pa-zi-desc {
+        left: 0;
+        transform: translate(0, 4px);
+    }
+    html:not([data-pa-contrast="high"]) .pa-zi-grid > .pa-zi-card:last-child .pa-zi-desc {
+        left: auto;
+        right: 0;
+        transform: translate(0, 4px);
     }
     html:not([data-pa-contrast="high"]) .pa-zi-card:hover .pa-zi-desc,
     html:not([data-pa-contrast="high"]) .pa-zi-card:focus-visible .pa-zi-desc {
         opacity: 1;
         visibility: visible;
         transform: translate(-50%, 0);
+    }
+    html:not([data-pa-contrast="high"]) .pa-zi-grid > .pa-zi-card:first-child:hover .pa-zi-desc,
+    html:not([data-pa-contrast="high"]) .pa-zi-grid > .pa-zi-card:first-child:focus-visible .pa-zi-desc,
+    html:not([data-pa-contrast="high"]) .pa-zi-grid > .pa-zi-card:last-child:hover .pa-zi-desc,
+    html:not([data-pa-contrast="high"]) .pa-zi-grid > .pa-zi-card:last-child:focus-visible .pa-zi-desc {
+        transform: translate(0, 0);
     }
 
 }
@@ -5351,7 +5523,12 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
     #pa-aco-float[data-pa-tip]::after { left: auto; right: 8px; transform: translate(0, 4px); }
     #pa-btn-top[data-pa-tip]::after,
     .pa-news-all[data-pa-tip]::after { left: auto; right: 0; transform: translate(0, 4px); }
-    #pa-a11y-dock button:first-child[data-pa-tip]::after { left: 0; transform: translate(0, 4px); }
+    #pa-a11y-dock button:first-child[data-pa-tip]::after,
+    .pa-services-grid > [data-pa-tip]:nth-child(4n+1)::after,
+    .pa-shortcut-grid > [data-pa-tip]:nth-child(3n+1)::after,
+    .pa-hero-banner.is-split .pa-hero-actions > [data-pa-tip]:first-child::after { left: 0; transform: translate(0, 4px); }
+    .pa-services-grid > [data-pa-tip]:nth-child(4n)::after,
+    .pa-shortcut-grid > [data-pa-tip]:nth-child(3n)::after { left: auto; right: 0; transform: translate(0, 4px); }
     [data-pa-tip]:hover::after,
     [data-pa-tip]:focus-visible::after {
         opacity: 1;
@@ -5367,7 +5544,17 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
     .pa-news-all[data-pa-tip]:hover::after,
     .pa-news-all[data-pa-tip]:focus-visible::after,
     #pa-a11y-dock button:first-child[data-pa-tip]:hover::after,
-    #pa-a11y-dock button:first-child[data-pa-tip]:focus-visible::after {
+    #pa-a11y-dock button:first-child[data-pa-tip]:focus-visible::after,
+    .pa-services-grid > [data-pa-tip]:nth-child(4n+1):hover::after,
+    .pa-services-grid > [data-pa-tip]:nth-child(4n+1):focus-visible::after,
+    .pa-shortcut-grid > [data-pa-tip]:nth-child(3n+1):hover::after,
+    .pa-shortcut-grid > [data-pa-tip]:nth-child(3n+1):focus-visible::after,
+    .pa-hero-banner.is-split .pa-hero-actions > [data-pa-tip]:first-child:hover::after,
+    .pa-hero-banner.is-split .pa-hero-actions > [data-pa-tip]:first-child:focus-visible::after,
+    .pa-services-grid > [data-pa-tip]:nth-child(4n):hover::after,
+    .pa-services-grid > [data-pa-tip]:nth-child(4n):focus-visible::after,
+    .pa-shortcut-grid > [data-pa-tip]:nth-child(3n):hover::after,
+    .pa-shortcut-grid > [data-pa-tip]:nth-child(3n):focus-visible::after {
         transform: translate(0, 0);
     }
 }
@@ -5688,6 +5875,16 @@ html[data-pa-theme="dark"] .pa-shortcut-item strong,
 html[data-pa-theme="dark"] .pa-vstat-box strong,
 html[data-pa-theme="dark"] .pa-starter-heading { color: #E5C158 !important; }
 html[data-pa-theme="dark"] .pa-svc-badge { background: rgba(255, 255, 255, 0.08); border-color: #4b6e58; color: #E5C158; }
+html[data-pa-theme="dark"] .pa-svc-style-dock_strip .pa-service-card,
+html[data-pa-theme="dark"] .pa-svc-style-editorial_list .pa-service-card {
+    background: #182a20;
+    border-color: #355241;
+}
+html[data-pa-theme="dark"] .pa-svc-style-emerald_band {
+    background: linear-gradient(135deg, #061812 0%, #0d2b20 100%);
+    border-color: #355241;
+}
+html[data-pa-theme="dark"] .pa-svc-desc,
 html[data-pa-theme="dark"] .pa-service-card > span:last-child,
 html[data-pa-theme="dark"] .pa-wc-body,
 html[data-pa-theme="dark"] .pa-news-card p,
@@ -7625,7 +7822,12 @@ add_action('wp_footer', static function () {
     $starterVer    = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1';
     $starterVerLbl = function_exists('pa_sinova_format_version_label') ? pa_sinova_format_version_label($starterVer) : ('v' . $starterVer);
     $starterRepo   = defined('PA_SINOVA_GITHUB_REPO') ? ('https://github.com/' . ltrim((string) PA_SINOVA_GITHUB_REPO, '/')) : 'https://github.com/kang-devlp/pa-wordpress-sinova-starter';
-    $creditMain    = trim((string) ($cfg['footer_credit_text'] ?? 'Pengadilan Agama Devlpr Community')) ?: 'Pengadilan Agama Devlpr Community';
+    $creditMainRaw = trim((string) ($cfg['footer_credit_text'] ?? ''));
+    if ($creditMainRaw === '' || strcasecmp($creditMainRaw, 'Pengadilan Agama Devlpr Community') === 0) {
+        $creditMain = $satker !== '' ? $satker : 'Pengadilan Agama';
+    } else {
+        $creditMain = $creditMainRaw;
+    }
     $creditSuffix  = trim((string) ($cfg['footer_credit_suffix'] ?? 'Portal Keterbukaan Informasi Publik'));
     $creditHover   = trim((string) ($cfg['footer_hover_text'] ?? 'Developed with ♥ by PA Devlpr Community')) ?: 'Developed with ♥ by PA Devlpr Community';
     $hoverSubRaw   = trim((string) ($cfg['footer_hover_subtext'] ?? ''));
@@ -9670,6 +9872,42 @@ add_action('wp_footer', static function () {
     } else {
         defIframes.forEach(function(ifr){ visibleSet.push(ifr); });
     }
+    });
+
+    safeInit(function(){
+    document.querySelectorAll('.pa-news-section .pa-cat-tabs').forEach(function(tabBar){
+        var sec = tabBar.closest('.pa-news-section');
+        if(!sec) return;
+        var lim = parseInt(sec.getAttribute('data-cat-limit') || '4', 10) || 4;
+        var cards = Array.prototype.slice.call(sec.querySelectorAll('.pa-news-card'));
+        var btns = Array.prototype.slice.call(tabBar.querySelectorAll('.pa-cat-tab-btn'));
+        var allLink = sec.querySelector('.pa-news-all');
+        btns.forEach(function(btn){
+            btn.addEventListener('click', function(){
+                var slug = btn.getAttribute('data-cat-slug') || '';
+                btns.forEach(function(b){
+                    var on = (b === btn);
+                    b.classList.toggle('is-active', on);
+                    b.setAttribute('aria-selected', on ? 'true' : 'false');
+                });
+                var shown = 0;
+                cards.forEach(function(c){
+                    var slugs = (c.getAttribute('data-pa-cats') || '').split(',');
+                    var match = (!slug || slugs.indexOf(slug) !== -1);
+                    var vis = match && shown < lim;
+                    c.hidden = !vis;
+                    if(vis) shown++;
+                });
+                sec.setAttribute('data-news-count', String(Math.max(1, shown)));
+                if(allLink){
+                    var nextUrl = btn.getAttribute('data-cat-url') || allLink.getAttribute('data-default-href') || '';
+                    var nextLbl = btn.getAttribute('data-cat-label') || allLink.getAttribute('data-default-label') || '';
+                    if(nextUrl) allLink.setAttribute('href', nextUrl);
+                    if(nextLbl) allLink.textContent = nextLbl;
+                }
+            });
+        });
+    });
     });
 
     document.addEventListener('keydown', function(e){

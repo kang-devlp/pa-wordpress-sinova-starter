@@ -167,7 +167,7 @@ if (!function_exists('pa_sinova_mm_save_item_override')) {
         if ($mode === 'link_same') {
             $mode = 'redirect_same';
         }
-        $allowed = array('default', 'switch_page', 'redirect_same', 'redirect', 'iframe_only', 'iframe_top', 'custom_html');
+        $allowed = array('default', 'switch_page', 'switch_category', 'redirect_same', 'redirect', 'iframe_only', 'iframe_top', 'custom_html');
         if (!in_array($mode, $allowed, true)) {
             $mode = 'default';
         }
@@ -178,6 +178,7 @@ if (!function_exists('pa_sinova_mm_save_item_override')) {
         $rawHtml    = (string) ($opts['html'] ?? '');
         $height     = max(260, min(1400, (int) ($opts['height'] ?? 740)));
         $targetPage = max(0, (int) ($opts['target_page'] ?? 0));
+        $targetCat  = max(0, (int) ($opts['target_cat'] ?? 0));
         $title      = trim((string) ($opts['title'] ?? ''));
         if ($title === '') {
             $title = sanitize_text_field((string) get_post_field('post_title', $itemId)) ?: 'Layanan Portal';
@@ -190,6 +191,25 @@ if (!function_exists('pa_sinova_mm_save_item_override')) {
             update_post_meta($itemId, '_menu_item_type', 'post_type');
             update_post_meta($itemId, '_menu_item_object', 'page');
             update_post_meta($itemId, '_menu_item_object_id', (string) $targetPage);
+            update_post_meta($itemId, '_menu_item_url', '');
+            update_post_meta($itemId, '_menu_item_target', '');
+            delete_post_meta($itemId, '_pa_mm_mode');
+            delete_post_meta($itemId, '_pa_mm_url');
+            return array('ok' => true);
+        }
+
+        if ($mode === 'switch_category') {
+            $catOk = ($targetCat > 0);
+            if ($catOk && function_exists('get_term')) {
+                $termObj = get_term($targetCat, 'category');
+                $catOk   = (is_object($termObj) && !is_wp_error($termObj) && !empty($termObj->term_id));
+            }
+            if (!$catOk) {
+                return array('ok' => false, 'error' => 'Pilih Kategori Pos WordPress tujuan terlebih dahulu.');
+            }
+            update_post_meta($itemId, '_menu_item_type', 'taxonomy');
+            update_post_meta($itemId, '_menu_item_object', 'category');
+            update_post_meta($itemId, '_menu_item_object_id', (string) $targetCat);
             update_post_meta($itemId, '_menu_item_url', '');
             update_post_meta($itemId, '_menu_item_target', '');
             delete_post_meta($itemId, '_pa_mm_mode');
@@ -573,6 +593,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 $embUrls   = isset($_POST['mm_embed_url']) && is_array($_POST['mm_embed_url']) ? $_POST['mm_embed_url'] : array();
                 $embHs     = isset($_POST['mm_embed_height']) && is_array($_POST['mm_embed_height']) ? $_POST['mm_embed_height'] : array();
                 $embPages  = isset($_POST['mm_target_page']) && is_array($_POST['mm_target_page']) ? $_POST['mm_target_page'] : array();
+                $embCats   = isset($_POST['mm_target_cat']) && is_array($_POST['mm_target_cat']) ? $_POST['mm_target_cat'] : array();
                 $embHtmls  = isset($_POST['mm_embed_html']) && is_array($_POST['mm_embed_html']) ? $_POST['mm_embed_html'] : array();
                 foreach ($titles as $rawId => $rawTitle) {
                     $rowData = array(
@@ -586,6 +607,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                         'embed_url'   => isset($embUrls[$rawId]) ? wp_unslash((string) $embUrls[$rawId]) : '',
                         'embed_h'     => isset($embHs[$rawId]) ? (int) $embHs[$rawId] : 740,
                         'target_page' => isset($embPages[$rawId]) ? (int) $embPages[$rawId] : 0,
+                        'target_cat'  => isset($embCats[$rawId]) ? (int) $embCats[$rawId] : 0,
                     );
                     if (isset($embHtmls[$rawId])) {
                         $rowData['html'] = wp_unslash((string) $embHtmls[$rawId]);
@@ -642,6 +664,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                         'url'         => $eUrl,
                         'height'      => (int) ($row['embed_h'] ?? 740),
                         'target_page' => (int) ($row['target_page'] ?? 0),
+                        'target_cat'  => (int) ($row['target_cat'] ?? 0),
                     );
                     if (array_key_exists('html', $row)) {
                         $opts['html'] = (string) $row['html'];
@@ -765,6 +788,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 $htmls   = isset($_POST['ifr_html']) && is_array($_POST['ifr_html']) ? $_POST['ifr_html'] : array();
                 $heights = isset($_POST['ifr_height']) && is_array($_POST['ifr_height']) ? $_POST['ifr_height'] : array();
                 $tPages  = isset($_POST['ifr_target_page']) && is_array($_POST['ifr_target_page']) ? $_POST['ifr_target_page'] : array();
+                $tCats   = isset($_POST['ifr_target_cat']) && is_array($_POST['ifr_target_cat']) ? $_POST['ifr_target_cat'] : array();
                 foreach ($modes as $rawId => $rawMode) {
                     $rows[] = array(
                         'id'          => (int) $rawId,
@@ -773,6 +797,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                         'html'        => isset($htmls[$rawId]) ? wp_unslash((string) $htmls[$rawId]) : '',
                         'height'      => isset($heights[$rawId]) ? (int) $heights[$rawId] : 740,
                         'target_page' => isset($tPages[$rawId]) ? (int) $tPages[$rawId] : 0,
+                        'target_cat'  => isset($tCats[$rawId]) ? (int) $tCats[$rawId] : 0,
                     );
                 }
             }
@@ -795,6 +820,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                     'html'        => (string) ($row['html'] ?? ''),
                     'height'      => (int) ($row['height'] ?? 740),
                     'target_page' => (int) ($row['target_page'] ?? 0),
+                    'target_cat'  => (int) ($row['target_cat'] ?? 0),
                 ));
                 if (empty($sv['ok']) && !empty($sv['error'])) {
                     $warns[] = ($lbl ?: ('ID ' . $itemId)) . ': ' . $sv['error'];
@@ -880,15 +906,31 @@ if (!function_exists('pa_sinova_mm_item_mode_badge')) {
     function pa_sinova_mm_item_mode_badge(object $item): array {
         $itemId     = (int) ($item->ID ?? 0);
         $isCustom   = ((string) ($item->type ?? '') === 'custom');
+        $isTaxCat   = ((string) ($item->type ?? '') === 'taxonomy' && (string) ($item->object ?? '') === 'category');
         $objId      = (int) ($item->object_id ?? 0);
         $itemMmMode = $itemId > 0 ? sanitize_key((string) get_post_meta($itemId, '_pa_mm_mode', true)) : '';
         $itemMmUrl  = $itemId > 0 ? trim((string) get_post_meta($itemId, '_pa_mm_url', true)) : '';
 
         if ($itemMmMode === 'redirect_same' && $itemMmUrl !== '') {
-            return array('mode' => 'redirect_same', 'is_custom' => $isCustom, 'object_id' => $objId, 'url' => $itemMmUrl, 'html' => '', 'height' => 740, 'label' => '🔗 Arahkan URL', 'bg' => '#e0f2fe', 'color' => '#075985');
+            return array('mode' => 'redirect_same', 'is_custom' => $isCustom, 'is_cat' => $isTaxCat, 'object_id' => $objId, 'url' => $itemMmUrl, 'html' => '', 'height' => 740, 'label' => '🔗 Arahkan URL', 'bg' => '#e0f2fe', 'color' => '#075985');
         }
         if ($itemMmMode === 'redirect' && $itemMmUrl !== '') {
-            return array('mode' => 'redirect', 'is_custom' => $isCustom, 'object_id' => $objId, 'url' => $itemMmUrl, 'html' => '', 'height' => 740, 'label' => '↗ Tab Baru', 'bg' => '#fef3c7', 'color' => '#92400e');
+            return array('mode' => 'redirect', 'is_custom' => $isCustom, 'is_cat' => $isTaxCat, 'object_id' => $objId, 'url' => $itemMmUrl, 'html' => '', 'height' => 740, 'label' => '↗ Tab Baru', 'bg' => '#fef3c7', 'color' => '#92400e');
+        }
+
+        if ($isTaxCat) {
+            return array(
+                'mode'      => 'default',
+                'is_custom' => false,
+                'is_cat'    => true,
+                'object_id' => $objId,
+                'url'       => '',
+                'html'      => '',
+                'height'    => 740,
+                'label'     => '🏷 Kategori WP',
+                'bg'        => '#ecfdf5',
+                'color'     => '#065f46',
+            );
         }
 
         if ($isCustom) {
@@ -901,6 +943,7 @@ if (!function_exists('pa_sinova_mm_item_mode_badge')) {
             return array(
                 'mode'      => $isBlank ? 'redirect' : ($isLink ? 'redirect_same' : 'default'),
                 'is_custom' => true,
+                'is_cat'    => false,
                 'object_id' => 0,
                 'url'       => $url,
                 'html'      => '',
@@ -968,14 +1011,32 @@ if (!function_exists('pa_sinova_mm_render_page_options')) {
     }
 }
 
+if (!function_exists('pa_sinova_mm_render_cat_options')) {
+    /**
+     * Merender pilihan Kategori Pos WordPress untuk menu arsip per kategori.
+     */
+    function pa_sinova_mm_render_cat_options(array $allCats, int $selectedId = 0): void {
+        echo '<option value="0">— Pilih Kategori Pos WP Tujuan —</option>';
+        foreach ($allCats as $ct) {
+            $ctId = (int) ($ct->term_id ?? 0);
+            if ($ctId <= 0) {
+                continue;
+            }
+            $sel = selected($selectedId, $ctId, false);
+            echo '<option value="' . esc_attr((string) $ctId) . '"' . $sel . '>' . esc_html((string) $ct->name . ' (' . (int) ($ct->count ?? 0) . ' pos)') . '</option>';
+        }
+    }
+}
+
 if (!function_exists('pa_sinova_mm_render_fold_controls')) {
     /**
-     * Merender kontrol lipat "Atur Target Laman / URL / Mode Iframe" secara konsisten.
+     * Merender kontrol lipat "Atur Target Laman / Kategori / URL / Mode Iframe" secara konsisten.
      */
-    function pa_sinova_mm_render_fold_controls(int $kid, array $kMeta, array $allPages, string $rawUrl = ''): void {
+    function pa_sinova_mm_render_fold_controls(int $kid, array $kMeta, array $allPages, string $rawUrl = '', array $allCats = array()): void {
         $mode     = (string) ($kMeta['mode'] ?? 'default');
         $objId    = (int) ($kMeta['object_id'] ?? 0);
         $isCustom = !empty($kMeta['is_custom']);
+        $isCat    = !empty($kMeta['is_cat']);
         $showUrl  = in_array($mode, array('redirect_same', 'redirect', 'iframe_only', 'iframe_top'), true);
         $showH    = in_array($mode, array('iframe_only', 'iframe_top'), true);
         $showHtml = ($mode === 'custom_html');
@@ -984,11 +1045,12 @@ if (!function_exists('pa_sinova_mm_render_fold_controls')) {
             : ($kMeta['url'] !== '' ? (wp_parse_url($kMeta['url'], PHP_URL_HOST) ?: $kMeta['url']) : '');
         ?>
         <details class="pa-mm-subfold"<?php echo ($mode !== 'default' && !$isCustom) ? ' open' : ''; ?>>
-            <summary>⚙ Atur Target Laman / URL / Iframe<?php echo $summary !== '' ? ' · ' . esc_html((string) $summary) : ''; ?></summary>
+            <summary>⚙ Atur Target Laman / Kategori / URL<?php echo $summary !== '' ? ' · ' . esc_html((string) $summary) : ''; ?></summary>
             <div class="pa-mm-subfold-body" data-mm-row="<?php echo $kid; ?>">
                 <select name="mm_embed_mode[<?php echo $kid; ?>]" class="pa-mm-mode-sel" data-row="<?php echo $kid; ?>" style="width:100%;font-size:11.5px;">
-                    <option value="default" <?php selected($mode, 'default'); ?>>📄 Laman WP Saat Ini (Bawaan)</option>
+                    <option value="default" <?php selected($mode, 'default'); ?>>📄 Target Saat Ini (Bawaan)</option>
                     <option value="switch_page" <?php selected($mode, 'switch_page'); ?>>📑 Arahkan ke Laman WP Lain</option>
+                    <option value="switch_category" <?php selected($mode, 'switch_category'); ?>>🏷 Arahkan ke Kategori Pos WP</option>
                     <option value="redirect_same" <?php selected($mode, 'redirect_same'); ?>>🔗 Arahkan ke URL Lain (Tab Sama)</option>
                     <option value="redirect" <?php selected($mode, 'redirect'); ?>>↗ Arahkan ke URL / Link Luar (Tab Baru)</option>
                     <option value="iframe_only" <?php selected($mode, 'iframe_only'); ?>>🖥 Iframe Penuh</option>
@@ -997,7 +1059,12 @@ if (!function_exists('pa_sinova_mm_render_fold_controls')) {
                 </select>
                 <div class="pa-mm-ctl-page" data-row="<?php echo $kid; ?>" hidden>
                     <select name="mm_target_page[<?php echo $kid; ?>]" style="width:100%;font-size:11.5px;">
-                        <?php pa_sinova_mm_render_page_options($allPages, $objId); ?>
+                        <?php pa_sinova_mm_render_page_options($allPages, $isCat ? 0 : $objId); ?>
+                    </select>
+                </div>
+                <div class="pa-mm-ctl-cat" data-row="<?php echo $kid; ?>" hidden>
+                    <select name="mm_target_cat[<?php echo $kid; ?>]" style="width:100%;font-size:11.5px;">
+                        <?php pa_sinova_mm_render_cat_options($allCats, $isCat ? $objId : 0); ?>
                     </select>
                 </div>
                 <div class="pa-mm-ctl-url" data-row="<?php echo $kid; ?>"<?php echo $showUrl ? '' : ' hidden'; ?>>
@@ -1019,7 +1086,7 @@ if (!function_exists('pa_sinova_mm_render_subrow')) {
     /**
      * Merender satu baris edit sub-menu Level 2 maupun Level 3 tanpa duplikasi markup.
      */
-    function pa_sinova_mm_render_subrow(object $kd, int $parentId, bool $isLevel3 = false, array $allPages = array()): void {
+    function pa_sinova_mm_render_subrow(object $kd, int $parentId, bool $isLevel3 = false, array $allPages = array(), array $allCats = array()): void {
         $kid     = (int) $kd->ID;
         $kCustom = ((string) ($kd->type ?? '') === 'custom');
         $kMeta   = pa_sinova_mm_item_mode_badge($kd);
@@ -1036,7 +1103,7 @@ if (!function_exists('pa_sinova_mm_render_subrow')) {
                 <input type="hidden" name="mm_parent[<?php echo $kid; ?>]" value="<?php echo $parentId; ?>">
                 <button type="button" class="button button-small pa-mm-del-btn" data-id="<?php echo $kid; ?>" data-title="<?php echo esc_attr((string) $kd->title); ?>" style="color:#b91c1c;">&times;</button>
             </div>
-            <?php pa_sinova_mm_render_fold_controls($kid, $kMeta, $allPages, (string) ($kd->url ?? '')); ?>
+            <?php pa_sinova_mm_render_fold_controls($kid, $kMeta, $allPages, (string) ($kd->url ?? ''), $allCats); ?>
         </div>
         <?php
     }
@@ -1046,19 +1113,21 @@ if (!function_exists('pa_sinova_mm_render_iframe_row')) {
     /**
      * Merender satu baris tabel pada tab Sematan Iframe Menu untuk Level 1, 2, maupun 3.
      */
-    function pa_sinova_mm_render_iframe_row(object $item, int $level = 1, array $allPages = array()): void {
-        $id   = (int) $item->ID;
-        $meta = pa_sinova_mm_item_mode_badge($item);
-        $pad  = $level === 3 ? 'padding-left:42px;' : ($level === 2 ? 'padding-left:22px;' : '');
-        $pfx  = $level === 3 ? '↳↳ ' : ($level === 2 ? '↳ ' : '');
+    function pa_sinova_mm_render_iframe_row(object $item, int $level = 1, array $allPages = array(), array $allCats = array()): void {
+        $id    = (int) $item->ID;
+        $meta  = pa_sinova_mm_item_mode_badge($item);
+        $isCat = !empty($meta['is_cat']);
+        $pad   = $level === 3 ? 'padding-left:42px;' : ($level === 2 ? 'padding-left:22px;' : '');
+        $pfx   = $level === 3 ? '↳↳ ' : ($level === 2 ? '↳ ' : '');
         ?>
         <tr data-ifr-item="<?php echo $id; ?>"<?php echo $level === 1 ? ' class="pa-ifr-parent-row"' : ''; ?>>
             <td style="<?php echo esc_attr($pad); ?>"><?php echo esc_html($pfx . (string) $item->title); ?></td>
             <td><span class="pa-mm-badge" style="background:<?php echo esc_attr($meta['bg']); ?>;color:<?php echo esc_attr($meta['color']); ?>;"><?php echo esc_html($meta['label']); ?></span></td>
             <td>
                 <select name="ifr_mode[<?php echo $id; ?>]" class="pa-ifr-mode-sel" data-row="<?php echo $id; ?>" style="width:100%;font-size:12px;">
-                    <option value="default" <?php selected($meta['mode'], 'default'); ?>>📄 Laman WP Saat Ini</option>
+                    <option value="default" <?php selected($meta['mode'], 'default'); ?>>📄 Target Saat Ini</option>
                     <option value="switch_page" <?php selected($meta['mode'], 'switch_page'); ?>>📑 Pindah ke Laman WP Lain</option>
+                    <option value="switch_category" <?php selected($meta['mode'], 'switch_category'); ?>>🏷 Arahkan ke Kategori Pos WP</option>
                     <option value="redirect_same" <?php selected($meta['mode'], 'redirect_same'); ?>>🔗 Arahkan ke URL (Tab Sama)</option>
                     <option value="redirect" <?php selected($meta['mode'], 'redirect'); ?>>↗ Link Luar (Tab Baru)</option>
                     <option value="iframe_only" <?php selected($meta['mode'], 'iframe_only'); ?>>🖥 Sematkan Iframe Penuh</option>
@@ -1067,11 +1136,14 @@ if (!function_exists('pa_sinova_mm_render_iframe_row')) {
                 </select>
             </td>
             <td>
-                <span id="pa-ifr-def-<?php echo $id; ?>" style="font-size:11.5px;color:#64748b;"<?php echo $meta['mode'] === 'default' ? '' : ' hidden'; ?>>Memakai laman bawaan (pilih mode di kiri untuk ganti target)</span>
+                <span id="pa-ifr-def-<?php echo $id; ?>" style="font-size:11.5px;color:#64748b;"<?php echo $meta['mode'] === 'default' ? '' : ' hidden'; ?>>Memakai target bawaan (pilih mode di kiri untuk ganti target)</span>
                 <select name="ifr_target_page[<?php echo $id; ?>]" id="pa-ifr-page-<?php echo $id; ?>" style="width:100%;font-size:12px;" hidden>
-                    <?php pa_sinova_mm_render_page_options($allPages, (int) ($meta['object_id'] ?? 0)); ?>
+                    <?php pa_sinova_mm_render_page_options($allPages, $isCat ? 0 : (int) ($meta['object_id'] ?? 0)); ?>
                 </select>
-                <input type="text" name="ifr_url[<?php echo $id; ?>]" id="pa-ifr-url-<?php echo $id; ?>" value="<?php echo esc_attr($meta['url']); ?>" placeholder="<?php echo $level === 1 ? 'https://... atau /slug/' : 'https://capaian.pa-...go.id/... atau /slug/'; ?>" style="width:100%;font-size:12px;"<?php echo in_array($meta['mode'], array('default', 'custom_html', 'switch_page'), true) ? ' hidden' : ''; ?>>
+                <select name="ifr_target_cat[<?php echo $id; ?>]" id="pa-ifr-cat-<?php echo $id; ?>" style="width:100%;font-size:12px;" hidden>
+                    <?php pa_sinova_mm_render_cat_options($allCats, $isCat ? (int) ($meta['object_id'] ?? 0) : 0); ?>
+                </select>
+                <input type="text" name="ifr_url[<?php echo $id; ?>]" id="pa-ifr-url-<?php echo $id; ?>" value="<?php echo esc_attr($meta['url']); ?>" placeholder="<?php echo $level === 1 ? 'https://... atau /slug/' : 'https://capaian.pa-...go.id/... atau /slug/'; ?>" style="width:100%;font-size:12px;"<?php echo in_array($meta['mode'], array('default', 'custom_html', 'switch_page', 'switch_category'), true) ? ' hidden' : ''; ?>>
                 <textarea name="ifr_html[<?php echo $id; ?>]" id="pa-ifr-html-<?php echo $id; ?>" rows="3" placeholder="Tempel Custom HTML / <iframe ...> / [shortcode]" style="width:100%;font-family:monospace;font-size:11.5px;"<?php echo $meta['mode'] === 'custom_html' ? '' : ' hidden'; ?>><?php echo esc_textarea((string) ($meta['html'] ?? '')); ?></textarea>
             </td>
             <td>
@@ -1109,8 +1181,8 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
             .pa-mm-subfold summary{cursor:pointer;color:#056e4f;font-weight:700;list-style:none;display:inline-flex;align-items:center;gap:4px}
             .pa-mm-subfold summary::-webkit-details-marker{display:none}
             .pa-mm-subfold-body{margin-top:6px;padding:8px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;display:grid;grid-template-columns:1fr 1.2fr 64px;gap:6px;align-items:center}
-            .pa-mm-ctl-page,.pa-mm-ctl-url{grid-column:2 / 3}
-            @media(max-width:640px){.pa-mm-subfold-body{grid-template-columns:1fr}.pa-mm-ctl-page,.pa-mm-ctl-url{grid-column:auto}}
+            .pa-mm-ctl-page,.pa-mm-ctl-cat,.pa-mm-ctl-url{grid-column:2 / 3}
+            @media(max-width:640px){.pa-mm-subfold-body{grid-template-columns:1fr}.pa-mm-ctl-page,.pa-mm-ctl-cat,.pa-mm-ctl-url{grid-column:auto}}
             .pa-mm-lvl3-wrap{margin-top:6px;margin-left:14px;padding-left:10px;border-left:2px solid rgba(201,162,39,.6);display:flex;flex-direction:column;gap:6px}
             .pa-mm-lvl3-lbl{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#8a6d14}
         </style>
@@ -1172,6 +1244,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
         $parents  = $grouped['parents'];
         $children = $grouped['children'];
         $pages    = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
+        $cats     = get_categories(array('hide_empty' => false, 'orderby' => 'name', 'order' => 'ASC'));
         ?>
             <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #C9A227;border-radius:10px;padding:16px 18px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
@@ -1254,19 +1327,19 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                             <?php else : ?>
                                 <div style="font-size:11.5px;color:#64748b;margin-bottom:6px;word-break:break-all;">Laman: <?php echo esc_html((string) $pr->url); ?></div>
                             <?php endif; ?>
-                            <?php pa_sinova_mm_render_fold_controls($pid, $pMeta, $pages, (string) ($pr->url ?? '')); ?>
+                            <?php pa_sinova_mm_render_fold_controls($pid, $pMeta, $pages, (string) ($pr->url ?? ''), $cats); ?>
 
                             <?php if (!empty($kids)) : ?>
                                 <div style="border-top:1px dashed #cbd5e1;margin-top:10px;padding-top:10px;display:flex;flex-direction:column;gap:8px;">
                                     <?php foreach ($kids as $kd) :
                                         $kid       = (int) $kd->ID;
                                         $grandkids = $children[$kid] ?? array();
-                                        pa_sinova_mm_render_subrow($kd, $pid, false, $pages);
+                                        pa_sinova_mm_render_subrow($kd, $pid, false, $pages, $cats);
                                         if (!empty($grandkids)) : ?>
                                             <div class="pa-mm-lvl3-wrap">
                                                 <span class="pa-mm-lvl3-lbl">Sub-Menu Lv.3 di bawah &ldquo;<?php echo esc_html((string) $kd->title); ?>&rdquo;</span>
                                                 <?php foreach ($grandkids as $gk) {
-                                                    pa_sinova_mm_render_subrow($gk, $kid, true, $pages);
+                                                    pa_sinova_mm_render_subrow($gk, $kid, true, $pages, $cats);
                                                 } ?>
                                             </div>
                                         <?php endif;
@@ -1293,10 +1366,12 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                     if (!wrap) return;
                     var v = sel.value || 'default';
                     var pg = wrap.querySelector('.pa-mm-ctl-page');
+                    var ct = wrap.querySelector('.pa-mm-ctl-cat');
                     var ur = wrap.querySelector('.pa-mm-ctl-url');
                     var hh = wrap.querySelector('.pa-mm-ctl-h');
                     var ht = wrap.querySelector('.pa-mm-ctl-html');
                     if (pg) pg.hidden = (v !== 'switch_page');
+                    if (ct) ct.hidden = (v !== 'switch_category');
                     if (ur) ur.hidden = (v !== 'redirect_same' && v !== 'redirect' && v !== 'iframe_only' && v !== 'iframe_top');
                     if (hh) hh.hidden = (v !== 'iframe_only' && v !== 'iframe_top');
                     if (ht) ht.hidden = (v !== 'custom_html');
@@ -1325,7 +1400,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                             var g = function(n){ return box.querySelector('[name="' + n + '[' + id + ']"]'); };
                             var tEl = g('mm_title'), uEl = g('mm_url'), oEl = g('mm_order'), pEl = g('mm_parent');
                             var mEl = g('mm_embed_mode'), euEl = g('mm_embed_url'), ehEl = g('mm_embed_height');
-                            var tpEl = g('mm_target_page'), htEl = g('mm_embed_html');
+                            var tpEl = g('mm_target_page'), tcEl = g('mm_target_cat'), htEl = g('mm_embed_html');
                             var row = {
                                 id: id,
                                 title: tEl ? tEl.value : '',
@@ -1336,7 +1411,8 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                                 mode: mEl ? mEl.value : 'default',
                                 embed_url: euEl ? euEl.value : '',
                                 embed_h: ehEl ? parseInt(ehEl.value || '740', 10) : 740,
-                                target_page: tpEl ? parseInt(tpEl.value || '0', 10) : 0
+                                target_page: tpEl ? parseInt(tpEl.value || '0', 10) : 0,
+                                target_cat: tcEl ? parseInt(tcEl.value || '0', 10) : 0
                             };
                             if (htEl && row.mode === 'custom_html') {
                                 row.html = htEl.value;
@@ -1346,7 +1422,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                         var payloadEl = document.getElementById('pa-mm-payload-json');
                         if (payloadEl && items.length) {
                             payloadEl.value = JSON.stringify(items);
-                            saveForm.querySelectorAll('input[name^="mm_title["],input[name^="mm_url["],input[name^="mm_order["],input[name^="mm_parent["],select[name^="mm_embed_mode["],input[name^="mm_embed_url["],input[name^="mm_embed_height["],select[name^="mm_target_page["],textarea[name^="mm_embed_html["]').forEach(function(el){
+                            saveForm.querySelectorAll('input[name^="mm_title["],input[name^="mm_url["],input[name^="mm_order["],input[name^="mm_parent["],select[name^="mm_embed_mode["],input[name^="mm_embed_url["],input[name^="mm_embed_height["],select[name^="mm_target_page["],select[name^="mm_target_cat["],textarea[name^="mm_embed_html["]').forEach(function(el){
                                 el.removeAttribute('name');
                             });
                         }
@@ -1378,6 +1454,7 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
         $parents   = $grouped['parents'];
         $children  = $grouped['children'];
         $pages     = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
+        $cats      = get_categories(array('hide_empty' => false, 'orderby' => 'name', 'order' => 'ASC'));
         $testedUrl = isset($_POST['ifr_test_url_val']) ? trim(wp_unslash((string) $_POST['ifr_test_url_val'])) : '';
         ?>
         <style>
@@ -1466,13 +1543,13 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
                                 <?php foreach ($parents as $pr) :
                                     $pid  = (int) $pr->ID;
                                     $kids = $children[$pid] ?? array();
-                                    pa_sinova_mm_render_iframe_row($pr, 1, $pages);
+                                    pa_sinova_mm_render_iframe_row($pr, 1, $pages, $cats);
                                     foreach ($kids as $kd) :
                                         $kid       = (int) $kd->ID;
                                         $grandkids = $children[$kid] ?? array();
-                                        pa_sinova_mm_render_iframe_row($kd, 2, $pages);
+                                        pa_sinova_mm_render_iframe_row($kd, 2, $pages, $cats);
                                         foreach ($grandkids as $gk) {
-                                            pa_sinova_mm_render_iframe_row($gk, 3, $pages);
+                                            pa_sinova_mm_render_iframe_row($gk, 3, $pages, $cats);
                                         }
                                     endforeach;
                                 endforeach; ?>
@@ -1497,10 +1574,12 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
                         var u = document.getElementById('pa-ifr-url-' + id);
                         var h = document.getElementById('pa-ifr-html-' + id);
                         var p = document.getElementById('pa-ifr-page-' + id);
+                        var c = document.getElementById('pa-ifr-cat-' + id);
                         if (d) d.hidden = (v !== 'default');
                         if (p) p.hidden = (v !== 'switch_page');
+                        if (c) c.hidden = (v !== 'switch_category');
                         if (h) h.hidden = (v !== 'custom_html');
-                        if (u) u.hidden = (v === 'default' || v === 'custom_html' || v === 'switch_page');
+                        if (u) u.hidden = (v === 'default' || v === 'custom_html' || v === 'switch_page' || v === 'switch_category');
                     }
                     document.querySelectorAll('.pa-ifr-conv-btn').forEach(function(btn){
                         btn.addEventListener('click', function(){
@@ -1521,20 +1600,21 @@ if (!function_exists('pa_sinova_mm_render_iframes_tab')) {
                                 var id = parseInt(tr.getAttribute('data-ifr-item') || '0', 10);
                                 if (!id) return;
                                 var g = function(n){ return tr.querySelector('[name="' + n + '[' + id + ']"]'); };
-                                var mEl = g('ifr_mode'), uEl = g('ifr_url'), hEl = g('ifr_html'), hgEl = g('ifr_height'), pEl = g('ifr_target_page');
+                                var mEl = g('ifr_mode'), uEl = g('ifr_url'), hEl = g('ifr_html'), hgEl = g('ifr_height'), pEl = g('ifr_target_page'), cEl = g('ifr_target_cat');
                                 items.push({
                                     id: id,
                                     mode: mEl ? mEl.value : 'default',
                                     url: uEl ? uEl.value : '',
                                     html: hEl ? hEl.value : '',
                                     height: hgEl ? parseInt(hgEl.value || '740', 10) : 740,
-                                    target_page: pEl ? parseInt(pEl.value || '0', 10) : 0
+                                    target_page: pEl ? parseInt(pEl.value || '0', 10) : 0,
+                                    target_cat: cEl ? parseInt(cEl.value || '0', 10) : 0
                                 });
                             });
                             var payloadEl = document.getElementById('pa-ifr-payload-json');
                             if (payloadEl && items.length) {
                                 payloadEl.value = JSON.stringify(items);
-                                ifrForm.querySelectorAll('select[name^="ifr_mode["],select[name^="ifr_target_page["],input[name^="ifr_url["],textarea[name^="ifr_html["],input[name^="ifr_height["]').forEach(function(el){
+                                ifrForm.querySelectorAll('select[name^="ifr_mode["],select[name^="ifr_target_page["],select[name^="ifr_target_cat["],input[name^="ifr_url["],textarea[name^="ifr_html["],input[name^="ifr_height["]').forEach(function(el){
                                     el.removeAttribute('name');
                                 });
                             }

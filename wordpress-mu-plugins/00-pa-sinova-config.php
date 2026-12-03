@@ -8,7 +8,7 @@
 defined('ABSPATH') || exit;
 
 defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.1');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261203-4');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261203-5');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -501,7 +501,7 @@ function pa_sinova_get_settings(): array {
         'home_show_ticker'          => '1',
         'home_ticker_label'         => 'INFO LAYANAN',
         'home_ticker_text'          => 'Selamat datang di Portal Resmi Informasi Peradilan · Layanan PTSP buka Senin–Kamis 08.00–16.30 WIB & Jumat 08.00–17.00 WIB · Seluruh layanan bebas dari pungutan liar dan gratifikasi.',
-        'footer_credit_text'        => 'Pengadilan Agama Devlpr Community',
+        'footer_credit_text'        => '',
         'footer_credit_suffix'      => 'Portal Keterbukaan Informasi Publik',
         'footer_hover_text'         => 'Developed with ♥ by PA Devlpr Community',
         'footer_hover_subtext'      => '',
@@ -2861,7 +2861,7 @@ function pa_sinova_default_home_blocks(): array {
         array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('height' => 480)),
         array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Statistik Perkara', 'x' => 8, 'y' => 4, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
-        array('id' => 'blk_sipp_perkara', 'type' => 'sipp_perkara', 'title' => 'Daftar Perkara Terbaru (Live SIPP)', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 7)),
+        array('id' => 'blk_sipp_perkara', 'type' => 'sipp_perkara', 'title' => 'Daftar Perkara Terbaru (Live SIPP)', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5)),
         array('id' => 'blk_inovasi', 'type' => 'inovasi', 'title' => 'Inovasi Layanan Unggulan', 'x' => 1, 'y' => 6, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('count' => 4)),
         array('id' => 'blk_ann', 'type' => 'announcements', 'title' => 'Pengumuman & Panggilan Ghaib', 'x' => 1, 'y' => 7, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5)),
         array('id' => 'blk_news', 'type' => 'news', 'title' => 'Berita Pelayanan & Inovasi Satker', 'x' => 6, 'y' => 7, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('count' => 4)),
@@ -2991,8 +2991,11 @@ function pa_sinova_sanitize_home_blocks($rawBlocks): array {
             $bCfg['height'] = max(260, min(900, (int) $rawCfg['height']));
         }
         if ($type === 'sipp_perkara') {
-            $lim = (int) ($rawCfg['limit'] ?? ($rawCfg['count'] ?? 7));
+            $lim = (int) ($rawCfg['limit'] ?? ($rawCfg['count'] ?? 5));
             $bCfg['limit'] = max(3, min(25, $lim));
+            if (isset($rawCfg['ticker_scroll'])) {
+                $bCfg['ticker_scroll'] = ((string) $rawCfg['ticker_scroll'] === '0' || $rawCfg['ticker_scroll'] === false) ? '0' : '1';
+            }
         } else {
             if (isset($rawCfg['count'])) {
                 $bCfg['count'] = max(1, min(12, (int) $rawCfg['count']));
@@ -3124,6 +3127,13 @@ function pa_sinova_sanitize_home_blocks($rawBlocks): array {
         }
         if (!empty($rawCfg['orderby']) && in_array((string) $rawCfg['orderby'], array('date', 'modified', 'rand'), true)) {
             $bCfg['orderby'] = (string) $rawCfg['orderby'];
+        }
+        if (isset($rawCfg['show_tabs'])) {
+            $stRaw = sanitize_key((string) $rawCfg['show_tabs']);
+            $bCfg['show_tabs'] = in_array($stRaw, array('auto', '1', '0'), true) ? $stRaw : 'auto';
+        }
+        if (!empty($rawCfg['services_style']) && in_array((string) $rawCfg['services_style'], array('cards', 'emerald_band', 'dock_strip', 'editorial_list'), true)) {
+            $bCfg['services_style'] = (string) $rawCfg['services_style'];
         }
         if (!empty($rawCfg['central_style']) && in_array((string) $rawCfg['central_style'], array('tabs', 'tri_column'), true)) {
             $bCfg['central_style'] = (string) $rawCfg['central_style'];
