@@ -5552,7 +5552,6 @@ html[data-pa-nomotion="1"] .pa-fx-reveal { transform: none !important; transitio
 .pa-footer-pop-ver { display: inline-block; padding: 1px 7px; border-radius: 999px; background: rgba(201, 162, 39, 0.22); border: 1px solid rgba(229, 193, 88, 0.45); color: #fde68a; font-weight: 700; }
 .pa-footer-credit-legal { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255, 255, 255, 0.12); font-size: 10.5px; line-height: 1.45; color: #94a3b8; }
 .pa-footer-credit-legal strong { color: #fde68a; font-weight: 700; }
-.pa-footer-credit-contrib { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.12); font-size: 10.5px; line-height: 1.45; color: #cbd5e1; opacity: 0.92; }
 html[data-pa-nomotion="1"] .pa-heart-ico,
 html[data-pa-nomotion="1"] .pa-footer-credit-popover { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .pa-heart-ico { animation: none; } .pa-footer-credit-popover { transition: none; } }
@@ -7631,9 +7630,6 @@ add_action('wp_footer', static function () {
     $creditHover   = trim((string) ($cfg['footer_hover_text'] ?? 'Developed with ♥ by PA Devlpr Community')) ?: 'Developed with ♥ by PA Devlpr Community';
     $hoverSubRaw   = trim((string) ($cfg['footer_hover_subtext'] ?? ''));
     $hoverSub      = $hoverSubRaw !== '' ? $hoverSubRaw : ('Laman Resmi ' . $satker);
-    $contribNote   = function_exists('pa_sinova_community_credits_text')
-        ? pa_sinova_community_credits_text()
-        : 'Kolaborasi & dukungan pengembangan: PA Bintuhan, PA Sumedang, PA Mimika, dan PA Kuningan.';
     $creditUrl     = esc_url_raw(trim((string) ($cfg['footer_credit_url'] ?? '')), array('http', 'https'));
     if ($creditUrl === '') {
         $creditUrl = $starterRepo;
@@ -7661,7 +7657,6 @@ add_action('wp_footer', static function () {
                             <span class="pa-footer-pop-ver"><?php echo esc_html($starterVerLbl); ?></span>
                             <span><?php echo esc_html($hoverSub); ?></span>
                         </div>
-                        <div class="pa-footer-credit-contrib"><?php echo esc_html($contribNote); ?></div>
                     </div>
                 </div>
             </div>

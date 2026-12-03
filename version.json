@@ -1,7 +1,7 @@
 {
     "version": "3.1",
     "codename": "Canopus",
-    "build": "20261203-3",
+    "build": "20261203-4",
     "released_at": "2026-12-03",
     "requires_php": "8.1",
     "requires_wp": "6.2",
@@ -17,11 +17,11 @@
         "Perbaikan Target Sub-Menu & Pindah Laman WP",
         "Arsip 2027 Auto-Collapse + Live PTSP 7 Perkara"
     ],
-    "changelog": "v3.1 — Canopus (build 20261203-3): Audit menyeluruh & penyempurnaan konten/arsip dengan lipat otomatis tahun 2027, triwulan, semester, dan bulan mendatang yang terbuka otomatis saat waktunya tiba; tab Transparansi & 23 Modul di SINOVA Hub serta perbaikan audit W1.3/B4.4; integrasi SIMTEPA JSON/HTML plug-and-play (termasuk profil_ketua multi-URL & FotoFormal); opsi Coverflow 3D Pimpinan bergaya MA RI (perbaikan mode 'all' -> 'pegawai') dan Navbar Logo Tengah opsional; 9 pilihan backdrop hero elegan; Live PTSP lebih ringkas (default 7 perkara, kartu mobile responsif, non-blocking); tab Pengumuman Satker/Ghaib/MA/Badilag/PTA dengan pengatur urutan & tab default; penempatan Pojok Edukasi & Tab Artikel Hukum; kartu Berita Adaptif otomatis mengisi ruang + Widget/Blok/Shortcode Pos per Kategori ([pa_category_posts] & PA_Sinova_Category_Posts_Widget); perbaikan tuntas pengubah target sub-menu (pindah Laman WP lain, arahkan URL tab sama/baru, bulk payload anti max_input_vars); feed media sosial opsional; kredit kolaborasi PA Mimika & PA Kuningan; serta optimasi kehalusan animasi GPU, scroll-behavior smooth, dan pause ticker di luar viewport.",
-    "zip_sha256": "95d1a37880dcc7ef94ee71eb3b23c441d2036683877e1619a9875e1364467609",
+    "changelog": "v3.1 — Canopus (build 20261203-4): Audit menyeluruh & penyempurnaan konten/arsip dengan lipat otomatis tahun 2027, triwulan, semester, dan bulan mendatang yang terbuka otomatis saat waktunya tiba; tab Transparansi & 23 Modul di SINOVA Hub serta perbaikan audit W1.3/B4.4; integrasi SIMTEPA JSON/HTML plug-and-play (termasuk profil_ketua multi-URL & FotoFormal); opsi Coverflow 3D Pimpinan bergaya MA RI (perbaikan mode 'all' -> 'pegawai') dan Navbar Logo Tengah opsional; 9 pilihan backdrop hero elegan; Live PTSP lebih ringkas (default 7 perkara, kartu mobile responsif, non-blocking); tab Pengumuman Satker/Ghaib/MA/Badilag/PTA dengan pengatur urutan & tab default; penempatan Pojok Edukasi & Tab Artikel Hukum; kartu Berita Adaptif otomatis mengisi ruang + Widget/Blok/Shortcode Pos per Kategori ([pa_category_posts] & PA_Sinova_Category_Posts_Widget); perbaikan tuntas pengubah target sub-menu (pindah Laman WP lain, arahkan URL tab sama/baru, bulk payload anti max_input_vars); feed media sosial opsional; kredit kolaborasi PA Mimika & PA Kuningan yang tetap ringkas pada tooltip footer; serta optimasi kehalusan animasi GPU, scroll-behavior smooth, dan pause ticker di luar viewport.",
+    "zip_sha256": "f35f7ac001c0a3abdbef7f18307435acd21f78344b0f9d6115c97a9c220997ec",
     "files_sha256": {
         "docs/SINOVA-URL-MAP.csv": "c0e1a7af6db3e48dd72d1e8a7fccb4fbeaad6104c8af556c73f84c785ad4812f",
-        "wordpress-mu-plugins/00-pa-sinova-config.php": "9b6c947058daaf0f651d957125e317edcdb3364d4a46a172415a8e9ebae09f41",
+        "wordpress-mu-plugins/00-pa-sinova-config.php": "33cfe0cb66a36edbe2a136344f0a759cb660faed6ad5e03ef025bf3be7f88e6d",
         "wordpress-mu-plugins/assets/cctv-aco.gif": "d81df8a3327c5a7ccf8d78ae864701d8e0cff3bcb5bd68d53be57fa98db5e76c",
         "wordpress-mu-plugins/assets/dummy-berita-1.svg": "fbda31e9cca9dd22a028a3e666643381b5615554e0fd5fd42afd3a9cc6cf984c",
         "wordpress-mu-plugins/assets/dummy-berita-2.svg": "8b2a853ed7d1982b55c2ed7521d262204b1e448e8744ffc5ea2e6ecf52eb5449",
@@ -43,12 +43,12 @@
         "wordpress-mu-plugins/pa-sinova-hub.php": "8f4445a35e254c202060b07d64d6cc78c628bd59fb21126d425ebc38978a8c24",
         "wordpress-mu-plugins/pa-sipp-list-perkara.php": "2fdc19c33f2750da817af814acda2300d23d7e558deafe8a666abd4701596355",
         "wordpress-mu-plugins/pa-survey-updater.php": "00a0d9dfc372bf791af50b70daee4a6dbeeadb28786fe931b2da9fc1f07af61d",
-        "wordpress-mu-plugins/pa-ui-performance-a11y.php": "961c7de25f3fe372f46a53f25e698c2c231567d4ace654bd953142ddb0adc1ef",
+        "wordpress-mu-plugins/pa-ui-performance-a11y.php": "a7a9e384fea0f2e4410b9238e0fb06c40d3b0a907370a53b4a9705ccdd66b983",
         "wordpress-mu-plugins/pa-visual-builder.php": "5270faddffc098d05280d716f59cfe7057dc140259a373c31c54979020819f84",
         "wordpress-plugin-wrapper/pa-sinova-starter.php": "3ac904d7ea1eace830a10aa6df9665d845d49367f1a42883d884396e8d2aa228",
         "wordpress-templates/beranda-blocks-starter.html": "55670732f223a67b807bd9793d30333e06351e3632a6626bbdafec6976e5cc3b"
     },
     "sig_algo": "ed25519",
-    "signed_at": "2026-12-03T07:23:17+00:00",
-    "signature_ed25519": "i1B+u31aRXij2D7s739VrJOdqp7Ym43Wn7ZxmkewYm39p2OTkNLEl3FWRYf1uJjPyNAGxtX4v915Y9jFjDOoCQ=="
+    "signed_at": "2026-12-03T08:50:29+00:00",
+    "signature_ed25519": "jdtiLQvSmP9SyHWWjoJoYgL5HNg/VIPrgijAe7zmQt0PaE4lNB7N2SX9hwIMT5MuBOlvDYAhahTJcM/OSsNkCw=="
 }

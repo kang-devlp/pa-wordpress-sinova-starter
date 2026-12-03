@@ -1,7 +1,7 @@
 # Catatan Rilis Resmi `v3.1 — Canopus`
 
 **Tanggal Rilis:** 3 Desember 2026  
-**Versi & Kode Generasi:** `v3.1 — Canopus` (`build 20261203-3`)  
+**Versi & Kode Generasi:** `v3.1 — Canopus` (`build 20261203-4`)  
 **Kompatibilitas Minimum:** WordPress `6.2+` · PHP `8.1 – 8.4` · Tema **Astra Free** / Block Theme
 
 ---
