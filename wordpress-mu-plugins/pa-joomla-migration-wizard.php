@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA — Wizard Migrasi Joomla ke WordPress 1-Klik
  * Description: Pemindai dry-run, auto-kategori postingan Uncategorized, sinkronisasi laman placeholder, pembersihan tag/stub/duplikat Joomla, serta snapshot & rollback 1-klik.
- * Version: 2.5.1
+ * Version: 3.1
  */
 
 defined('ABSPATH') || exit;

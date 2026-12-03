@@ -1,0 +1,374 @@
+<?php
+
+declare(strict_types=1);
+
+if (!function_exists('home_url')) {
+    function home_url($path = '') {
+        return 'https://example.test/' . ltrim((string) $path, '/');
+    }
+}
+if (!function_exists('get_page_by_path')) {
+    function get_page_by_path($page_path, $output = 'OBJECT', $post_type = 'page') {
+        return null;
+    }
+}
+if (!function_exists('admin_url')) {
+    function admin_url($path = '', $scheme = 'admin') {
+        return 'https://example.test/wp-admin/' . ltrim((string) $path, '/');
+    }
+}
+if (!function_exists('is_email')) {
+    function is_email($email) {
+        return filter_var((string) $email, FILTER_VALIDATE_EMAIL) !== false;
+    }
+}
+if (!function_exists('wp_trim_words')) {
+    function wp_trim_words($text, $num_words = 55, $more = '...') {
+        $words = preg_split('/\s+/', trim((string) $text)) ?: array();
+        if (count($words) <= (int) $num_words) {
+            return implode(' ', $words);
+        }
+        return implode(' ', array_slice($words, 0, (int) $num_words)) . (string) $more;
+    }
+}
+
+$GLOBALS['pa_test_posts']     = array();
+$GLOBALS['pa_test_post_meta'] = array();
+
+if (!function_exists('get_post_type')) {
+    function get_post_type($post = null) {
+        $id = (int) $post;
+        return $GLOBALS['pa_test_posts'][$id]['post_type'] ?? false;
+    }
+}
+if (!function_exists('get_post_field')) {
+    function get_post_field($field, $post = null) {
+        $id = (int) $post;
+        return $GLOBALS['pa_test_posts'][$id][(string) $field] ?? '';
+    }
+}
+if (!function_exists('get_post_meta')) {
+    function get_post_meta($post_id, $key = '', $single = false) {
+        $id  = (int) $post_id;
+        $k   = (string) $key;
+        $val = $GLOBALS['pa_test_post_meta'][$id][$k] ?? ($single ? '' : array());
+        return $single ? $val : (is_array($val) ? $val : array($val));
+    }
+}
+if (!function_exists('update_post_meta')) {
+    function update_post_meta($post_id, $meta_key, $meta_value) {
+        $GLOBALS['pa_test_post_meta'][(int) $post_id][(string) $meta_key] = $meta_value;
+        return true;
+    }
+}
+if (!function_exists('delete_post_meta')) {
+    function delete_post_meta($post_id, $meta_key) {
+        unset($GLOBALS['pa_test_post_meta'][(int) $post_id][(string) $meta_key]);
+        return true;
+    }
+}
+
+require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sipp-list-perkara.php';
+require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php';
+
+final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
+    public function testVersionAndCanopusV31Defaults(): void {
+        $this->assertSame('3.1', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.1'));
+        $this->assertSame('v3.1 — Canopus', pa_sinova_format_version_label('3.1'));
+
+        $cfg = pa_sinova_get_settings();
+        $this->assertSame('classic', $cfg['navbar_style']);
+        $this->assertSame('single', $cfg['leader_display_mode']);
+        $this->assertSame('0', $cfg['social_feed_enabled']);
+        $this->assertSame('auto', $cfg['announcements_default_tab']);
+        $this->assertSame('satker,ghaib,ma,badilag,pta', $cfg['announcements_tab_order']);
+    }
+
+    public function testHeroPatternCatalogAndCommunityCredits(): void {
+        $patterns = pa_sinova_hero_pattern_catalog();
+        $this->assertCount(9, $patterns);
+        $this->assertTrue(isset($patterns['islamic'], $patterns['mihrab_gold'], $patterns['celestial_grid'], $patterns['none']));
+
+        $creditsTxt = pa_sinova_community_credits_text();
+        $this->assertStringContainsString('PA Mimika', $creditsTxt);
+        $this->assertStringContainsString('PA Kuningan', $creditsTxt);
+        $this->assertStringContainsString('PA Bintuhan', $creditsTxt);
+        $this->assertStringContainsString('PA Sumedang', $creditsTxt);
+    }
+
+    public function testArchiveAutoCollapseFutureYearsQuartersAndMonths(): void {
+        $ctx2026 = pa_sinova_archive_time_context(2026, 4);
+        $this->assertSame(2026, $ctx2026['year']);
+        $this->assertSame(4, $ctx2026['month']);
+        $this->assertSame(2, $ctx2026['quarter']);
+        $this->assertSame(1, $ctx2026['semester']);
+
+        $split2026 = pa_sinova_split_archive_years(
+            array(2022, 2023, 2024, 2025, 2026, 2027),
+            array(2026 => 3, 2027 => 0),
+            2026
+        );
+        $this->assertSame(array(2026, 2025, 2024, 2023, 2022), $split2026['main']);
+        $this->assertSame(array(2027), $split2026['future_empty']);
+
+        // When 2027 arrives OR 2027 already has documents, 2027 opens automatically in main view.
+        $split2027Arrives = pa_sinova_split_archive_years(array(2025, 2026, 2027), array(2027 => 0), 2027);
+        $this->assertSame(array(2027, 2026, 2025), $split2027Arrives['main']);
+        $this->assertSame(array(), $split2027Arrives['future_empty']);
+
+        $split2027Filled = pa_sinova_split_archive_years(array(2026, 2027), array(2027 => 1), 2026);
+        $this->assertSame(array(2027, 2026), $split2027Filled['main']);
+        $this->assertSame(array(), $split2027Filled['future_empty']);
+
+        $months = array(
+            'JAN' => array('label' => 'Januari', 'order' => 1),
+            'FEB' => array('label' => 'Februari', 'order' => 2),
+            'MAR' => array('label' => 'Maret', 'order' => 3),
+            'APR' => array('label' => 'April', 'order' => 4),
+            'MEI' => array('label' => 'Mei', 'order' => 5),
+            'JUN' => array('label' => 'Juni', 'order' => 6),
+            'JUL' => array('label' => 'Juli', 'order' => 7),
+            'AGS' => array('label' => 'Agustus', 'order' => 8),
+            'SEP' => array('label' => 'September', 'order' => 9),
+            'OKT' => array('label' => 'Oktober', 'order' => 10),
+            'NOV' => array('label' => 'November', 'order' => 11),
+            'DES' => array('label' => 'Desember', 'order' => 12),
+        );
+        $cardHtml = pa_sinova_render_year_card(2026, array('DIPA 01'), array(), 'Neraca Keuangan', $months, true, $ctx2026);
+        $this->assertStringContainsString('Triwulan I (Januari – Maret)', $cardHtml);
+        $this->assertStringContainsString('data-future-quarter="3"', $cardHtml);
+        $this->assertStringContainsString('Terbuka otomatis TW 3', $cardHtml);
+        $this->assertStringContainsString('Bulan mendatang (Mei, Juni)', $cardHtml);
+    }
+
+    public function testComplementaryDashboardModulesAndComplianceSpecs(): void {
+        global $wpdb;
+        $prevWpdb = $wpdb ?? null;
+        $wpdb = new class {
+            public string $posts = 'wp_posts';
+            public function prepare($query, ...$args) { return (string) $query; }
+            public function esc_like($text) { return addcslashes((string) $text, '_%\\'); }
+            public function get_var($query = null) { return null; }
+            public function get_row($query = null) { return null; }
+            public function get_results($query = null) { return array(); }
+        };
+        try {
+            $specs = pa_sinova_compliance_criteria_specs();
+            $this->assertCount(35, $specs);
+
+            $extraMods = pa_sinova_complementary_dashboard_modules(array());
+            $slugs = array();
+            foreach ($extraMods as $m) {
+                $slugs[] = (string) ($m['slug'] ?? '');
+            }
+            $this->assertTrue(in_array('neraca', $slugs, true));
+            $this->assertTrue(in_array('calk', $slugs, true));
+            $this->assertTrue(in_array('pnbp', $slugs, true));
+            $this->assertTrue(in_array('aset', $slugs, true));
+            $this->assertTrue(in_array('biaya-prodeo', $slugs, true));
+            $this->assertTrue(in_array('lhkasn', $slugs, true));
+        } finally {
+            $wpdb = $prevWpdb;
+        }
+    }
+
+    public function testSimtepaPlugAndPlayJsonAndHtmlCleanup(): void {
+        $normUrl = pa_portal_simtepa_normalize_url('https://simtepa.mahkamahagung.go.id/share/profil_ketua/html/acf120f5b3b002cc4c816019d8015b10');
+        $this->assertSame('https://simtepa.mahkamahagung.go.id/share/profil_ketua/json/acf120f5b3b002cc4c816019d8015b10', $normUrl);
+
+        $photoUrl = pa_portal_simtepa_resolve_photo_url('foto_ketua_123.jpg', 'FotoFormal');
+        $this->assertSame('https://img.badilag.net/cache/foto_formal/300/foto_ketua_123.jpg', $photoUrl);
+
+        $cleanEdu = pa_portal_simtepa_clean_history_list('<ol><li>S1 Hukum Islam (2004)</li><li>S2 Ilmu Hukum (2010)</li></ol>');
+        $this->assertStringNotContainsString('<ol>', $cleanEdu);
+        $this->assertStringContainsString('S2 Ilmu Hukum (2010)', $cleanEdu);
+        $this->assertSame('S2 Ilmu Hukum (2010)', pa_portal_simtepa_extract_latest_edu($cleanEdu));
+
+        $singleObj = array(
+            'nama_gelar'         => 'Dr. H. Ahmad Fauzi, S.H., M.H.',
+            'jabatan'            => 'Ketua',
+            'satker'             => 'PA Contoh',
+            'nip'                => '197501012000031001',
+            'pangkat_ruang'      => 'Pembina Utama Muda',
+            'golongan'           => 'IV/c',
+            'FotoFormal'         => 'ketua_2026.jpg',
+            'riwayat_pendidikan' => '<ol><li>S1 Syariah</li><li>S3 Ilmu Hukum</li></ol>',
+            'link_lhkpn_tahun1'  => '2025 - Lapor (Terverifikasi)',
+        );
+        $parsed = pa_portal_parse_simtepa_payload((string) json_encode($singleObj), $normUrl);
+        $this->assertSame('ok', $parsed['status']);
+        $this->assertCount(1, $parsed['items']);
+        $item = $parsed['items'][0];
+        $this->assertSame('Dr. H. Ahmad Fauzi, S.H., M.H.', $item['title']);
+        $this->assertSame('Ketua', $item['subtitle']);
+        $this->assertSame('Pimpinan', $item['category']);
+        $this->assertSame('https://img.badilag.net/cache/foto_formal/300/ketua_2026.jpg', $item['meta']['photo']);
+        $this->assertStringContainsString('Pembina Utama Muda', $item['meta']['gol']);
+        $this->assertStringContainsString('IV/c', $item['meta']['gol']);
+        $this->assertSame('S3 Ilmu Hukum', $item['meta']['edu']);
+        $this->assertNotEmpty($item['meta']['lhkpn']);
+    }
+
+    public function testSocialFeedParsersAndAnnouncementTabResolver(): void {
+        $ytFeed = pa_portal_normalize_youtube_feed_url('UC1234567890abcdef1234');
+        $this->assertSame('https://www.youtube.com/feeds/videos.xml?channel_id=UC1234567890abcdef1234', $ytFeed);
+
+        $manual = pa_portal_parse_social_manual_items("Instagram | https://example.test/ig.jpg | Sidang Keliling Terpadu | https://instagram.com/p/abc\n");
+        $this->assertCount(1, $manual);
+        $this->assertSame('Instagram', $manual[0]['platform']);
+        $this->assertSame('Sidang Keliling Terpadu', $manual[0]['caption']);
+
+        $beholdJson = (string) json_encode(array(
+            'posts' => array(
+                array(
+                    'mediaUrl'  => 'https://cdn.example.test/post1.jpg',
+                    'caption'   => 'Pelayanan PTSP Hari Ini',
+                    'permalink' => 'https://instagram.com/p/xyz',
+                    'timestamp' => '2026-12-01T08:00:00Z',
+                ),
+            ),
+        ));
+        $igItems = pa_portal_parse_social_feed_payload($beholdJson, 'Instagram', 4);
+        $this->assertCount(1, $igItems);
+        $this->assertSame('https://cdn.example.test/post1.jpg', $igItems[0]['image_url']);
+        $this->assertSame('Instagram', $igItems[0]['platform']);
+
+        $rssXml = '<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015"><entry><title>Layanan e-Court PA</title><link rel="alternate" href="https://www.youtube.com/watch?v=abc123"/><yt:videoId>abc123</yt:videoId><published>2026-12-02T09:00:00Z</published></entry></feed>';
+        $ytItems = pa_portal_parse_social_feed_payload($rssXml, 'YouTube', 4);
+        $this->assertCount(1, $ytItems);
+        $this->assertSame('https://i.ytimg.com/vi/abc123/hqdefault.jpg', $ytItems[0]['image_url']);
+
+        $tabMap = array(
+            'satker'  => array(array('title' => 'Pengumuman Satker 1')),
+            'ghaib'   => array(array('title' => 'Panggilan Ghaib 1')),
+            'ma'      => array(array('title' => 'Edaran MA RI 1')),
+            'badilag' => array(),
+            'pta'     => array(),
+        );
+        $resolvedCustom = pa_portal_resolve_announcement_tabs($tabMap, 'ghaib,ma,satker,badilag,pta', 'ma', array('pta_enabled' => false));
+        $this->assertSame('ma', $resolvedCustom['active_key']);
+        $this->assertSame('ghaib', $resolvedCustom['tabs'][0]['key']);
+        $this->assertSame('ma', $resolvedCustom['tabs'][1]['key']);
+
+        $resolvedAuto = pa_portal_resolve_announcement_tabs(
+            array('satker' => array(), 'ghaib' => array(array('title' => 'Ghaib')), 'ma' => array(), 'badilag' => array(), 'pta' => array()),
+            'satker,ghaib,ma,badilag,pta',
+            'auto',
+            array('pta_enabled' => false)
+        );
+        $this->assertSame('ghaib', $resolvedAuto['active_key']);
+    }
+
+    public function testLivePtspDefaultsAndHomeBlocksSafety(): void {
+        $defBlocks = pa_sinova_default_home_blocks();
+        $sippDef   = null;
+        foreach ($defBlocks as $blk) {
+            if (($blk['type'] ?? '') === 'sipp_perkara') {
+                $sippDef = $blk;
+            }
+        }
+        $this->assertTrue(is_array($sippDef));
+        $this->assertSame(7, (int) ($sippDef['config']['limit'] ?? 0));
+
+        $sanSipp = pa_sinova_sanitize_home_blocks(array(array('type' => 'sipp_perkara')));
+        $this->assertSame(7, (int) ($sanSipp[0]['config']['limit'] ?? 0));
+
+        $presets = pa_sinova_home_layout_presets();
+        $artDef  = null;
+        foreach ($presets['bento_v3']['blocks'] as $blk) {
+            if (($blk['type'] ?? '') === 'articles') {
+                $artDef = $blk;
+            }
+        }
+        $this->assertTrue(is_array($artDef));
+        $this->assertSame('tabs', (string) ($artDef['config']['article_layout'] ?? ''));
+
+        $sippFetch = pa_sipp_list_perkara_fetch('', 7, false);
+        $this->assertFalse((bool) ($sippFetch['ok'] ?? true));
+        $this->assertSame(array(), $sippFetch['items'] ?? null);
+    }
+
+    public function testMenuManagerLinkNormalizationAndSubmenuOverride(): void {
+        $this->assertSame('https://capaian.pa-bintuhan.go.id/stat', pa_sinova_mm_normalize_link_url('https://capaian.pa-bintuhan.go.id/stat'));
+        $this->assertSame('https://capaian.pa-bintuhan.go.id/stat', pa_sinova_mm_normalize_link_url('capaian.pa-bintuhan.go.id/stat'));
+        $this->assertSame('/halaman-baru/', pa_sinova_mm_normalize_link_url('/halaman-baru/'));
+        $this->assertSame('/profil-ketua/', pa_sinova_mm_normalize_link_url('profil-ketua/'));
+        $this->assertSame('#bagian-atas', pa_sinova_mm_normalize_link_url('#bagian-atas'));
+        $this->assertSame('', pa_sinova_mm_normalize_link_url('javascript:alert(1)'));
+        $this->assertSame('', pa_sinova_mm_normalize_link_url('data:text/html,xss'));
+
+        $GLOBALS['pa_test_posts'] = array(
+            101 => array('post_type' => 'page', 'post_title' => 'Laman Asal'),
+            102 => array('post_type' => 'page', 'post_title' => 'Laman Baru'),
+            501 => array('post_type' => 'nav_menu_item', 'post_title' => 'Submenu Profil'),
+        );
+        $GLOBALS['pa_test_post_meta'] = array(
+            501 => array(
+                '_menu_item_type'      => 'post_type',
+                '_menu_item_object'    => 'page',
+                '_menu_item_object_id' => '101',
+            ),
+        );
+
+        // Redirect same-tab per nav_menu_item does not overwrite sibling WP Page 101 meta
+        $resRedirectSame = pa_sinova_mm_save_item_override(501, 'redirect_same', array('url' => '/halaman-khusus/'));
+        $this->assertTrue(!empty($resRedirectSame['ok']));
+        $this->assertSame('redirect_same', get_post_meta(501, '_pa_mm_mode', true));
+        $this->assertSame('/halaman-khusus/', get_post_meta(501, '_pa_mm_url', true));
+        $this->assertSame('', get_post_meta(101, '_pa_page_embed_mode', true));
+
+        // Switching WP Page target updates _menu_item_object_id cleanly and clears override meta
+        $resSwitch = pa_sinova_mm_save_item_override(501, 'switch_page', array('target_page' => 102));
+        $this->assertTrue(!empty($resSwitch['ok']));
+        $this->assertSame('102', get_post_meta(501, '_menu_item_object_id', true));
+        $this->assertSame('', get_post_meta(501, '_pa_mm_mode', true));
+
+        // Restoring default leaves page untouched
+        $resDef = pa_sinova_mm_save_item_override(501, 'default', array());
+        $this->assertTrue(!empty($resDef['ok']));
+        $this->assertSame('', get_post_meta(501, '_pa_mm_mode', true));
+
+        // Page-level embed helper supports redirect_same alongside redirect
+        $resPage = pa_sinova_mm_save_page_embed(102, 'redirect_same', 'https://pa-satker.go.id/tujuan');
+        $this->assertTrue(!empty($resPage['ok']));
+        $this->assertSame('redirect_same', get_post_meta(102, '_pa_page_embed_mode', true));
+        $this->assertSame('https://pa-satker.go.id/tujuan', get_post_meta(102, '_pa_page_embed_url', true));
+    }
+
+    public function testCategoryPostsCatalogAndSanitization(): void {
+        $catalog = pa_sinova_home_block_catalog();
+        $this->assertTrue(isset($catalog['category_posts']));
+
+        $sanCat = pa_sinova_sanitize_home_blocks(array(
+            array(
+                'type'   => 'category_posts',
+                'title'  => 'Arsip Putusan & Berita',
+                'config' => array(
+                    'category_slug' => 'berita-utama,artikel',
+                    'exclude_cat'   => 'pengumuman',
+                    'news_layout'   => 'list',
+                    'show_badge'    => '1',
+                    'show_more'     => '0',
+                    'orderby'       => 'modified',
+                    'count'         => 6,
+                ),
+            ),
+        ));
+        $this->assertCount(1, $sanCat);
+        $this->assertSame('category_posts', $sanCat[0]['type']);
+        $this->assertSame('berita-utama,artikel', $sanCat[0]['config']['category_slug']);
+        $this->assertSame('pengumuman', $sanCat[0]['config']['exclude_cat']);
+        $this->assertSame('list', $sanCat[0]['config']['news_layout']);
+        $this->assertSame('1', $sanCat[0]['config']['show_badge']);
+        $this->assertSame('0', $sanCat[0]['config']['show_more']);
+        $this->assertSame('modified', $sanCat[0]['config']['orderby']);
+
+        $uiCode = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString('class PA_Sinova_Category_Posts_Widget extends WP_Widget', $uiCode);
+        $this->assertStringContainsString("add_shortcode('pa_category_posts'", $uiCode);
+        $this->assertStringContainsString("if (\$source === 'all') {\n        \$source = 'pegawai';", $uiCode);
+    }
+}

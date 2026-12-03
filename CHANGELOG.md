@@ -8,8 +8,32 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0`** *(Aktif)* | **Canopus** | Generasi Sekarang | Rombak total pengalaman mobile & arsitektur Beranda **4 Zona** secara aman & non-destruktif |
+| **`v3.0 – v3.1`** *(Aktif)* | **Canopus** | Generasi Sekarang | Rombak total mobile & Beranda **4 Zona**, Coverflow 3D Pimpinan, SIMTEPA Plug-and-Play, Arsip 2027/Triwulan/Bulan Auto-Collapse, & Feed Medsos opsional |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.1] — Canopus (2026-12-03) · Penyempurnaan Menyeluruh & Audit Produksi
+
+### Ditambahkan
+- **Lipat Otomatis Konten Masa Mendatang (`2027`, Triwulan, Semester, & Bulan):** `pa_sinova_archive_time_context()` dan `pa_sinova_split_archive_years()` pada halaman dokumen `[pa_sinova_docs]` secara otomatis melipat slot kosong tahun `2027` (selama berjalan di `2026`), serta triwulan, semester, dan bulan yang belum tiba — dan **terbuka otomatis** saat kalender memasukinya atau ketika dokumen sudah diunggah.
+- **Tab `Transparansi & 23 Modul` + Pintasan Sidebar Lengkap di SINOVA Hub:** Mengungkap seluruh 23 modul dokumen publik (termasuk `Neraca`, `CALK`, `PNBP`, `BMN/Aset`, `Prodeo`, `LHKASN`, `LIPA 17/18`, dan `MoU`) agar tidak ada modul yang tersembunyi di dashboard admin, lengkap dengan pintasan kategori berbasis RBAC.
+- **Integrasi SIMTEPA Plug-and-Play (`/share/profil_ketua/json/...` & multi-URL):** Menempel tautan berbagi JSON atau HTML SIMTEPA langsung diuraikan otomatis (`nama_gelar`, `FotoFormal`/`FotoPegawai` -> `img.badilag.net/cache/foto_formal/300/...`, pembersihan tag `<ol><li>` riwayat pendidikan/jabatan, `LHKPN`, pangkat/golongan, TMT, serta sinkronisasi opsional profil Ketua PA).
+- **Galeri Pimpinan & Pegawai Coverflow 3D (Gaya MA RI — Opsional):** Mode `leader_display_mode` (`single` bawaan, `coverflow_pimpinan`, `coverflow_pegawai`) dan shortcode `[pa_pimpinan_showcase]` / `[pa_pegawai_grid view="coverflow"]` dengan animasi hover halus, panah navigasi emas, keyboard, swipe, dan modal profil lengkap tanpa library eksternal.
+- **Opsi Gaya Navbar Mahkamah Agung RI (`navbar_style = 'ma_centered'`):** Pilihan opsional bilah navigasi putih dengan logo di tengah dan tautan simetris kiri-kanan di desktop (mode klasik hijau-emas tetap bawaan).
+- **9 Variasi Backdrop Hero Kantor Elegan (`pa_sinova_hero_pattern_catalog()`):** Memperluas pilihan latar hero di belakang foto gedung satker dari 4 menjadi 9 pola SVG/CSS berwibawa (`islamic`, `mihrab_gold`, `emerald_silk`, `judicial_marble`, `batik`, `nusantara_parang`, `songket`, `celestial_grid`, `none`).
+- **Feed Media Sosial Ringan & Opsional (`[pa_social_feed]`):** Mendukung Instagram RSS / Behold JSON, YouTube RSS **tanpa API**, TikTok/Facebook/X RSS, dan entri foto+caption manual yang dicache tiap jam via WP-Cron (CSP Strict safe).
+- **Tab Kategori Edukasi Hukum (`[pa_sinova_articles layout="tabs"]`) & Pengatur Tab Pengumuman:** Menempatkan Pojok Edukasi & Tab Artikel di Zona 3/halaman `/artikel-hukum/`, memisahkan tab khusus **Panggilan Ghaib**, serta memberi pengaturan `announcements_tab_order` dan `announcements_default_tab` (`Satker`, `Ghaib`, `MA RI`, `Badilag`, `PTA`, atau `Otomatis`).
+- **Kartu Berita Satker Adaptif & Widget Pos per Kategori (`[pa_category_posts]`):** Menyesuaikan jumlah kartu, ukuran (`auto`, `compact`, `normal`, `large`), kolom (`auto`, `2`, `3`, `4`), serta tata letak (`grid`, `bento`, `magazine`, `list`) secara simetris—ditambah widget native WordPress **`PA SINOVA — Pos per Kategori`**, blok Grid Hub **`category_posts`**, integrasi `Edit with KangDevlp`, dan shortcode `[pa_category_posts]`.
+- **Kredit Kolaborasi Resmi:** Menambahkan **PA Mimika** dan **PA Kuningan** dengan bahasa apresiasi resmi yang rendah hati pada footer portal dan panel Hub (`pa_sinova_community_credits_text()`).
+
+### Diperbaiki & Dioptimalkan
+- **Perbaikan Tuntas Target Sub-Menu & Pengalihan Laman (`pa-menu-manager.php` & `00-pa-sinova-config.php`):** Admin kini dapat mengalihkan sub-menu mana pun ke Laman WP lain (`switch_page`), mengarahkan ke URL tab sama (`redirect_same`) maupun tab baru (`redirect`), menyematkan iframe/HTML secara terisolasi per `nav_menu_item` (tanpa menimpa laman WP bersama), menerima URL relatif/domain telanjang, serta membundel penyimpanan via JSON agar tidak terpotong `max_input_vars`.
+- **Live PTSP (`[pa_sipp_list_perkara]`):** Default diringkas dari `10` menjadi **`7` perkara terbaru**, tata letak tabel lebih bersih dengan kartu responsif di layar ponsel, kunci cache terpadu + cadangan persisten + cron 15 menit (non-blocking SSR).
+- **Kehalusan Tampilan & Perbaikan Audit v3.1 (`build 20261203-3`):** Perbaikan normalisasi Coverflow `source="all"` -> `pegawai`, `scroll-behavior: smooth` dengan dukungan anti-animasi, pembersihan `will-change` berlebih di hero/ticker, `contain: layout style`, jeda otomatis marquee ticker di luar layar/tab tersembunyi via `IntersectionObserver`, serta pemangkasan spasi label brand navbar MA.
+- **Audit Kepatuhan & Bug Dashboard Hub:** Perbaikan target slug `W1.3` (`yurisdiksi`), pemeriksaan `B4.4` berbasis kalender triwulan berjalan dan skor survei aktual, `wp_date('Y')`, typo migrasi `$curMap['custom_url']`, pengalihan tab `dashboard` -> `compliance`, tombol `Unggah` berdasarkan slug halaman, serta pencatatan widget baru pada Visual Builder.
+- **Performa Wrapper, Cache HTML, Keamanan & UI:** Hapus duplikasi `.entry-title` pada halaman hub, sidebar bertingkat lengket desktop + laci `<details>` seluler, perbaikan nesting `<article>` ganda saat hidrasi JS pengumuman, non-blocking `check_iframe_blocked_by_target`, lewati beban `pa-joomla-migration-wizard.php` pada pengunjung publik, pengecualian parameter tracking (`utm_*`, `fbclid`, `gclid`) + kunci anti-stampede 300d + TTL LiteSpeed `1800`s di `pa-home-page-cache.php`, serta *negative cache* 30 menit untuk pembaruan GitHub gagal.
+- **100% Aman untuk Upgrade Satker Eksisting:** Seluruh fitur baru visual (Navbar MA, Coverflow Pimpinan, Feed Medsos) bersifat opsional dengan default mempertahankan tata letak lama tanpa menimpa berita, menu, maupun blok beranda.
 
 ---
 

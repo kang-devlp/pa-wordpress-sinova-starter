@@ -2,7 +2,7 @@
 /**
  * Plugin Name: PA SINOVA Starter - Safe Page HTML Cache (Early-Serve + Stale-While-Revalidate)
  * Description: Menyajikan cache HTML beranda & halaman publik statis sejak fase mu-plugins dengan TTL segar 30 menit, Stale-While-Revalidate 24 jam, dan shortcode [waktu_render] real-time.
- * Version: 2.5.0-starter
+ * Version: 3.1
  */
 
 defined('ABSPATH') || exit;
@@ -57,7 +57,16 @@ function pa_home_page_cache_is_early_eligible(): bool {
     }
     $query = isset($_SERVER['QUERY_STRING']) ? trim((string) $_SERVER['QUERY_STRING']) : '';
     if ($query !== '') {
-        return false;
+        $qParams = array();
+        parse_str($query, $qParams);
+        $allowedTracking = array('fbclid', 'gclid', 'igshid', 'ref', 'gbraid', 'wbraid', 'msclkid');
+        foreach (array_keys($qParams) as $qKey) {
+            $kStr       = strtolower((string) $qKey);
+            $isTracking = ($kStr !== '' && (strpos($kStr, 'utm_') === 0 || strpos($kStr, 'mc_') === 0 || in_array($kStr, $allowedTracking, true)));
+            if (!$isTracking) {
+                return false;
+            }
+        }
     }
 
     $path = pa_home_page_cache_request_path();
@@ -196,9 +205,11 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
     if ($isHead) {
         return;
     }
-    $acceptEnc = strtolower((string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''));
-    $zlibOn    = ini_get('zlib.output_compression');
-    $canGzip   = (!$zlibOn || strtolower((string) $zlibOn) === 'off')
+    $isLiteSpeed = function_exists('litespeed_finish_request') || stripos((string) ($_SERVER['SERVER_SOFTWARE'] ?? ''), 'litespeed') !== false;
+    $acceptEnc   = strtolower((string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''));
+    $zlibOn      = ini_get('zlib.output_compression');
+    $canGzip     = !$isLiteSpeed
+        && (!$zlibOn || strtolower((string) $zlibOn) === 'off')
         && strpos($acceptEnc, 'gzip') !== false
         && function_exists('gzencode')
         && strlen($html) > 1024;
@@ -290,7 +301,7 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             if ($isStrictCsp) {
                 header('X-LiteSpeed-Cache-Control: no-cache');
             } else {
-                header('X-LiteSpeed-Cache-Control: public,max-age=600');
+                header('X-LiteSpeed-Cache-Control: public,max-age=1800');
                 header('X-LiteSpeed-Tag: pa_sinova_page');
             }
             header('Content-Type: text/html; charset=UTF-8');
@@ -320,7 +331,14 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
     }
 
     if ($age <= PA_HOME_CACHE_STALE_TTL && (function_exists('litespeed_finish_request') || function_exists('fastcgi_finish_request'))) {
-        @touch($file, time() - (PA_HOME_CACHE_FRESH_TTL - 45));
+        $lockFile  = $file . '.lock';
+        $lockMtime = @filemtime($lockFile);
+        $hasLock   = ($lockMtime !== false && (time() - (int) $lockMtime) < 300);
+        if (!$hasLock) {
+            @touch($file, time() - (PA_HOME_CACHE_FRESH_TTL - 45));
+            @file_put_contents($lockFile, (string) time(), LOCK_EX);
+            $GLOBALS['pa_home_bg_lock_file'] = $lockFile;
+        }
         $html = !$isHead ? @file_get_contents($file) : false;
         if (is_string($html) && $html !== '') {
             $GLOBALS['pa_early_cache_html'] = $html;
@@ -330,7 +348,7 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             if (function_exists('pa_starter_emit_security_headers')) {
                 pa_starter_emit_security_headers(true, $nonce);
             }
-            header('X-PA-Homepage-Cache: STALE-REVALIDATE');
+            header('X-PA-Homepage-Cache: ' . ($hasLock ? 'STALE-LOCKED' : 'STALE-REVALIDATE'));
             header('X-PA-Cache-Age: ' . max(0, $age));
             header('ETag: ' . $etag);
             header('Vary: Accept-Encoding');
@@ -338,7 +356,7 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             if ($isStrictCsp) {
                 header('X-LiteSpeed-Cache-Control: no-cache');
             } else {
-                header('X-LiteSpeed-Cache-Control: public,max-age=600');
+                header('X-LiteSpeed-Cache-Control: public,max-age=1800');
                 header('X-LiteSpeed-Tag: pa_sinova_page');
             }
             header('Content-Type: text/html; charset=UTF-8');
@@ -355,6 +373,9 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
                 $html = pa_starter_inject_csp_nonce_into_html($html, $nonce);
             }
             pa_home_page_cache_send_body($html, false);
+        }
+        if ($hasLock) {
+            exit;
         }
         @ignore_user_abort(true);
         if (function_exists('litespeed_finish_request')) {
@@ -380,7 +401,7 @@ function pa_home_page_cache_start(): void {
     $needStrictCsp = (!is_admin() && function_exists('pa_starter_effective_csp_mode') && pa_starter_effective_csp_mode() === 'strict');
     if (function_exists('headers_sent') && !headers_sent()) {
         if ($isEligible && !$needStrictCsp) {
-            @header('X-LiteSpeed-Cache-Control: public,max-age=600');
+            @header('X-LiteSpeed-Cache-Control: public,max-age=1800');
             @header('X-LiteSpeed-Tag: pa_sinova_page');
         } else {
             @header('X-LiteSpeed-Cache-Control: no-cache');
@@ -437,6 +458,12 @@ function pa_home_page_cache_store($html) {
         } else {
             @unlink($tmp);
         }
+        @unlink($file . '.lock');
+    }
+
+    if (!empty($GLOBALS['pa_home_bg_lock_file']) && is_string($GLOBALS['pa_home_bg_lock_file'])) {
+        @unlink($GLOBALS['pa_home_bg_lock_file']);
+        unset($GLOBALS['pa_home_bg_lock_file']);
     }
 
     if ($isBg) {

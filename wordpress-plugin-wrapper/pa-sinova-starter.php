@@ -3,7 +3,7 @@
  * Plugin Name: PA SINOVA Starter Kit (Portal Resmi Pengadilan Agama)
  * Plugin URI: https://github.com/kang-devlp/pa-wordpress-sinova-starter
  * Description: Paket starter open source website resmi Pengadilan Agama (SK Dirjen Badilag 2722/2026): Editor Grid Beranda 12 Kolom Drag & Resize tanpa Elementor, Dashboard Jadwal Sidang & Live SIPP, API Push SIPP, 23 Modul Dokumen Publik, Audit 3 Pilar, MFA TOTP, dan Update 1-Klik + Rollback dari GitHub.
- * Version: 3.0
+ * Version: 3.1
  * Requires at least: 6.2
  * Requires PHP: 8.1
  * Author: kangdevlp
@@ -44,7 +44,21 @@ $paSinovaCoreFiles = array(
     'pa-menu-manager.php',
 );
 
+$isPublicFrontend = (
+    PHP_SAPI !== 'cli'
+    && !(defined('WP_CLI') && WP_CLI)
+    && !(defined('WP_ADMIN') && WP_ADMIN)
+    && !(defined('DOING_AJAX') && DOING_AJAX)
+    && !(defined('DOING_CRON') && DOING_CRON)
+    && !(defined('REST_REQUEST') && REST_REQUEST)
+    && !(function_exists('is_admin') && is_admin())
+    && strpos((string) ($_SERVER['REQUEST_URI'] ?? ''), '/wp-admin') === false
+);
+
 foreach ($paSinovaCoreFiles as $paFile) {
+    if ($isPublicFrontend && $paFile === 'pa-joomla-migration-wizard.php') {
+        continue;
+    }
     $fullPath = __DIR__ . '/wordpress-mu-plugins/' . $paFile;
     if (is_file($fullPath)) {
         require_once $fullPath;
@@ -148,7 +162,7 @@ add_filter('plugins_api', static function ($result, $action, $args) {
     return (object) array(
         'name'          => 'PA SINOVA Starter Kit (Portal Resmi Pengadilan Agama)',
         'slug'          => 'pa-sinova-starter',
-        'version'       => (string) ($upd['latest'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.0')),
+        'version'       => (string) ($upd['latest'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1')),
         'author'        => '<a href="https://github.com/kang-devlp">M. Agus Hayyudin</a>',
         'homepage'      => 'https://github.com/' . (defined('PA_SINOVA_GITHUB_REPO') ? PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter'),
         'requires'      => '6.2',

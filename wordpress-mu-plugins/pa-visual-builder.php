@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA — Visual Builder (Edit with KangDevlp)
  * Description: Visual Page & Post Builder 2-panel layar penuh ala Elementor yang ringan untuk PA SINOVA: drag-and-drop widget dasar, HTML Custom, Embed PDF/Maps, Tabel Responsif, serta widget dinamis SINOVA Hub, lalu dikompilasi ke HTML bersih tanpa beban JS di frontend.
- * Version: 2.5.2
+ * Version: 3.1
  */
 
 defined('ABSPATH') || exit;
@@ -20,20 +20,29 @@ if (!function_exists('pa_kd_builder_url')) {
 if (!function_exists('pa_kd_builder_sinova_widgets')) {
     function pa_kd_builder_sinova_widgets(): array {
         return array(
-            'pa_sinova_latest_posts'    => 'Berita Terkini Satker',
-            'pa_sipp_list_perkara'      => 'Daftar Perkara Terbaru (Live SIPP)',
-            'pa_official_announcements' => 'Pengumuman Resmi (Satker + MA/Badilag)',
-            'pa_jadwal_sidang'          => 'Jadwal Sidang',
-            'pa_panggilan_ghaib'        => 'Daftar Panggilan Ghaib',
-            'pa_statistik_perkara'      => 'Statistik Perkara',
-            'pa_pegawai_grid'           => 'Profil Pejabat & Pegawai',
-            'pa_direktori_putusan'      => 'Direktori Putusan Pilihan',
-            'pa_yurisdiksi_grid'        => 'Wilayah Yurisdiksi',
-            'pa_inovasi_satker'         => 'Inovasi Layanan Satker',
-            'pa_penelusuran_perkara'    => 'Penelusuran Perkara SIPP',
-            'pa_video_gallery'          => 'Galeri Video',
-            'pa_ucapan_board'           => 'Papan Ucapan & Belasungkawa',
-            'pa_visitor_stats'          => 'Statistik Kunjungan Website',
+            'pa_sinova_latest_posts'       => 'Berita Terkini Satker',
+            'pa_category_posts'            => 'Pos / Berita berdasarkan Kategori',
+            'pa_sipp_list_perkara'         => 'Daftar Perkara Terbaru (Live SIPP)',
+            'pa_official_announcements'    => 'Pengumuman Resmi (Satker + MA/Badilag)',
+            'pa_sinova_articles'           => 'Pojok Edukasi & Tab Artikel Hukum',
+            'pa_central_feeds'             => 'Kanal Peradilan Pusat (MA / Badilag / PTA)',
+            'pa_jadwal_sidang'             => 'Jadwal Sidang',
+            'pa_sinova_schedule_dashboard' => 'Dashboard Jadwal Sidang & Slide SIPP',
+            'pa_panggilan_ghaib'           => 'Daftar Panggilan Ghaib',
+            'pa_statistik_perkara'         => 'Statistik Perkara',
+            'pa_pegawai_grid'              => 'Profil Pejabat & Pegawai',
+            'pa_pimpinan_showcase'         => 'Coverflow 3D Pimpinan & Pegawai (Gaya MA RI)',
+            'pa_struktur_organisasi'       => 'Struktur Organisasi',
+            'pa_sinova_zi_grid'            => 'Zona Integritas (WBK / WBBM)',
+            'pa_kpi_bar'                   => 'Ringkasan Kinerja & KPI',
+            'pa_social_feed'               => 'Sorotan Media Sosial (Opsional)',
+            'pa_direktori_putusan'         => 'Direktori Putusan Pilihan',
+            'pa_yurisdiksi_grid'           => 'Wilayah Yurisdiksi',
+            'pa_inovasi_satker'            => 'Inovasi Layanan Satker',
+            'pa_penelusuran_perkara'       => 'Penelusuran Perkara SIPP',
+            'pa_video_gallery'             => 'Galeri Video',
+            'pa_ucapan_board'              => 'Papan Ucapan & Belasungkawa',
+            'pa_visitor_stats'             => 'Statistik Kunjungan Website',
         );
     }
 }
@@ -232,7 +241,37 @@ if (!function_exists('pa_kd_builder_compile_block')) {
                 $allowed = array_keys(pa_kd_builder_sinova_widgets());
                 $sc = sanitize_key((string) ($data['shortcode'] ?? 'pa_sinova_latest_posts'));
                 if (in_array($sc, $allowed, true)) {
-                    $inner = '[' . $sc . ']';
+                    if ($sc === 'pa_category_posts' || $sc === 'pa_sinova_latest_posts') {
+                        $attrParts = array($sc);
+                        $catSlug   = trim((string) ($data['category'] ?? ''));
+                        $titText   = trim((string) ($data['title'] ?? ''));
+                        $cnt       = isset($data['count']) && (int) $data['count'] > 0 ? max(1, min(12, (int) $data['count'])) : 4;
+                        $lay       = in_array((string) ($data['layout'] ?? 'grid'), array('grid', 'bento', 'magazine', 'list'), true) ? (string) $data['layout'] : 'grid';
+                        $sz        = in_array((string) ($data['size'] ?? 'auto'), array('auto', 'compact', 'normal', 'large'), true) ? (string) $data['size'] : 'auto';
+                        $cols      = in_array((string) ($data['columns'] ?? 'auto'), array('auto', '2', '3', '4'), true) ? (string) $data['columns'] : 'auto';
+                        $cleanAttr = static function (string $val): string {
+                            return str_replace(array('[', ']'), array('&#91;', '&#93;'), esc_attr($val));
+                        };
+                        if ($catSlug !== '') {
+                            $attrParts[] = 'category="' . $cleanAttr($catSlug) . '"';
+                        }
+                        if ($titText !== '') {
+                            $attrParts[] = 'title="' . $cleanAttr($titText) . '"';
+                        }
+                        $attrParts[] = 'count="' . $cnt . '"';
+                        $attrParts[] = 'layout="' . $cleanAttr($lay) . '"';
+                        $attrParts[] = 'size="' . $cleanAttr($sz) . '"';
+                        $attrParts[] = 'columns="' . $cleanAttr($cols) . '"';
+                        if (array_key_exists('show_badge', $data)) {
+                            $attrParts[] = 'show_badge="' . (!empty($data['show_badge']) ? '1' : '0') . '"';
+                        }
+                        if (array_key_exists('show_excerpt', $data)) {
+                            $attrParts[] = 'show_excerpt="' . (!empty($data['show_excerpt']) ? '1' : '0') . '"';
+                        }
+                        $inner = '[' . implode(' ', $attrParts) . ']';
+                    } else {
+                        $inner = '[' . $sc . ']';
+                    }
                 }
                 break;
         }
@@ -497,6 +536,17 @@ if (!function_exists('pa_kd_builder_render_page')) {
         foreach (pa_kd_builder_sinova_widgets() as $sc => $lbl) {
             $sinovaWidgets[] = array('shortcode' => $sc, 'label' => $lbl);
         }
+        $catOptions = array();
+        if (function_exists('get_categories')) {
+            foreach (get_categories(array('hide_empty' => false, 'orderby' => 'name', 'order' => 'ASC')) as $catObj) {
+                if (is_object($catObj)) {
+                    $catOptions[] = array(
+                        'slug'  => (string) $catObj->slug,
+                        'label' => (string) $catObj->name . ' (' . (int) $catObj->count . ')',
+                    );
+                }
+            }
+        }
 
         $backUrl = get_edit_post_link($post->ID, 'raw') ?: admin_url('edit.php?post_type=' . $post->post_type);
         $viewUrl = (string) get_permalink($post->ID);
@@ -638,6 +688,7 @@ if (!function_exists('pa_kd_builder_render_page')) {
             var AJAX_URL = <?php echo wp_json_encode(admin_url('admin-ajax.php')); ?>;
             var DOC_OPTIONS = <?php echo wp_json_encode($docOptions); ?>;
             var SINOVA_WIDGETS = <?php echo wp_json_encode($sinovaWidgets); ?>;
+            var CAT_OPTIONS = <?php echo wp_json_encode($catOptions); ?>;
 
             var state = {
                 blocks: <?php echo wp_json_encode($blocks); ?>,
@@ -757,7 +808,8 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         html = '<div class="kd-sinova-ph">📚 Modul Arsip Dokumen SINOVA Hub: <code>[pa_sinova_docs slug="' + esc(d.slug) + '"]</code></div>';
                         break;
                     case 'sinova_widget':
-                        html = '<div class="kd-sinova-ph">🏛️ Widget Dinamis PA SINOVA: <code>[' + esc(d.shortcode) + ']</code></div>';
+                        var swExtra = (d.category ? (' category="' + esc(d.category) + '"') : '') + (d.count ? (' count="' + esc(d.count) + '"') : '');
+                        html = '<div class="kd-sinova-ph">🏛️ Widget Dinamis PA SINOVA: <code>[' + esc(d.shortcode) + swExtra + ']</code></div>';
                         break;
                 }
                 return wrapOpen + html + '</div>';
@@ -1006,6 +1058,26 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         html += '<div class="kd-fld"><label>Pilih Widget Data PA SINOVA</label><select data-k="shortcode">'
                             + SINOVA_WIDGETS.map(function(o){ return '<option value="'+esc(o.shortcode)+'"'+(d.shortcode===o.shortcode?' selected':'')+'>'+esc(o.label)+'</option>'; }).join('')
                             + '</select></div>';
+                        if (d.shortcode === 'pa_category_posts' || d.shortcode === 'pa_sinova_latest_posts') {
+                            html += '<div class="kd-fld"><label>Pilih Kategori WordPress</label><select id="kd-cat-pick">'
+                                + '<option value="">— Pilih cepat kategori (opsional) —</option>'
+                                + CAT_OPTIONS.map(function(c){ return '<option value="'+esc(c.slug)+'"'+(d.category===c.slug?' selected':'')+'>'+esc(c.label)+'</option>'; }).join('')
+                                + '</select></div>'
+                                + '<div class="kd-fld"><label>Filter Slug / ID Kategori (pisah koma)</label><input type="text" data-k="category" value="'+esc(d.category || '')+'" placeholder="mis. berita, artikel"></div>'
+                                + '<div class="kd-fld"><label>Judul Blok (opsional)</label><input type="text" data-k="title" value="'+esc(d.title || '')+'" placeholder="Kosong = sesuai kategori"></div>'
+                                + '<div class="kd-fld"><label>Jumlah Tampil (1–12)</label><input type="number" min="1" max="12" data-k="count" value="'+esc(d.count || 4)+'"></div>'
+                                + '<div class="kd-fld"><label>Tata Letak</label><select data-k="layout">'
+                                + [['grid','Grid Kartu'],['list','Daftar Ringkas (List)'],['bento','Bento Sorotan'],['magazine','Majalah']].map(function(o){ return '<option value="'+o[0]+'"'+(d.layout===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')
+                                + '</select></div>'
+                                + '<div class="kd-fld"><label>Ukuran Kartu</label><select data-k="size">'
+                                + [['auto','Otomatis Adaptif'],['compact','Ringkas'],['normal','Standar'],['large','Besar']].map(function(o){ return '<option value="'+o[0]+'"'+(d.size===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')
+                                + '</select></div>'
+                                + '<div class="kd-fld"><label>Kolom (Grid)</label><select data-k="columns">'
+                                + [['auto','Otomatis'],['2','2 Kolom'],['3','3 Kolom'],['4','4 Kolom']].map(function(o){ return '<option value="'+o[0]+'"'+(d.columns===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')
+                                + '</select></div>'
+                                + '<div class="kd-fld"><label><input type="checkbox" data-k="show_badge" '+((d.show_badge !== undefined ? !!d.show_badge : d.shortcode === 'pa_category_posts') ? 'checked' : '')+'> Tampilkan badge kategori</label></div>'
+                                + '<div class="kd-fld"><label><input type="checkbox" data-k="show_excerpt" '+(d.show_excerpt !== false ? 'checked' : '')+'> Tampilkan ringkasan singkat</label></div>';
+                        }
                     }
                 } else if (t === 'style') {
                     html += '<div class="kd-fld"><label>Warna Latar (Hex, contoh #f4f9f6)</label><input type="text" data-sk="bg" value="'+esc(s.bg)+'" placeholder="#ffffff"></div>'
@@ -1035,8 +1107,20 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         var k = inp.getAttribute('data-k');
                         b.data[k] = inp.type === 'checkbox' ? inp.checked : inp.value;
                         renderCanvas();
+                        if (b.type === 'sinova_widget' && k === 'shortcode') {
+                            renderInspector();
+                        }
                     });
                 });
+                var catPick = document.getElementById('kd-cat-pick');
+                if (catPick) {
+                    catPick.addEventListener('change', function(){
+                        b.data.category = catPick.value;
+                        var catInp = panel.querySelector('input[data-k="category"]');
+                        if (catInp) catInp.value = catPick.value;
+                        renderCanvas();
+                    });
+                }
                 panel.querySelectorAll('[data-sk]').forEach(function(inp){
                     var ev = inp.tagName === 'SELECT' ? 'change' : 'input';
                     inp.addEventListener(ev, function(){

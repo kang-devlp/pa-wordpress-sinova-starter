@@ -3,21 +3,21 @@
 > Plugin & templat website WordPress kolaboratif (gratis & sumber terbuka, Lisensi MIT) untuk satuan kerja Pengadilan Agama di Indonesia, diselaraskan dengan standar penilaian aplikasi SINOVA Ditjen Badilag (SK Dirjen Badilag 2722/2026) dan SK KMA 2-144/2022.
 
 ## Rilis Aktif
-- Versi: v3.0 — Canopus (Generasi Sekarang · Rombak Total 4 Zona & Mobile-First)
+- Versi: v3.1 — Canopus (Generasi Sekarang · Penyempurnaan Menyeluruh, SIMTEPA Plug & Play, Coverflow 3D Pimpinan, & Arsip Auto-Collapse)
 - Unduh Plugin Siap Pakai (.zip): https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip
 - Repositori Resmi: https://github.com/kang-devlp/pa-wordpress-sinova-starter
 - Landing Page Resmi: https://kang-devlp.github.io/pa-wordpress-sinova-starter/
 
-## Arsitektur 4 Zona (Non-Destruktif di v3.0)
-1. Zona 1 — Pintasan Layanan Cepat (2 kolom kompak di ponsel, prioritas layanan utama masyarakat).
-2. Zona 2 — Informasi Lokal Satuan Kerja (Berita satker, pengumuman, agenda, jadwal sidang & Live SIPP).
-3. Zona 3 — Kabar Pusat Terintegrasi (RSS resmi Mahkamah Agung RI, Ditjen Badilag, dan PTA).
-4. Zona 4 — Pojok Edukasi & Artikel Hukum (`[pa_sinova_articles]` dalam mode grid/editorial/guide).
+## Arsitektur 4 Zona & Fitur v3.1 Canopus (Non-Destruktif)
+1. Zona 1 — Pintasan Layanan Cepat & Live PTSP (default 7 perkara terbaru, responsif di ponsel).
+2. Zona 2 — Berita Adaptif Satuan Kerja (menyesuaikan jumlah kartu/ukuran/kolom) & Pengumuman Multi-Tab (`Satker`, `Ghaib`, `MA RI`, `Badilag`, `PTA` dengan pengatur urutan & tab aktif).
+3. Zona 3 — Kabar Pusat Terintegrasi & Pojok Edukasi / Tab Artikel Hukum (`[pa_sinova_articles layout="tabs"]`).
+4. Zona 4 — Direktori Transparansi 23 Modul (auto-collapse tahun mendatang seperti `2027` & triwulan/bulan berjalan), opsi **Coverflow 3D Pimpinan**, opsi **Navbar bergaya MA RI**, **9 backdrop Hero**, **SIMTEPA JSON Plug & Play**, dan **Feed Media Sosial opsional**.
 
 ## Peta Generasi Bintang
 - v1.x — Altair (Generasi Fondasi)
 - v2.0 – v2.6.5 — Baham (Generasi Penyempurnaan; arsip awal v1.0–v2.3.2 di https://github.com/zhayyn/pa-wordpress-sinova-starter)
-- v3.0 — Canopus (Generasi Sekarang)
+- v3.0 – v3.1 — Canopus (Generasi Sekarang)
 - v4.0 — Dubhe (Generasi Masa Depan / Roadmap)
 
 ## Dokumentasi Resmi & Keamanan
@@ -25,7 +25,7 @@
 - Panduan Admin & Operator (Markdown): https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-ADMIN-PA-SINOVA.md
 - Panduan Keamanan Web, CSP, HMAC API & Turnstile: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-KEAMANAN-WEB-CSP-API.md
 - Panduan Migrasi Joomla ke WordPress: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-MIGRASI-JOOMLA-KE-WORDPRESS.md
-- Catatan Rilis v3.0 Canopus: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/RELEASE-NOTES-V3.0-CANOPUS.md
+- Catatan Rilis v3.1 Canopus: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/RELEASE-NOTES-V3.1-CANOPUS.md
 
 ## Piagam Penggunaan Resmi (.go.id)
 Templat dan plugin kolaboratif ini ditujukan untuk transparansi layanan publik peradilan resmi pada domain `.go.id` serta melarang keras penyalahgunaan untuk phishing, peniruan instansi, maupun komersialisasi tidak sah.

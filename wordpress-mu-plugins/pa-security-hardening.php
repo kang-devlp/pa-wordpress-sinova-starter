@@ -2,7 +2,7 @@
 /**
  * Plugin Name: PA SINOVA Starter - Security Hardening, Anti-Judol WAF, Rate Limiter, TOTP MFA & Hidden Login
  * Description: Pengamanan berlapis portal Pengadilan Agama: Brute-Force Rate Limiter, TOTP MFA RFC 6238 bawaan, idle timeout 60 menit, kebijakan password kuat, Hidden Login URL 404, OWASP Headers, proteksi folder .htaccess, Anti-Judol WAF, & CAPTCHA login.
- * Version: 3.0
+ * Version: 3.1
  */
 
 defined('ABSPATH') || exit;
@@ -1336,17 +1336,19 @@ function pa_sinova_validate_remote_asset(string $remoteRel, string $body): array
  */
 function pa_sinova_github_check_update(bool $forceRefresh = false): array {
     $repo         = defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter';
-    $current      = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.0';
+    $current      = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1';
     $currentBuild = defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '';
     $tKey         = 'pa_sinova_remote_manifest_v1';
 
     if (!$forceRefresh) {
         $cached = get_transient($tKey);
-        if (is_array($cached) && !empty($cached['latest'])) {
+        if (is_array($cached) && (!empty($cached['latest']) || (array_key_exists('ok', $cached) && !$cached['ok']))) {
             $cached['current']       = $current;
             $cached['current_build'] = $currentBuild;
-            $cached['has_update']    = version_compare((string) $cached['latest'], $current, '>');
-            if (empty($cached['sig_status']) || !is_array($cached['sig_status'])) {
+            $cached['has_update']    = (!empty($cached['ok']) && !empty($cached['latest']))
+                ? version_compare((string) $cached['latest'], $current, '>')
+                : false;
+            if (!empty($cached['ok']) && (empty($cached['sig_status']) || !is_array($cached['sig_status']))) {
                 $cached['sig_status'] = pa_sinova_verify_manifest_signature($cached);
             }
             return $cached;
@@ -1361,7 +1363,7 @@ function pa_sinova_github_check_update(bool $forceRefresh = false): array {
     ));
 
     if (is_wp_error($resp)) {
-        return array(
+        $errOut = array(
             'ok'         => false,
             'current'    => $current,
             'latest'     => $current,
@@ -1369,11 +1371,13 @@ function pa_sinova_github_check_update(bool $forceRefresh = false): array {
             'checked_at' => wp_date('d M Y H:i') . ' WIB',
             'error'      => 'Gagal menghubungi GitHub: ' . $resp->get_error_message(),
         );
+        set_transient($tKey, $errOut, 30 * MINUTE_IN_SECONDS);
+        return $errOut;
     }
     $code = (int) wp_remote_retrieve_response_code($resp);
     $body = json_decode((string) wp_remote_retrieve_body($resp), true);
     if ($code !== 200 || !is_array($body) || empty($body['version'])) {
-        return array(
+        $errOut = array(
             'ok'         => false,
             'current'    => $current,
             'latest'     => $current,
@@ -1381,6 +1385,8 @@ function pa_sinova_github_check_update(bool $forceRefresh = false): array {
             'checked_at' => wp_date('d M Y H:i') . ' WIB',
             'error'      => 'Manifest version.json tidak ditemukan di repositori GitHub (HTTP ' . $code . ').',
         );
+        set_transient($tKey, $errOut, 30 * MINUTE_IN_SECONDS);
+        return $errOut;
     }
 
     $latest      = preg_replace('/[^0-9A-Za-z._-]/', '', (string) $body['version']);
@@ -1655,7 +1661,7 @@ function pa_sinova_github_rollback_update(): array {
  */
 function pa_sinova_render_unique_update_banner(array $upd, string $context = 'wp', string $returnTab = 'dashboard'): string {
     $latest  = preg_replace('/[^0-9A-Za-z._-]/', '', (string) ($upd['latest'] ?? ''));
-    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.0'));
+    $current = (string) ($upd['current'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1'));
     if ($latest === '') {
         return '';
     }
@@ -1663,7 +1669,7 @@ function pa_sinova_render_unique_update_banner(array $upd, string $context = 'wp
     $title      = trim((string) ($upd['notice_title'] ?? '')) ?: ('PA SINOVA ' . pa_sinova_format_version_label($latest) . ' tersedia');
     $highlights = (isset($upd['notice_highlights']) && is_array($upd['notice_highlights'])) ? $upd['notice_highlights'] : array();
     if (empty($highlights)) {
-        $highlights = array('Tata Letak 4 Zona + 3 Preset', 'Perbaikan Menu Mobile', 'Fix Klik MA & Badilag', 'Slide Hero & Ukuran Berita', 'Kanal PTA + Pojok Artikel');
+        $highlights = array('Coverflow Pimpinan & Nav MA', 'SIMTEPA Plug & Play + Medsos', 'Berita Adaptif + Tab Artikel', 'Arsip 2027 & 23 Modul Hub', 'Live PTSP 7 Perkara + 9 Hero');
     }
     $secUrl     = admin_url('admin.php?page=pa-sinova-starter&tab=security');
     $ghLogUrl   = 'https://github.com/' . (defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter') . '/commits/main';

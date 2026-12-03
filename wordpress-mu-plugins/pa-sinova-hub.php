@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: PA SINOVA Starter - Document Hub & HMAC Sync API
- * Description: Penyimpanan dokumen terstruktur 23 modul SINOVA (Rumah s.d. 2027), Shortcode SSR Hijau Gelap–Gold SK 2722/2026, serta REST API HMAC-SHA256 untuk sinkronisasi dengan portal internal (Portal Internal Laravel).
- * Version: 2.5.0-starter
+ * Description: Penyimpanan dokumen terstruktur 23 modul SINOVA, Shortcode SSR Hijau Gelap–Gold SK 2722/2026 dengan lipat otomatis periode mendatang, Dashboard 35 Kriteria + Transparansi Lengkap, serta REST API HMAC-SHA256.
+ * Version: 3.1
  */
 
 defined('ABSPATH') || exit;
@@ -835,15 +835,107 @@ add_action('rest_api_init', static function () {
     ));
 });
 
-function pa_sinova_render_year_card(int $year, array $subGroups, array $grid, string $modTitle, array $periods, bool $featured = false): string {
-    $filledCount = 0;
-    $totalSlots  = 0;
-    $isMonthly   = isset($periods['JAN']);
-    $unitWord    = $isMonthly ? 'Bulan' : 'Dokumen';
+function pa_sinova_archive_time_context(?int $nowYear = null, ?int $nowMonth = null): array {
+    $y = $nowYear ?? (int) wp_date('Y');
+    $m = $nowMonth ?? (int) wp_date('n');
+    $m = max(1, min(12, $m));
+    $q = (int) ceil($m / 3);
+    $s = ($m <= 6) ? 1 : 2;
+    return array('year' => $y, 'month' => $m, 'quarter' => $q, 'semester' => $s);
+}
+
+/**
+ * Pisahkan tahun arsip aktif vs tahun mendatang yang masih kosong agar tidak mendominasi tab publik,
+ * lalu otomatis promosi menjadi tab aktif ketika kalender memasuki tahun tsb atau sudah terisi dokumen.
+ */
+function pa_sinova_split_archive_years(array $allYears, array $yearDocCounts, int $curY): array {
+    $mainYears        = array();
+    $emptyFutureYears = array();
+    foreach ($allYears as $y) {
+        $yi   = (int) $y;
+        $cntY = (int) ($yearDocCounts[$yi] ?? 0);
+        if ($yi > $curY && $cntY === 0) {
+            $emptyFutureYears[] = $yi;
+        } else {
+            $mainYears[] = $yi;
+        }
+    }
+    rsort($mainYears, SORT_NUMERIC);
+    sort($emptyFutureYears, SORT_NUMERIC);
+    if (empty($mainYears) && !empty($emptyFutureYears)) {
+        $mainYears = array(array_shift($emptyFutureYears));
+    }
+    if (empty($mainYears)) {
+        $mainYears = array($curY);
+    }
+    $defaultYear = in_array($curY, $mainYears, true) ? $curY : (int) $mainYears[0];
+    return array(
+        'main'         => array_values(array_unique($mainYears)),
+        'future_empty' => array_values(array_unique($emptyFutureYears)),
+        'default'      => $defaultYear,
+    );
+}
+
+/**
+ * Helper internal merender satu kartu slot periode arsip.
+ */
+function pa_sinova_render_doc_slot_item(int $year, string $pKey, array $pInfo, ?array $doc, string $modTitle, bool $isMonthly): string {
+    if ($doc && !empty($doc['doc_url'])) {
+        $url          = (string) $doc['doc_url'];
+        $isPdf        = (($doc['source_type'] ?? '') === 'wp_pdf');
+        $badge        = $isPdf ? 'PDF Resmi' : (stripos($url, 'drive.google.com') !== false ? 'Drive' : 'Tautan');
+        $displayTitle = !empty($doc['title']) && !$isMonthly ? (string) $doc['title'] : (string) ($pInfo['label'] ?? $pKey);
+        $previewUrl   = '';
+        if (preg_match('/\.pdf(?:$|\?)/i', $url) || $isPdf) {
+            $previewUrl = $url;
+        } elseif (preg_match('#drive\.google\.com/file/d/([A-Za-z0-9_-]+)#i', $url, $dm) || preg_match('#drive\.google\.com/open\?id=([A-Za-z0-9_-]+)#i', $url, $dm)) {
+            $previewUrl = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
+        }
+        $html  = '<div class="pa-sinova-slot-wrap' . ($previewUrl !== '' ? ' has-preview' : '') . '">';
+        $html .= '<a href="' . esc_url($url) . '" target="_blank" rel="noopener noreferrer" class="pa-sinova-btn is-filled">';
+        $html .= '<span class="pa-sinova-btn-month">' . esc_html($isMonthly ? (string) ($pInfo['label'] ?? $pKey) : $displayTitle) . '</span>';
+        $html .= '<span class="pa-sinova-btn-meta">' . esc_html(($isMonthly ? '' : (string) ($pInfo['label'] ?? $pKey) . ' · ') . $badge) . ' ↗</span>';
+        $html .= '</a>';
+        if ($previewUrl !== '') {
+            $pTitle = $modTitle . ' — ' . ($isMonthly ? (string) ($pInfo['label'] ?? $pKey) : $displayTitle) . ' ' . $year;
+            $html .= '<button type="button" class="pa-doc-preview-trigger" data-preview-url="' . esc_url($previewUrl) . '" data-open-url="' . esc_url($url) . '" data-preview-title="' . esc_attr($pTitle) . '" aria-label="' . esc_attr('Pratinjau ' . $pTitle) . '">Pratinjau Dokumen</button>';
+        }
+        $html .= '</div>';
+        return $html;
+    }
+    return '<span class="pa-sinova-btn is-empty" aria-disabled="true">'
+        . '<span class="pa-sinova-btn-month">' . esc_html((string) ($pInfo['label'] ?? $pKey)) . '</span>'
+        . '<span class="pa-sinova-btn-meta">Menunggu Publikasi</span>'
+        . '</span>';
+}
+
+function pa_sinova_render_year_card(int $year, array $subGroups, array $grid, string $modTitle, array $periods, bool $featured = false, ?array $timeCtx = null): string {
+    $ctx          = is_array($timeCtx) ? $timeCtx : pa_sinova_archive_time_context();
+    $curY         = (int) ($ctx['year'] ?? wp_date('Y'));
+    $curM         = (int) ($ctx['month'] ?? wp_date('n'));
+    $curQ         = (int) ($ctx['quarter'] ?? ceil($curM / 3));
+    $curSem       = (int) ($ctx['semester'] ?? ($curM <= 6 ? 1 : 2));
+    $filledCount  = 0;
+    $totalSlots   = 0;
+    $isMonthly    = isset($periods['JAN']);
+    $isQuarterly  = (!$isMonthly && isset($periods['TW1']));
+    $isSemester   = (!$isMonthly && !$isQuarterly && isset($periods['SEM1']));
+    $unitWord     = $isMonthly ? 'Bulan' : 'Dokumen';
+    $monthNumMap  = array(
+        'JAN' => 1, 'FEB' => 2, 'MAR' => 3, 'APR' => 4, 'MEI' => 5, 'JUN' => 6,
+        'JUL' => 7, 'AGS' => 8, 'SEP' => 9, 'OKT' => 10, 'NOV' => 11, 'DES' => 12,
+    );
+    $quarterDefs  = array(
+        1 => array('label' => 'Triwulan I (Januari – Maret)',   'keys' => array('JAN', 'FEB', 'MAR')),
+        2 => array('label' => 'Triwulan II (April – Juni)',     'keys' => array('APR', 'MEI', 'JUN')),
+        3 => array('label' => 'Triwulan III (Juli – September)', 'keys' => array('JUL', 'AGS', 'SEP')),
+        4 => array('label' => 'Triwulan IV (Oktober – Desember)', 'keys' => array('OKT', 'NOV', 'DES')),
+    );
+    $qNumMap   = array('TW1' => 1, 'TW2' => 2, 'TW3' => 3, 'TW4' => 4);
+    $semNumMap = array('SEM1' => 1, 'SEM2' => 2);
 
     $subGroups = array_values(array_unique(array_filter(array_map('strval', $subGroups), static fn (string $sg): bool => trim($sg) !== '')));
     foreach ($subGroups as $sg) {
-        $sgHasCustom = false;
         foreach ($periods as $pKey => $_pInfo) {
             if (!empty($grid[$year][$sg][$pKey])) {
                 $filledCount++;
@@ -861,11 +953,193 @@ function pa_sinova_render_year_card(int $year, array $subGroups, array $grid, st
         }
     }
 
-    $curY         = (int) wp_date('Y');
     $cardClass    = $featured ? 'pa-sinova-year-card is-featured' : 'pa-sinova-year-card';
-    $badgeText    = $year > $curY ? 'Arsip Terjadwal ' . $year : ($year === $curY ? 'Tahun Berjalan' : 'Arsip Tahun ' . $year);
+    $badgeText    = $year > $curY ? 'Terjadwal' : ($year === $curY ? 'Tahun Berjalan' : 'Arsip Terpublikasi');
     $useAccordion = count($subGroups) > 1;
     $allPeriods   = function_exists('pa_sinova_all_periods_map') ? pa_sinova_all_periods_map() : array();
+
+    $accStates = array();
+    $bodyParts = array();
+    foreach ($subGroups as $sgIdx => $sg) {
+        $sgFilled  = 0;
+        $sgPeriods = $periods;
+        if (!empty($grid[$year][$sg]) && is_array($grid[$year][$sg])) {
+            foreach ($grid[$year][$sg] as $epKey => $_epDoc) {
+                if (!isset($sgPeriods[$epKey])) {
+                    $sgPeriods[$epKey] = $allPeriods[$epKey] ?? array('label' => $epKey, 'order' => 99);
+                }
+            }
+        }
+        foreach ($sgPeriods as $pKey => $_pInfo) {
+            if (!empty($grid[$year][$sg][$pKey])) {
+                $sgFilled++;
+            }
+        }
+        $sgTotal   = count($sgPeriods);
+        $isOpenAcc = ($year <= $curY || $sgFilled > 0) && (($sgIdx === 0) || ($sgFilled > 0 && $totalSlots <= 16));
+
+        ob_start();
+        if ($isMonthly) {
+            foreach ($quarterDefs as $qIdx => $qDef) {
+                $qActiveSlots = array();
+                $qFutureSlots = array();
+                $qFilled      = 0;
+                foreach ($qDef['keys'] as $mk) {
+                    if (!isset($sgPeriods[$mk])) {
+                        continue;
+                    }
+                    $doc    = $grid[$year][$sg][$mk] ?? null;
+                    $hasDoc = !empty($doc['doc_url']);
+                    if ($hasDoc) {
+                        $qFilled++;
+                    }
+                    $mNum          = (int) ($monthNumMap[$mk] ?? 1);
+                    $isFutureMonth = ($year > $curY && !$hasDoc) || ($year === $curY && $mNum > $curM && !$hasDoc);
+                    if ($isFutureMonth) {
+                        $qFutureSlots[$mk] = array('info' => $sgPeriods[$mk], 'doc' => $doc);
+                    } else {
+                        $qActiveSlots[$mk] = array('info' => $sgPeriods[$mk], 'doc' => $doc);
+                    }
+                }
+                $qTotal      = count($qDef['keys']);
+                $isFutureQ   = ($year > $curY && $qFilled === 0) || ($year === $curY && $qIdx > $curQ && $qFilled === 0);
+                $qOpen       = $year < $curY
+                    ? ($qFilled > 0 || ($qIdx === 1 && $sgFilled === 0))
+                    : ($year === $curY ? ($qIdx <= $curQ || $qFilled > 0) : ($qFilled > 0));
+                $accStates[] = $qOpen;
+                ?>
+                <details class="pa-sinova-q-acc<?php echo $isFutureQ ? ' is-future-period' : ''; ?>"<?php echo $qOpen ? ' open' : ''; ?><?php echo $isFutureQ ? ' data-future-quarter="' . (int) $qIdx . '"' : ''; ?>>
+                    <summary class="pa-sinova-q-sum">
+                        <span class="pa-sinova-acc-left">
+                            <span class="pa-sinova-acc-chev" aria-hidden="true">▾</span>
+                            <span class="pa-sinova-q-name"><?php echo esc_html($qDef['label']); ?></span>
+                            <?php if ($isFutureQ) : ?>
+                                <span class="pa-sinova-q-tag">Terbuka otomatis TW <?php echo esc_html((string) $qIdx); ?></span>
+                            <?php endif; ?>
+                        </span>
+                        <span class="pa-sinova-acc-cnt<?php echo $qFilled > 0 ? ' has-docs' : ''; ?>"><?php echo esc_html("{$qFilled} / {$qTotal}"); ?></span>
+                    </summary>
+                    <div class="pa-sinova-q-body">
+                        <?php if (!empty($qActiveSlots)) : ?>
+                            <div class="pa-sinova-month-grid">
+                                <?php foreach ($qActiveSlots as $mk => $slotData) :
+                                    echo pa_sinova_render_doc_slot_item($year, (string) $mk, (array) $slotData['info'], $slotData['doc'], $modTitle, true);
+                                endforeach; ?>
+                            </div>
+                        <?php endif; ?>
+                        <?php if (!empty($qFutureSlots)) :
+                            $futureNames = array();
+                            foreach ($qFutureSlots as $fSlot) {
+                                $futureNames[] = (string) ($fSlot['info']['label'] ?? '');
+                            }
+                            $futureHint = empty($qActiveSlots)
+                                ? 'Slot ' . implode(', ', $futureNames) . ' — Terbuka otomatis memasuki periode terkait'
+                                : 'Bulan mendatang (' . implode(', ', $futureNames) . ') — Terbuka otomatis sesuai kalender';
+                        ?>
+                            <details class="pa-sinova-future-months" data-future-months="1">
+                                <summary class="pa-sinova-future-months-sum">
+                                    <span>⏱ <?php echo esc_html($futureHint); ?></span>
+                                    <span class="pa-sinova-future-cnt"><?php echo esc_html((string) count($qFutureSlots)); ?> bulan</span>
+                                </summary>
+                                <div class="pa-sinova-month-grid pa-sinova-future-grid">
+                                    <?php foreach ($qFutureSlots as $mk => $slotData) :
+                                        echo pa_sinova_render_doc_slot_item($year, (string) $mk, (array) $slotData['info'], $slotData['doc'], $modTitle, true);
+                                    endforeach; ?>
+                                </div>
+                            </details>
+                        <?php endif; ?>
+                    </div>
+                </details>
+                <?php
+            }
+            $extraSlots = array();
+            foreach ($sgPeriods as $pKey => $pInfo) {
+                if (!isset($monthNumMap[$pKey])) {
+                    $extraSlots[$pKey] = $pInfo;
+                }
+            }
+            if (!empty($extraSlots)) : ?>
+                <div class="pa-sinova-month-grid" style="margin-top:8px;">
+                    <?php foreach ($extraSlots as $pKey => $pInfo) :
+                        echo pa_sinova_render_doc_slot_item($year, (string) $pKey, (array) $pInfo, $grid[$year][$sg][$pKey] ?? null, $modTitle, false);
+                    endforeach; ?>
+                </div>
+            <?php endif;
+        } elseif ($isQuarterly || $isSemester) {
+            $activeSlots = array();
+            $futureSlots = array();
+            foreach ($sgPeriods as $pKey => $pInfo) {
+                $doc    = $grid[$year][$sg][$pKey] ?? null;
+                $hasDoc = !empty($doc['doc_url']);
+                $isFut  = false;
+                if ($isQuarterly && isset($qNumMap[$pKey])) {
+                    $isFut = ($year > $curY && !$hasDoc) || ($year === $curY && $qNumMap[$pKey] > $curQ && !$hasDoc);
+                } elseif ($isSemester && isset($semNumMap[$pKey])) {
+                    $isFut = ($year > $curY && !$hasDoc) || ($year === $curY && $semNumMap[$pKey] > $curSem && !$hasDoc);
+                }
+                if ($isFut) {
+                    $futureSlots[$pKey] = array('info' => $pInfo, 'doc' => $doc);
+                } else {
+                    $activeSlots[$pKey] = array('info' => $pInfo, 'doc' => $doc);
+                }
+            }
+            if (!empty($activeSlots)) : ?>
+                <div class="pa-sinova-month-grid">
+                    <?php foreach ($activeSlots as $pKey => $slotData) :
+                        echo pa_sinova_render_doc_slot_item($year, (string) $pKey, (array) $slotData['info'], $slotData['doc'], $modTitle, false);
+                    endforeach; ?>
+                </div>
+            <?php endif;
+            if (!empty($futureSlots)) :
+                $futLabels = array();
+                foreach ($futureSlots as $fs) {
+                    $futLabels[] = (string) ($fs['info']['label'] ?? '');
+                }
+            ?>
+                <details class="pa-sinova-future-months" data-future-periods="1">
+                    <summary class="pa-sinova-future-months-sum">
+                        <span>⏱ Periode mendatang (<?php echo esc_html(implode(', ', $futLabels)); ?>) — Terbuka otomatis saat memasuki periode berjalan</span>
+                        <span class="pa-sinova-future-cnt"><?php echo esc_html((string) count($futureSlots)); ?> periode</span>
+                    </summary>
+                    <div class="pa-sinova-month-grid pa-sinova-future-grid">
+                        <?php foreach ($futureSlots as $pKey => $slotData) :
+                            echo pa_sinova_render_doc_slot_item($year, (string) $pKey, (array) $slotData['info'], $slotData['doc'], $modTitle, false);
+                        endforeach; ?>
+                    </div>
+                </details>
+            <?php endif;
+        } else { ?>
+            <div class="pa-sinova-month-grid">
+                <?php foreach ($sgPeriods as $pKey => $pInfo) :
+                    echo pa_sinova_render_doc_slot_item($year, (string) $pKey, (array) $pInfo, $grid[$year][$sg][$pKey] ?? null, $modTitle, false);
+                endforeach; ?>
+            </div>
+        <?php }
+        $gridHtml = (string) ob_get_clean();
+        if ($useAccordion) {
+            $accStates[] = $isOpenAcc;
+            $bodyParts[] = '<details class="pa-sinova-acc"' . ($isOpenAcc ? ' open' : '') . '>'
+                . '<summary class="pa-sinova-acc-sum">'
+                . '<span class="pa-sinova-acc-left">'
+                . '<span class="pa-sinova-acc-chev" aria-hidden="true">▾</span>'
+                . '<span class="pa-sinova-acc-name">' . esc_html($sg) . '</span>'
+                . '</span>'
+                . '<span class="pa-sinova-acc-cnt' . ($sgFilled > 0 ? ' has-docs' : '') . '">' . esc_html("{$sgFilled} / {$sgTotal}") . '</span>'
+                . '</summary>'
+                . '<div class="pa-sinova-acc-body">' . $gridHtml . '</div>'
+                . '</details>';
+        } else {
+            $bodyParts[] = '<div class="pa-sinova-subgroup">'
+                . '<h3 class="pa-sinova-subgroup-title">' . esc_html($sg) . '</h3>'
+                . $gridHtml
+                . '</div>';
+        }
+    }
+
+    $hasToggleables = ($useAccordion || $isMonthly);
+    $anyClosed      = in_array(false, $accStates, true);
+    $toggleLabel    = $anyClosed ? 'Bentangkan Semua' : 'Lipat Semua';
+    $toggleState    = $anyClosed ? 'expand' : 'collapse';
 
     ob_start();
     ?>
@@ -877,82 +1151,13 @@ function pa_sinova_render_year_card(int $year, array $subGroups, array $grid, st
             </div>
             <div class="pa-sinova-year-tools">
                 <span class="pa-sinova-year-stat"><?php echo esc_html("{$filledCount} / {$totalSlots} {$unitWord} Terpublikasi"); ?></span>
-                <?php if ($useAccordion) : ?>
-                    <button type="button" class="pa-sinova-acc-toggleall" data-acc-toggle="expand" title="Buka semua sub-kelompok tahun <?php echo esc_attr((string) $year); ?>">Bentangkan Semua</button>
+                <?php if ($hasToggleables) : ?>
+                    <button type="button" class="pa-sinova-acc-toggleall" data-acc-toggle="<?php echo esc_attr($toggleState); ?>" aria-expanded="<?php echo $anyClosed ? 'false' : 'true'; ?>" title="Bentangkan atau lipat seluruh sub-kelompok dan triwulan tahun <?php echo esc_attr((string) $year); ?>"><?php echo esc_html($toggleLabel); ?></button>
                 <?php endif; ?>
             </div>
         </header>
         <div class="pa-sinova-year-body">
-            <?php foreach ($subGroups as $sgIdx => $sg) :
-                $sgFilled = 0;
-                $sgPeriods = $periods;
-                if (!empty($grid[$year][$sg]) && is_array($grid[$year][$sg])) {
-                    foreach ($grid[$year][$sg] as $epKey => $_epDoc) {
-                        if (!isset($sgPeriods[$epKey])) {
-                            $sgPeriods[$epKey] = $allPeriods[$epKey] ?? array('label' => $epKey, 'order' => 99);
-                        }
-                    }
-                }
-                foreach ($sgPeriods as $pKey => $_pInfo) {
-                    if (!empty($grid[$year][$sg][$pKey])) {
-                        $sgFilled++;
-                    }
-                }
-                $sgTotal   = count($sgPeriods);
-                $isOpenAcc = ($sgIdx === 0) || ($sgFilled > 0 && $totalSlots <= 16);
-                ob_start();
-            ?>
-                <div class="pa-sinova-month-grid">
-                    <?php foreach ($sgPeriods as $pKey => $pInfo) :
-                        $doc = $grid[$year][$sg][$pKey] ?? null;
-                        if ($doc && !empty($doc['doc_url'])) :
-                            $url   = (string) $doc['doc_url'];
-                            $isPdf = (($doc['source_type'] ?? '') === 'wp_pdf');
-                            $badge = $isPdf ? 'PDF Resmi' : (stripos($url, 'drive.google.com') !== false ? 'Drive' : 'Tautan');
-                            $displayTitle = !empty($doc['title']) && !$isMonthly ? (string) $doc['title'] : $pInfo['label'];
-                            $previewUrl   = '';
-                            if (preg_match('/\.pdf(?:$|\?)/i', $url) || $isPdf) {
-                                $previewUrl = $url;
-                            } elseif (preg_match('#drive\.google\.com/file/d/([A-Za-z0-9_-]+)#i', $url, $dm) || preg_match('#drive\.google\.com/open\?id=([A-Za-z0-9_-]+)#i', $url, $dm)) {
-                                $previewUrl = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
-                            }
-                    ?>
-                        <div class="pa-sinova-slot-wrap">
-                            <a href="<?php echo esc_url($url); ?>" target="_blank" rel="noopener noreferrer" class="pa-sinova-btn is-filled">
-                                <span class="pa-sinova-btn-month"><?php echo esc_html($isMonthly ? $pInfo['label'] : $displayTitle); ?></span>
-                                <span class="pa-sinova-btn-meta"><?php echo esc_html(($isMonthly ? '' : $pInfo['label'] . ' · ') . $badge); ?> ↗</span>
-                            </a>
-                            <?php if ($previewUrl !== '') : ?>
-                                <button type="button" class="pa-doc-preview-trigger" data-preview-url="<?php echo esc_url($previewUrl); ?>" data-open-url="<?php echo esc_url($url); ?>" data-preview-title="<?php echo esc_attr($modTitle . ' — ' . ($isMonthly ? $pInfo['label'] : $displayTitle) . ' ' . $year); ?>" aria-label="<?php echo esc_attr('Pratinjau ' . ($isMonthly ? $pInfo['label'] : $displayTitle) . ' ' . $year); ?>">Pratinjau</button>
-                            <?php endif; ?>
-                        </div>
-                    <?php else : ?>
-                        <span class="pa-sinova-btn is-empty" aria-disabled="true">
-                            <span class="pa-sinova-btn-month"><?php echo esc_html($pInfo['label']); ?></span>
-                            <span class="pa-sinova-btn-meta">Menunggu Publikasi</span>
-                        </span>
-                    <?php endif; endforeach; ?>
-                </div>
-            <?php
-                $gridHtml = (string) ob_get_clean();
-                if ($useAccordion) :
-            ?>
-                <details class="pa-sinova-acc"<?php echo $isOpenAcc ? ' open' : ''; ?>>
-                    <summary class="pa-sinova-acc-sum">
-                        <span class="pa-sinova-acc-left">
-                            <span class="pa-sinova-acc-chev" aria-hidden="true">▾</span>
-                            <span class="pa-sinova-acc-name"><?php echo esc_html($sg); ?></span>
-                        </span>
-                        <span class="pa-sinova-acc-cnt<?php echo $sgFilled > 0 ? ' has-docs' : ''; ?>"><?php echo esc_html("{$sgFilled} / {$sgTotal}"); ?></span>
-                    </summary>
-                    <div class="pa-sinova-acc-body"><?php echo $gridHtml; ?></div>
-                </details>
-            <?php else : ?>
-                <div class="pa-sinova-subgroup">
-                    <h3 class="pa-sinova-subgroup-title"><?php echo esc_html($sg); ?></h3>
-                    <?php echo $gridHtml; ?>
-                </div>
-            <?php endif; endforeach; ?>
+            <?php echo implode("\n", $bodyParts); ?>
         </div>
     </section>
     <?php
@@ -960,9 +1165,17 @@ function pa_sinova_render_year_card(int $year, array $subGroups, array $grid, st
 }
 
 add_shortcode('pa_sinova_docs', static function ($atts) {
+    static $assetsEmitted = false;
+    static $instanceSeq   = 0;
+    $instanceSeq++;
+
     pa_sinova_ensure_table();
-    $cfgAtts = shortcode_atts(array('slug' => 'lra', 'start' => '', 'end' => ''), $atts, 'pa_sinova_docs');
-    $slug    = sanitize_key($cfgAtts['slug']);
+    $rawAtts = is_array($atts) ? $atts : array();
+    $cfgAtts = shortcode_atts(array('slug' => '', 'module' => '', 'start' => '', 'end' => ''), $rawAtts, 'pa_sinova_docs');
+    $slug    = sanitize_key($cfgAtts['slug'] !== '' ? $cfgAtts['slug'] : ($cfgAtts['module'] !== '' ? $cfgAtts['module'] : 'lra'));
+    if ($slug === '') {
+        $slug = 'lra';
+    }
     $cfg     = pa_sinova_module_config($slug);
     $start   = $cfgAtts['start'] !== '' ? (int) $cfgAtts['start'] : (int) $cfg['start'];
     $end     = $cfgAtts['end'] !== '' ? (int) $cfgAtts['end'] : (int) $cfg['end'];
@@ -985,8 +1198,9 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
         $totalPublished++;
     }
 
-    $curY      = (int) wp_date('Y');
-    $allYears  = range($end, $start);
+    $timeCtx  = pa_sinova_archive_time_context();
+    $curY     = (int) $timeCtx['year'];
+    $allYears = range($end, $start);
     foreach (array_keys($yearDocCounts) as $dbY) {
         if ($dbY > 0 && !in_array($dbY, $allYears, true)) {
             $allYears[] = $dbY;
@@ -995,24 +1209,10 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
     rsort($allYears);
     $allYears = array_values(array_unique($allYears));
 
-    // Pisahkan tahun mendatang yang masih kosong (mis. 2027 saat 2026) ke ujung tab agar 2026 langsung terbuka paling atas
-    $mainYears        = array();
-    $emptyFutureYears = array();
-    foreach ($allYears as $y) {
-        $cntY = (int) ($yearDocCounts[$y] ?? 0);
-        if ($y > $curY && $cntY === 0) {
-            $emptyFutureYears[] = $y;
-        } else {
-            $mainYears[] = $y;
-        }
-    }
-    sort($emptyFutureYears);
-    $tabYears = array_merge($mainYears, $emptyFutureYears);
-    if (empty($tabYears)) {
-        $tabYears = array($curY);
-    }
-
-    $defaultYear = in_array($curY, $mainYears, true) ? $curY : (int) $tabYears[0];
+    $splitYears       = pa_sinova_split_archive_years($allYears, $yearDocCounts, $curY);
+    $mainYears        = $splitYears['main'];
+    $emptyFutureYears = $splitYears['future_empty'];
+    $defaultYear      = (int) $splitYears['default'];
 
     $resolveSubGroups = static function (int $year) use ($cfg, $grid, $curY, $slug): array {
         $configured = (array) $cfg['sub_groups'];
@@ -1050,38 +1250,40 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
         return $mergedAll;
     };
 
-    $dispStart = min($tabYears);
-    $dispEnd   = max($tabYears);
-    $uid       = 'pa-sinova-' . esc_attr($slug);
+    $dispStart = min($mainYears);
+    $dispEnd   = max($mainYears);
+    $uid       = 'pa-sinova-' . esc_attr($slug) . '-' . $instanceSeq;
+    $hubId     = 'pa-sinova-hub-' . esc_attr($slug) . '-' . $instanceSeq;
+    $nonceAttr = function_exists('pa_starter_csp_nonce') ? ' nonce="' . esc_attr(pa_starter_csp_nonce()) . '"' : '';
+
     ob_start();
     ?>
-    <div id="pa-sinova-hub" class="pa-sinova-hub" data-slug="<?php echo esc_attr($slug); ?>">
+    <div id="<?php echo esc_attr($hubId); ?>" class="pa-sinova-hub" data-slug="<?php echo esc_attr($slug); ?>">
         <header class="pa-sinova-hero">
             <span class="pa-sinova-kicker">Keterbukaan Informasi Publik · Arsip Dokumen Resmi</span>
             <h2><?php echo esc_html($cfg['title']); ?></h2>
             <p class="pa-sinova-sub"><?php echo esc_html($cfg['subtitle']); ?></p>
             <div class="pa-sinova-summary">
                 <span>Total Terpublikasi: <strong><?php echo esc_html((string) $totalPublished); ?></strong> Dokumen</span>
-                <span>Cakupan Arsip: <strong><?php echo esc_html("{$dispStart} – {$dispEnd}"); ?></strong></span>
+                <span>Cakupan Aktif: <strong><?php echo esc_html($dispStart === $dispEnd ? (string) $dispStart : "{$dispStart} – {$dispEnd}"); ?></strong></span>
             </div>
         </header>
 
         <div class="pa-sinova-archive-wrap pa-sinova-unified-wrap" id="<?php echo $uid; ?>-years">
             <div class="pa-sinova-tabs" role="tablist" aria-label="Pilih Tahun Dokumen">
-                <?php foreach ($tabYears as $ty) :
+                <?php foreach ($mainYears as $ty) :
                     $tabId    = $uid . '-tab-' . (int) $ty;
                     $paneId   = $uid . '-pane-' . (int) $ty;
                     $isActive = ((int) $ty === $defaultYear);
                     $cntY     = (int) ($yearDocCounts[$ty] ?? 0);
-                    $isFutureEmpty = ($ty > $curY && $cntY === 0);
                 ?>
                     <button type="button" role="tab" id="<?php echo esc_attr($tabId); ?>"
                         aria-selected="<?php echo $isActive ? 'true' : 'false'; ?>"
                         aria-controls="<?php echo esc_attr($paneId); ?>"
                         tabindex="<?php echo $isActive ? '0' : '-1'; ?>"
-                        class="pa-sinova-tab-btn<?php echo $isActive ? ' is-active' : ''; ?><?php echo $isFutureEmpty ? ' is-future' : ''; ?>"
+                        class="pa-sinova-tab-btn<?php echo $isActive ? ' is-active' : ''; ?>"
                         data-pa-year-tab="<?php echo esc_attr((string) $ty); ?>">
-                        <span><?php echo esc_html($ty === $curY ? ("Tahun {$ty}") : ($isFutureEmpty ? ("{$ty} · Terjadwal") : (string) $ty)); ?></span>
+                        <span><?php echo esc_html($ty === $curY ? ("Tahun {$ty}") : (string) $ty); ?></span>
                         <?php if ($cntY > 0) : ?>
                             <span class="pa-sinova-tab-cnt"><?php echo esc_html((string) $cntY); ?></span>
                         <?php endif; ?>
@@ -1090,7 +1292,7 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
             </div>
 
             <div class="pa-sinova-tab-panels">
-                <?php foreach ($tabYears as $ty) :
+                <?php foreach ($mainYears as $ty) :
                     $tabId    = $uid . '-tab-' . (int) $ty;
                     $paneId   = $uid . '-pane-' . (int) $ty;
                     $isActive = ((int) $ty === $defaultYear);
@@ -1100,12 +1302,32 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
                         role="tabpanel"
                         aria-labelledby="<?php echo esc_attr($tabId); ?>"
                         data-pa-year-pane="<?php echo esc_attr((string) $ty); ?>"<?php echo $isActive ? '' : ' hidden'; ?>>
-                        <?php echo pa_sinova_render_year_card((int) $ty, $resolveSubGroups((int) $ty), $grid, $cfg['title'], $periods, ((int) $ty === $curY)); ?>
+                        <?php echo pa_sinova_render_year_card((int) $ty, $resolveSubGroups((int) $ty), $grid, $cfg['title'], $periods, ((int) $ty === $curY), $timeCtx); ?>
                     </div>
                 <?php endforeach; ?>
             </div>
+
+            <?php if (!empty($emptyFutureYears)) :
+                $futListStr = implode(', ', $emptyFutureYears);
+            ?>
+                <details class="pa-sinova-future-drawer" data-future-years="1">
+                    <summary class="pa-sinova-future-drawer-sum">
+                        <span class="pa-sinova-acc-left">
+                            <span class="pa-sinova-acc-chev" aria-hidden="true">▾</span>
+                            <span>Arsip Tahun Mendatang (<?php echo esc_html($futListStr); ?>)</span>
+                        </span>
+                        <span class="pa-sinova-future-drawer-hint">Otomatis terbuka saat memasuki tahun <?php echo esc_html((string) $emptyFutureYears[0]); ?></span>
+                    </summary>
+                    <div class="pa-sinova-future-drawer-body">
+                        <?php foreach ($emptyFutureYears as $fy) : ?>
+                            <?php echo pa_sinova_render_year_card((int) $fy, $resolveSubGroups((int) $fy), $grid, $cfg['title'], $periods, false, $timeCtx); ?>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+            <?php endif; ?>
         </div>
     </div>
+    <?php if (!$assetsEmitted) : $assetsEmitted = true; ?>
     <style id="pa-sinova-hub-css">
         .pa-sinova-hub{max-width:1080px;margin:16px auto 28px;font-family:'Inter',system-ui,sans-serif;color:#111827}
         .pa-sinova-hero{padding:26px 22px;border-radius:16px;background:linear-gradient(135deg,#043927 0%,#056e4f 100%);color:#fff;border-bottom:5px solid #C9A227;box-shadow:0 12px 28px rgba(4,57,39,.18);text-align:center;margin-bottom:18px}
@@ -1119,7 +1341,6 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
         .pa-sinova-tab-btn{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:7px 14px;border-radius:10px;border:1.5px solid #cbd5e1;background:#fff;color:#056e4f;font-weight:800;font-size:13px;cursor:pointer;transition:all .15s ease}
         .pa-sinova-tab-btn:hover{border-color:#056e4f;background:#f0fdf4}
         .pa-sinova-tab-btn.is-active{background:linear-gradient(135deg,#043927,#056e4f);border-color:#C9A227;color:#fff;box-shadow:0 6px 14px rgba(4,57,39,.18)}
-        .pa-sinova-tab-btn.is-future{color:#64748b;border-style:dashed;font-weight:700}
         .pa-sinova-tab-cnt{padding:1px 7px;border-radius:999px;background:#ecfdf5;color:#056e4f;font-size:11px;font-weight:800}
         .pa-sinova-tab-btn.is-active .pa-sinova-tab-cnt{background:#C9A227;color:#022c22}
         .pa-sinova-tab-pane{display:none}
@@ -1131,49 +1352,71 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
         .pa-sinova-year-num{font-size:1.35rem;font-weight:800;color:#E5C158}
         .pa-sinova-year-pill{padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(229,193,88,.45);color:#fff;font-size:11.5px;font-weight:700}
         .pa-sinova-year-stat{font-size:12.5px;font-weight:600;color:#e6f4ee}
-        .pa-sinova-acc-toggleall{padding:4px 11px;border-radius:8px;border:1px solid rgba(229,193,88,.55);background:rgba(255,255,255,.12);color:#fff;font-size:11.5px;font-weight:700;cursor:pointer}
+        .pa-sinova-acc-toggleall{padding:5px 12px;border-radius:8px;border:1px solid rgba(229,193,88,.55);background:rgba(255,255,255,.12);color:#fff;font-size:11.5px;font-weight:700;cursor:pointer}
         .pa-sinova-acc-toggleall:hover{background:#C9A227;color:#022c22}
         .pa-sinova-year-body{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
         .pa-sinova-subgroup{margin-bottom:0}
         .pa-sinova-subgroup-title{margin:0 0 10px;padding-bottom:6px;border-bottom:2px solid #edf5f0;color:#056e4f;font-size:.95rem;font-weight:800;text-transform:uppercase}
         .pa-sinova-acc{border:1px solid #d5e6dc;border-radius:12px;background:#fcfefd;overflow:hidden}
         .pa-sinova-acc-sum{list-style:none;cursor:pointer;padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f3faf6;border-bottom:1px solid transparent;transition:background-color .15s}
-        .pa-sinova-acc[open] .pa-sinova-acc-sum{border-bottom-color:#d5e6dc}
-        .pa-sinova-acc-sum::-webkit-details-marker{display:none}
-        .pa-sinova-acc-left{display:flex;align-items:center;gap:8px;min-width:0}
+        .pa-sinova-acc[open]>.pa-sinova-acc-sum{border-bottom-color:#d5e6dc}
+        .pa-sinova-acc-sum::-webkit-details-marker,.pa-sinova-q-sum::-webkit-details-marker,.pa-sinova-future-months-sum::-webkit-details-marker,.pa-sinova-future-drawer-sum::-webkit-details-marker{display:none}
+        .pa-sinova-acc-left{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
         .pa-sinova-acc-chev{display:inline-block;color:#056e4f;font-size:13px;font-weight:900;transition:transform .16s ease}
-        .pa-sinova-acc:not([open]) .pa-sinova-acc-chev{transform:rotate(-90deg)}
+        .pa-sinova-acc:not([open])>.pa-sinova-acc-sum .pa-sinova-acc-chev,.pa-sinova-q-acc:not([open])>.pa-sinova-q-sum .pa-sinova-acc-chev,.pa-sinova-future-drawer:not([open])>.pa-sinova-future-drawer-sum .pa-sinova-acc-chev{transform:rotate(-90deg)}
         .pa-sinova-acc-name{font-size:.9rem;font-weight:800;color:#043927;text-transform:uppercase;overflow-wrap:anywhere}
         .pa-sinova-acc-cnt{padding:2px 9px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:11.5px;font-weight:800;flex-shrink:0}
         .pa-sinova-acc-cnt.has-docs{background:#dcfce7;color:#043927;border:1px solid #86efac}
-        .pa-sinova-acc-body{padding:13px 14px}
-        .pa-sinova-month-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
-        .pa-sinova-btn{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:56px;padding:9px 12px;border-radius:10px;text-decoration:none!important;transition:.16s ease}
-        .pa-sinova-slot-wrap:has(.pa-doc-preview-trigger) .pa-sinova-btn{padding-right:84px}
-        .pa-sinova-btn.is-filled{background:#f4faf7;border:1.5px solid #056e4f;color:#043927}
-        .pa-sinova-btn.is-filled:hover{background:#056e4f;border-color:#C9A227;color:#fff;transform:translateY(-2px)}
+        .pa-sinova-acc-body{padding:13px 14px;display:flex;flex-direction:column;gap:10px}
+        .pa-sinova-q-acc{border:1px solid #e2ece6;border-radius:10px;background:#ffffff;overflow:hidden;margin-bottom:8px}
+        .pa-sinova-q-acc:last-child{margin-bottom:0}
+        .pa-sinova-q-acc.is-future-period{border-style:dashed;background:#fafcfb}
+        .pa-sinova-q-sum{list-style:none;cursor:pointer;padding:9px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f8fbf9;transition:background-color .15s}
+        .pa-sinova-q-sum:hover{background:#f0fdf4}
+        .pa-sinova-q-acc[open]>.pa-sinova-q-sum{border-bottom:1px solid #e2ece6}
+        .pa-sinova-q-name{font-size:.86rem;font-weight:700;color:#043927}
+        .pa-sinova-q-tag{padding:2px 8px;border-radius:999px;background:#fefce8;border:1px solid #fde68a;color:#854d0e;font-size:10.5px;font-weight:700}
+        .pa-sinova-q-body{padding:11px 13px}
+        .pa-sinova-future-months{margin-top:9px;border:1px dashed #cbd5e1;border-radius:9px;background:#f8fafc;overflow:hidden}
+        .pa-sinova-future-months-sum{list-style:none;cursor:pointer;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:600;color:#475569}
+        .pa-sinova-future-months-sum:hover{background:#f1f5f9;color:#043927}
+        .pa-sinova-future-cnt{padding:2px 8px;border-radius:999px;background:#e2e8f0;color:#334155;font-size:11px;font-weight:700;flex-shrink:0}
+        .pa-sinova-future-grid{padding:10px 12px 12px;border-top:1px dashed #e2e8f0}
+        .pa-sinova-future-drawer{margin-top:14px;border:1px dashed #b9d3c4;border-radius:12px;background:#ffffff;overflow:hidden}
+        .pa-sinova-future-drawer-sum{list-style:none;cursor:pointer;padding:11px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:700;color:#043927;background:#f4faf7}
+        .pa-sinova-future-drawer-sum:hover{background:#ecfdf5}
+        .pa-sinova-future-drawer-hint{font-size:11.5px;font-weight:600;color:#64748b}
+        .pa-sinova-future-drawer-body{padding:14px;display:flex;flex-direction:column;gap:14px;border-top:1px dashed #d5e6dc}
+        .pa-sinova-month-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:10px}
+        .pa-sinova-slot-wrap{display:flex;flex-direction:column;border-radius:10px;overflow:hidden;border:1.5px solid #056e4f;background:#f4faf7;transition:transform .16s ease,box-shadow .16s ease}
+        .pa-sinova-slot-wrap:hover{transform:translateY(-2px);box-shadow:0 8px 18px -10px rgba(4,57,39,.28)}
+        .pa-sinova-btn{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:56px;padding:10px 12px;border-radius:10px;text-decoration:none!important;transition:.16s ease}
+        .pa-sinova-slot-wrap .pa-sinova-btn{flex:1;border:0;border-radius:0}
+        .pa-sinova-btn.is-filled{background:#f4faf7;color:#043927}
+        .pa-sinova-btn.is-filled:hover{background:#056e4f;color:#fff}
         .pa-sinova-btn.is-filled .pa-sinova-btn-month{font-weight:800;font-size:13.5px;overflow-wrap:anywhere;max-width:100%}
         .pa-sinova-btn.is-filled .pa-sinova-btn-meta{font-size:11px;font-weight:700;color:#6e5204;margin-top:2px;overflow-wrap:anywhere;max-width:100%}
         .pa-sinova-btn.is-filled:hover .pa-sinova-btn-meta{color:#E5C158}
         .pa-sinova-btn.is-empty{background:#f8fafc;border:1px dashed #cbd5e1;color:#475569}
         .pa-sinova-btn.is-empty .pa-sinova-btn-month{font-weight:700;font-size:13px;overflow-wrap:anywhere;max-width:100%}
         .pa-sinova-btn.is-empty .pa-sinova-btn-meta{font-size:10.5px;color:#475569;margin-top:2px;overflow-wrap:anywhere;max-width:100%}
+        .pa-doc-preview-trigger{width:100%;min-height:30px;padding:5px 10px;border:0;border-top:1px solid #d5e6dc;background:#eaf6ef;color:#043927;font-size:11.5px;font-weight:800;cursor:pointer;transition:background-color .15s ease,color .15s ease;text-align:center}
+        .pa-doc-preview-trigger:hover{background:#056e4f;color:#E5C158}
         html[data-pa-theme="dark"] .pa-sinova-hub{color:#e6f4ee}
         html[data-pa-theme="dark"] .pa-sinova-year-card,html[data-pa-theme="dark"] .pa-sinova-archive-wrap{background:#182a20;border-color:#355241}
         html[data-pa-theme="dark"] .pa-sinova-tab-btn{background:#122018;border-color:#355241;color:#d1fae5}
         html[data-pa-theme="dark"] .pa-sinova-tab-cnt{background:#21392b;color:#E5C158}
-        html[data-pa-theme="dark"] .pa-sinova-acc{background:#13221a;border-color:#355241}
-        html[data-pa-theme="dark"] .pa-sinova-acc-sum{background:#1c3226}
-        html[data-pa-theme="dark"] .pa-sinova-acc-name,html[data-pa-theme="dark"] .pa-sinova-acc-chev,html[data-pa-theme="dark"] .pa-sinova-subgroup-title{color:#E5C158}
+        html[data-pa-theme="dark"] .pa-sinova-acc,html[data-pa-theme="dark"] .pa-sinova-q-acc,html[data-pa-theme="dark"] .pa-sinova-future-drawer{background:#13221a;border-color:#355241}
+        html[data-pa-theme="dark"] .pa-sinova-acc-sum,html[data-pa-theme="dark"] .pa-sinova-q-sum,html[data-pa-theme="dark"] .pa-sinova-future-drawer-sum{background:#1c3226;color:#d1fae5}
+        html[data-pa-theme="dark"] .pa-sinova-future-months{background:#0f1d15;border-color:#355241}
+        html[data-pa-theme="dark"] .pa-sinova-future-months-sum{color:#a7f3d0}
+        html[data-pa-theme="dark"] .pa-sinova-acc-name,html[data-pa-theme="dark"] .pa-sinova-q-name,html[data-pa-theme="dark"] .pa-sinova-acc-chev,html[data-pa-theme="dark"] .pa-sinova-subgroup-title{color:#E5C158}
         html[data-pa-theme="dark"] .pa-sinova-subgroup-title{border-bottom-color:#2c4637}
-        html[data-pa-theme="dark"] .pa-sinova-btn.is-filled{background:#21392b;border-color:#C9A227;color:#fff}
+        html[data-pa-theme="dark"] .pa-sinova-slot-wrap{border-color:#C9A227;background:#21392b}
+        html[data-pa-theme="dark"] .pa-sinova-btn.is-filled{background:#21392b;color:#fff}
         html[data-pa-theme="dark"] .pa-sinova-btn.is-filled .pa-sinova-btn-meta{color:#E5C158}
         html[data-pa-theme="dark"] .pa-sinova-btn.is-empty{background:#122018;border-color:#355241;color:#cbd5e1}
-        .pa-sinova-slot-wrap{position:relative;display:flex;flex-direction:column}
-        .pa-sinova-slot-wrap .pa-sinova-btn{flex:1}
-        .pa-doc-preview-trigger{position:absolute;top:7px;right:7px;min-height:28px;min-width:66px;padding:4px 10px;border-radius:999px;border:1px solid #056e4f;background:#ffffff;color:#056e4f;font-size:11px;font-weight:800;cursor:pointer;z-index:2;transition:background-color .15s ease,color .15s ease}
-        .pa-doc-preview-trigger:hover{background:#056e4f;color:#E5C158;border-color:#C9A227}
-        html[data-pa-theme="dark"] .pa-doc-preview-trigger{background:#022c22;color:#E5C158;border-color:#C9A227}
+        html[data-pa-theme="dark"] .pa-doc-preview-trigger{background:#022c22;color:#E5C158;border-top-color:#355241}
         .pa-preview-dialog{width:min(960px,95vw);max-width:95vw;padding:0;border:2px solid #C9A227;border-radius:16px;background:#ffffff;box-shadow:0 24px 60px rgba(0,0,0,.38);overflow:hidden}
         .pa-preview-dialog::backdrop{background:rgba(2,44,34,.72);backdrop-filter:blur(4px)}
         .pa-preview-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;background:linear-gradient(135deg,#043927,#056e4f);border-bottom:3px solid #C9A227;color:#ffffff}
@@ -1196,9 +1439,11 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
         </div>
         <div class="pa-preview-body"><iframe id="pa-preview-modal-frame" title="Pratinjau Dokumen PDF" src="about:blank" loading="lazy"></iframe></div>
     </dialog>
-    <script id="pa-sinova-hub-js">
+    <script id="pa-sinova-hub-js"<?php echo $nonceAttr; ?>>
         (function(){
             document.querySelectorAll('.pa-sinova-archive-wrap').forEach(function(wrap){
+                if(wrap.dataset.paBound === '1') return;
+                wrap.dataset.paBound = '1';
                 var btns = Array.prototype.slice.call(wrap.querySelectorAll('[data-pa-year-tab]'));
                 var panes = wrap.querySelectorAll('[data-pa-year-pane]');
                 function activateTab(btn){
@@ -1236,11 +1481,13 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
                 btn.addEventListener('click', function(){
                     var card = btn.closest('.pa-sinova-year-card');
                     if(!card) return;
-                    var dets = Array.prototype.slice.call(card.querySelectorAll('.pa-sinova-acc'));
+                    var dets = Array.prototype.slice.call(card.querySelectorAll('.pa-sinova-acc, .pa-sinova-q-acc'));
                     if(!dets.length) return;
                     var anyClosed = dets.some(function(d){ return !d.open; });
                     dets.forEach(function(d){ d.open = anyClosed; });
                     btn.textContent = anyClosed ? 'Lipat Semua' : 'Bentangkan Semua';
+                    btn.setAttribute('aria-expanded', anyClosed ? 'true' : 'false');
+                    btn.setAttribute('data-acc-toggle', anyClosed ? 'collapse' : 'expand');
                 });
             });
             var dlg = document.getElementById('pa-doc-preview-modal');
@@ -1272,6 +1519,7 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
             }
         })();
     </script>
+    <?php endif; ?>
     <?php
     return (string) ob_get_clean();
 });
@@ -1545,9 +1793,12 @@ function pa_sinova_wp_compliance_report(): array {
         'agenda-jadwal-persidangan' => 'jadwal',
         'statistik-perkara'         => 'statistik',
         'panggilan-ghaib'           => 'ghaib',
+        'wilayah-yurisdiksi'        => 'yurisdiksi',
     );
 
-    $curY  = (int) date('Y');
+    $curY  = (int) wp_date('Y');
+    $curM  = (int) wp_date('n');
+    $curQ  = (int) ceil($curM / 3);
     $specs = pa_sinova_compliance_criteria_specs();
 
     $items     = array();
@@ -1609,14 +1860,23 @@ function pa_sinova_wp_compliance_report(): array {
                 }
             } elseif ($mode === 'mod:monthly' || $mode === 'mod:quarterly') {
                 $curDocs = (int) ($st['years'][$curY] ?? 0);
-                if ($curDocs >= 3) {
+                $reqCur  = ($mode === 'mod:quarterly')
+                    ? max(1, min(2, $curQ))
+                    : ($curM <= 1 ? 1 : ($curM <= 3 ? 2 : 3));
+                $hasSurveyCardScores = ($slug === 'survei-pelayanan')
+                    && trim((string) ($cfg['home_survey_skm'] ?? '')) !== ''
+                    && trim((string) ($cfg['home_survey_spak'] ?? '')) !== ''
+                    && trim((string) ($cfg['home_survey_spkp'] ?? '')) !== '';
+                if ($curDocs >= $reqCur || ($curDocs >= 1 && $hasSurveyCardScores)) {
                     $status = 'lengkap';
                     $pts    = 10;
-                    $note   = "{$curDocs} dokumen periode {$curY} (total {$tot}).";
+                    $note   = $hasSurveyCardScores && $curDocs < $reqCur
+                        ? "{$curDocs} laporan triwulan {$curY} + indeks SKM/SPAK/SPKP aktif (total {$tot})."
+                        : "{$curDocs} dokumen periode {$curY} (total {$tot}).";
                 } else {
                     $status = 'perhatian';
                     $pts    = 5;
-                    $note   = "Baru {$curDocs} dokumen pada tahun {$curY} (total {$tot}).";
+                    $note   = "Baru {$curDocs} dokumen pada tahun {$curY} (target berjalan {$reqCur}, total {$tot}).";
                 }
             } else {
                 if ($hasCur) {
@@ -1680,8 +1940,12 @@ function pa_sinova_wp_compliance_report(): array {
                         $note   = 'Masih memakai bagan contoh (dummy); unggah bagan resmi di SINOVA Hub → Struktur Organisasi.';
                     }
                 } elseif ($recType !== '' && stripos($rawContent, '[pa_') !== false) {
-                    $recCnt = (int) ($recStats[$recType] ?? 0);
-                    if ($recCnt > 0) {
+                    $recCnt     = (int) ($recStats[$recType] ?? 0);
+                    $hasYurMap  = ($recType === 'yurisdiksi') && (
+                        trim((string) ($cfg['yurisdiksi_map_url'] ?? '')) !== ''
+                        || trim((string) ($cfg['yurisdiksi_map_image_url'] ?? '')) !== ''
+                    );
+                    if ($recCnt > 0 || $hasYurMap) {
                         $status   = 'lengkap';
                         $pts      = 10;
                         $sippPush    = ($recType === 'jadwal') ? (string) get_option('pa_sipp_last_push_at', '') : '';
@@ -1695,6 +1959,10 @@ function pa_sinova_wp_compliance_report(): array {
                             $note = "Dikirim otomatis dari SIPP ({$recCnt} entri · terakhir {$sippPush}).";
                         } elseif ($simtepaOk) {
                             $note = "Tersinkron SIMTEPA/SIKEP ({$recCnt} pegawai · terakhir {$simtepaStat['synced_at']}).";
+                        } elseif ($recType === 'yurisdiksi') {
+                            $note = $recCnt > 0
+                                ? "Wilayah yurisdiksi aktif ({$recCnt} wilayah terpublikasi" . ($hasYurMap ? ' + peta' : '') . ').'
+                                : 'Peta wilayah yurisdiksi aktif (lengkapi daftar kecamatan di Data Operasional).';
                         } else {
                             $note = "Halaman & data terstruktur aktif ({$recCnt} entri terpublikasi).";
                         }
@@ -1756,6 +2024,62 @@ function pa_sinova_wp_compliance_report(): array {
         'total'              => $tPct,
         'disabilitas_active' => ($disabPage instanceof WP_Post && $disabPage->post_status === 'publish'),
     );
+}
+
+/**
+ * Daftar lengkap seluruh 23 modul dokumen Transparansi & sub-laman pelengkap agar tidak ada yang tersembunyi dari Dashboard SINOVA.
+ */
+function pa_sinova_complementary_dashboard_modules(?array $docStats = null): array {
+    $catalog      = pa_sinova_module_catalog();
+    $criteriaSlugs = array();
+    foreach (pa_sinova_compliance_criteria_specs() as $sp) {
+        if (!empty($sp[3])) {
+            $criteriaSlugs[(string) $sp[3]] = (string) $sp[0];
+        }
+    }
+    if (!is_array($docStats) && isset($GLOBALS['wpdb']) && is_object($GLOBALS['wpdb']) && function_exists('pa_sinova_table_name')) {
+        $docStats = array();
+        $table    = pa_sinova_table_name();
+        $rows     = @$GLOBALS['wpdb']->get_results("SELECT page_slug, year FROM `{$table}` WHERE status = 'published'", ARRAY_A);
+        foreach ((array) $rows as $r) {
+            $s = (string) ($r['page_slug'] ?? '');
+            $y = (int) ($r['year'] ?? 0);
+            if ($s === '') {
+                continue;
+            }
+            $docStats[$s]['total']     = ($docStats[$s]['total'] ?? 0) + 1;
+            $docStats[$s]['years'][$y] = ($docStats[$s]['years'][$y] ?? 0) + 1;
+        }
+    }
+    $docStats = is_array($docStats) ? $docStats : array();
+    $curY     = (int) wp_date('Y');
+    $out      = array();
+
+    foreach ($catalog as $slug => $mod) {
+        $st       = $docStats[$slug] ?? array('total' => 0, 'years' => array());
+        $total    = (int) ($st['total'] ?? 0);
+        $curCount = (int) ($st['years'][$curY] ?? 0);
+        $pRaw     = $mod['periods'] ?? 'months';
+        $perType  = ($pRaw === 'months' || empty($pRaw))
+            ? 'Bulanan (4 Triwulan)'
+            : (in_array('TW1', (array) $pRaw, true) ? 'Triwulan' : (in_array('SEM1', (array) $pRaw, true) ? 'Semester' : 'Tahunan'));
+        $kritCode = $criteriaSlugs[$slug] ?? '';
+
+        $out[] = array(
+            'slug'          => (string) $slug,
+            'title'         => (string) ($mod['title'] ?? strtoupper($slug)),
+            'category'      => (string) ($mod['category'] ?? 'Transparansi'),
+            'period_label'  => $perType,
+            'criteria_code' => $kritCode,
+            'is_pelengkap'  => ($kritCode === ''),
+            'total_docs'    => $total,
+            'cur_year_docs' => $curCount,
+            'public_url'    => function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url((string) $slug) : home_url('/' . $slug . '/'),
+            'manage_url'    => admin_url('admin.php?page=pa-sinova-starter&tab=upload&view=slots&slot_slug=' . rawurlencode((string) $slug)),
+        );
+    }
+
+    return $out;
 }
 
 /**
@@ -2062,10 +2386,47 @@ function pa_sinova_render_admin_page(): void {
             if (!in_array($heroLayout, array('split', 'classic'), true)) {
                 $heroLayout = 'split';
             }
-            $heroPattern = sanitize_key((string) ($_POST['hero_pattern'] ?? ($cur['hero_pattern'] ?? 'islamic')));
-            if (!in_array($heroPattern, array('none', 'islamic', 'batik', 'songket'), true)) {
+            $heroPattern        = sanitize_key((string) ($_POST['hero_pattern'] ?? ($cur['hero_pattern'] ?? 'islamic')));
+            $validHeroPatterns  = function_exists('pa_sinova_hero_pattern_catalog') ? array_keys(pa_sinova_hero_pattern_catalog()) : array('none', 'islamic', 'batik', 'songket');
+            if (!in_array($heroPattern, $validHeroPatterns, true)) {
                 $heroPattern = 'islamic';
             }
+            $navbarStyle = sanitize_key((string) ($_POST['navbar_style'] ?? ($cur['navbar_style'] ?? 'classic')));
+            if (!in_array($navbarStyle, array('classic', 'ma_centered'), true)) {
+                $navbarStyle = 'classic';
+            }
+            $leaderDisplayMode = sanitize_key((string) ($_POST['leader_display_mode'] ?? ($cur['leader_display_mode'] ?? 'single')));
+            if (!in_array($leaderDisplayMode, array('single', 'coverflow_pimpinan', 'coverflow_pegawai'), true)) {
+                $leaderDisplayMode = 'single';
+            }
+            $leaderCoverflowLimit = max(3, min(15, (int) ($_POST['leader_coverflow_limit'] ?? ($cur['leader_coverflow_limit'] ?? 9))));
+
+            $allowedAnnTabs = array('satker', 'ghaib', 'ma', 'badilag', 'pta');
+            $rawAnnOrder    = isset($_POST['announcements_tab_order']) ? sanitize_text_field(wp_unslash((string) $_POST['announcements_tab_order'])) : (string) ($cur['announcements_tab_order'] ?? 'satker,ghaib,ma,badilag,pta');
+            $annOrderParts  = array_values(array_unique(array_intersect(array_map('sanitize_key', explode(',', $rawAnnOrder)), $allowedAnnTabs)));
+            foreach ($allowedAnnTabs as $ak) {
+                if (!in_array($ak, $annOrderParts, true)) {
+                    $annOrderParts[] = $ak;
+                }
+            }
+            $annTabOrder   = implode(',', $annOrderParts);
+            $annDefaultTab = sanitize_key((string) ($_POST['announcements_default_tab'] ?? ($cur['announcements_default_tab'] ?? 'auto')));
+            if (!in_array($annDefaultTab, array_merge(array('auto'), $allowedAnnTabs), true)) {
+                $annDefaultTab = 'auto';
+            }
+
+            $socialFeedEnabled = isset($_POST['social_feed_enabled']) ? (!empty($_POST['social_feed_enabled']) ? '1' : '0') : ((string) ($cur['social_feed_enabled'] ?? '0'));
+            $socialFeedTitle   = sanitize_text_field(wp_unslash((string) ($_POST['social_feed_title'] ?? ($cur['social_feed_title'] ?? 'Sorotan Media Sosial'))));
+            if ($socialFeedTitle === '') {
+                $socialFeedTitle = 'Sorotan Media Sosial';
+            }
+            $socialFeedCount   = max(2, min(8, (int) ($_POST['social_feed_count'] ?? ($cur['social_feed_count'] ?? 4))));
+            $socialFeedIgRss   = esc_url_raw(trim(wp_unslash((string) ($_POST['social_feed_ig_rss'] ?? ($cur['social_feed_ig_rss'] ?? '')))), array('https'));
+            $socialFeedYtIn    = trim(sanitize_text_field(wp_unslash((string) ($_POST['social_feed_yt_channel'] ?? ($cur['social_feed_yt_channel'] ?? '')))));
+            $socialFeedTtRss   = esc_url_raw(trim(wp_unslash((string) ($_POST['social_feed_tt_rss'] ?? ($cur['social_feed_tt_rss'] ?? '')))), array('https'));
+            $socialFeedFbRss   = esc_url_raw(trim(wp_unslash((string) ($_POST['social_feed_fb_rss'] ?? ($cur['social_feed_fb_rss'] ?? '')))), array('https'));
+            $socialFeedXRss    = esc_url_raw(trim(wp_unslash((string) ($_POST['social_feed_x_rss'] ?? ($cur['social_feed_x_rss'] ?? '')))), array('https'));
+            $socialFeedManual  = isset($_POST['social_feed_manual_items']) ? sanitize_textarea_field(wp_unslash((string) $_POST['social_feed_manual_items'])) : (string) ($cur['social_feed_manual_items'] ?? '');
             $cspMode = sanitize_key((string) ($_POST['csp_mode'] ?? ($cur['csp_mode'] ?? 'strict')));
             if (!in_array($cspMode, array('strict', 'compat', 'off'), true)) {
                 $cspMode = 'strict';
@@ -2205,6 +2566,20 @@ function pa_sinova_render_admin_page(): void {
                 'turnstile_secret_key'     => isset($_POST['turnstile_secret_key']) ? trim(sanitize_text_field(wp_unslash((string) $_POST['turnstile_secret_key']))) : (string) ($cur['turnstile_secret_key'] ?? ''),
                 'accent_palette'           => $palette,
                 'csp_mode'                 => isset($_POST['csp_mode']) ? $cspMode : ($cur['csp_mode'] ?? 'strict'),
+                'navbar_style'             => $navbarStyle,
+                'leader_display_mode'      => $leaderDisplayMode,
+                'leader_coverflow_limit'   => $leaderCoverflowLimit,
+                'announcements_tab_order'  => $annTabOrder,
+                'announcements_default_tab' => $annDefaultTab,
+                'social_feed_enabled'      => $socialFeedEnabled,
+                'social_feed_title'        => $socialFeedTitle,
+                'social_feed_count'        => $socialFeedCount,
+                'social_feed_ig_rss'       => $socialFeedIgRss,
+                'social_feed_yt_channel'   => $socialFeedYtIn,
+                'social_feed_tt_rss'       => $socialFeedTtRss,
+                'social_feed_fb_rss'       => $socialFeedFbRss,
+                'social_feed_x_rss'        => $socialFeedXRss,
+                'social_feed_manual_items' => $socialFeedManual,
                 'emergency_notice'         => sanitize_text_field(wp_unslash((string) ($_POST['emergency_notice'] ?? ''))),
                 'emergency_notice_url'     => esc_url_raw(wp_unslash((string) ($_POST['emergency_notice_url'] ?? ''))),
                 'siwas_url'                => esc_url_raw(wp_unslash((string) ($_POST['siwas_url'] ?? ($cur['siwas_url'] ?? '')))),
@@ -2427,6 +2802,9 @@ function pa_sinova_render_admin_page(): void {
             ));
             update_option('pa_sinova_starter_settings', $updated, false);
             pa_sinova_purge_html_cache_files();
+            if ($socialFeedEnabled === '1' && function_exists('pa_portal_refresh_social_feeds')) {
+                pa_portal_refresh_social_feeds(true);
+            }
             $notice = 'Desain & tata letak Beranda berhasil disimpan (cache HTML otomatis disegarkan).';
             if ($sippSlideWarn) {
                 $notice .= ' Catatan: URL Slide Jadwal Sidang SIPP wajib HTTPS dengan domain valid.';
@@ -2459,7 +2837,8 @@ function pa_sinova_render_admin_page(): void {
                 }
                 if (isset($_POST['hero_pattern'])) {
                     $hp = sanitize_key((string) wp_unslash($_POST['hero_pattern']));
-                    if (in_array($hp, array('none', 'islamic', 'batik', 'songket'), true)) {
+                    $validHp = function_exists('pa_sinova_hero_pattern_catalog') ? array_keys(pa_sinova_hero_pattern_catalog()) : array('none', 'islamic', 'batik', 'songket');
+                    if (in_array($hp, $validHp, true)) {
                         $patch['hero_pattern'] = $hp;
                     }
                 }
@@ -2537,7 +2916,7 @@ function pa_sinova_render_admin_page(): void {
             $defBlocks = !empty($presets['bento_v3']['blocks']) ? pa_sinova_sanitize_home_blocks($presets['bento_v3']['blocks']) : pa_sinova_default_home_blocks();
             update_option('pa_sinova_home_blocks', $defBlocks, false);
             pa_sinova_purge_html_cache_files();
-            $notice = 'Tata letak Beranda dikembalikan ke susunan rekomendasi v3.0 — Canopus (susunan sebelumnya otomatis dicadangkan).';
+            $notice = 'Tata letak Beranda dikembalikan ke susunan rekomendasi v3.1 — Canopus (susunan sebelumnya otomatis dicadangkan).';
         } elseif ($action === 'purge_html_cache' && current_user_can('pa_access_sinova_hub')) {
             pa_sinova_purge_html_cache_files();
             $notice = 'Cache HTML portal berhasil dibersihkan.';
@@ -2656,16 +3035,57 @@ function pa_sinova_render_admin_page(): void {
             $notice = $enabled === '1'
                 ? 'Auto-Sync Jadwal Sidang SIPP Web via WP-Cron (tiap 30 menit) berhasil diaktifkan.'
                 : 'Auto-Sync Jadwal Sidang SIPP Web via WP-Cron dinonaktifkan.';
+        } elseif ($action === 'refresh_social_feeds' && $requireAdmin()) {
+            $activeTab = 'settings';
+            $curSf     = pa_sinova_get_settings();
+            if (isset($_POST['social_feed_enabled']) || isset($_POST['social_feed_ig_rss']) || isset($_POST['social_feed_yt_channel'])) {
+                $curSf['social_feed_enabled']      = !empty($_POST['social_feed_enabled']) ? '1' : '0';
+                $sfT = sanitize_text_field(wp_unslash((string) ($_POST['social_feed_title'] ?? ($curSf['social_feed_title'] ?? 'Sorotan Media Sosial'))));
+                $curSf['social_feed_title']        = $sfT !== '' ? $sfT : 'Sorotan Media Sosial';
+                $curSf['social_feed_count']        = max(2, min(8, (int) ($_POST['social_feed_count'] ?? ($curSf['social_feed_count'] ?? 4))));
+                $curSf['social_feed_ig_rss']       = esc_url_raw(trim(wp_unslash((string) ($_POST['social_feed_ig_rss'] ?? ''))), array('https'));
+                $curSf['social_feed_yt_channel']   = trim(sanitize_text_field(wp_unslash((string) ($_POST['social_feed_yt_channel'] ?? ''))));
+                $curSf['social_feed_tt_rss']       = esc_url_raw(trim(wp_unslash((string) ($_POST['social_feed_tt_rss'] ?? ''))), array('https'));
+                $curSf['social_feed_fb_rss']       = esc_url_raw(trim(wp_unslash((string) ($_POST['social_feed_fb_rss'] ?? ''))), array('https'));
+                $curSf['social_feed_x_rss']        = esc_url_raw(trim(wp_unslash((string) ($_POST['social_feed_x_rss'] ?? ''))), array('https'));
+                $curSf['social_feed_manual_items'] = isset($_POST['social_feed_manual_items']) ? sanitize_textarea_field(wp_unslash((string) $_POST['social_feed_manual_items'])) : (string) ($curSf['social_feed_manual_items'] ?? '');
+                update_option('pa_sinova_starter_settings', $curSf, false);
+            }
+            if (function_exists('pa_portal_refresh_social_feeds')) {
+                $sfRes  = pa_portal_refresh_social_feeds(true);
+                $sfCnt  = count((array) ($sfRes['items'] ?? array()));
+                $notice = sprintf('Sinkronisasi Feed Media Sosial selesai (%d konten tersimpan dalam cache).', $sfCnt);
+                if (!empty($sfRes['errors'])) {
+                    $notice .= ' Catatan: ' . implode('; ', array_slice((array) $sfRes['errors'], 0, 2));
+                }
+            } else {
+                $notice = 'Gagal: Modul feed media sosial belum dimuat.';
+            }
         } elseif (($action === 'sync_simtepa' || $action === 'save_simtepa_settings') && in_array('data', $allowedTabs, true)) {
             $activeTab = 'data';
             $curCfg    = pa_sinova_get_settings();
             $simUrl    = esc_url_raw(trim(wp_unslash((string) ($_POST['simtepa_url'] ?? ($curCfg['simtepa_url'] ?? '')))));
-            $simTokIn  = trim(sanitize_text_field(wp_unslash((string) ($_POST['simtepa_token'] ?? ''))));
-            $simTok    = !empty($_POST['clear_simtepa_token']) ? '' : ($simTokIn !== '' ? $simTokIn : (string) ($curCfg['simtepa_token'] ?? ''));
-            $simAuto   = !empty($_POST['simtepa_autosync']) ? '1' : '0';
-            $curCfg['simtepa_url']      = $simUrl;
-            $curCfg['simtepa_token']    = $simTok;
-            $curCfg['simtepa_autosync'] = $simAuto;
+            $rawUrls   = isset($_POST['simtepa_urls']) ? sanitize_textarea_field(wp_unslash((string) $_POST['simtepa_urls'])) : (string) ($curCfg['simtepa_urls'] ?? '');
+            $cleanUrlLines = array();
+            foreach (preg_split('/[\r\n]+/', $rawUrls) ?: array() as $uLine) {
+                $uTrim = esc_url_raw(trim((string) $uLine), array('http', 'https'));
+                if ($uTrim !== '') {
+                    $cleanUrlLines[] = $uTrim;
+                }
+            }
+            $simUrlsJoined = implode("\n", array_values(array_unique($cleanUrlLines)));
+            if ($simUrl === '' && !empty($cleanUrlLines)) {
+                $simUrl = $cleanUrlLines[0];
+            }
+            $simTokIn    = trim(sanitize_text_field(wp_unslash((string) ($_POST['simtepa_token'] ?? ''))));
+            $simTok      = !empty($_POST['clear_simtepa_token']) ? '' : ($simTokIn !== '' ? $simTokIn : (string) ($curCfg['simtepa_token'] ?? ''));
+            $simAuto     = !empty($_POST['simtepa_autosync']) ? '1' : '0';
+            $simLeader   = !empty($_POST['simtepa_sync_leader']) ? '1' : '0';
+            $curCfg['simtepa_url']         = $simUrl;
+            $curCfg['simtepa_urls']        = $simUrlsJoined;
+            $curCfg['simtepa_token']       = $simTok;
+            $curCfg['simtepa_autosync']    = $simAuto;
+            $curCfg['simtepa_sync_leader'] = $simLeader;
             update_option('pa_sinova_starter_settings', $curCfg, false);
             if (function_exists('pa_portal_maybe_schedule_simtepa_sync')) {
                 pa_portal_maybe_schedule_simtepa_sync();
@@ -3374,12 +3794,12 @@ function pa_sinova_render_admin_page(): void {
             }
         } elseif ($action === 'telemetry_opt_in_dismiss' && $requireAdmin()) {
             $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
-            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'dashboard';
+            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'compliance';
             update_option('pa_sinova_telemetry_dismissed_ver', (string) PA_SINOVA_STARTER_VERSION, false);
             $notice = 'Ajakan Direktori Komunitas ditutup untuk versi ini (akan diingatkan kembali saat update versi berikutnya).';
         } elseif ($action === 'telemetry_opt_in_dismiss_forever' && $requireAdmin()) {
             $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
-            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'dashboard';
+            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'compliance';
             update_option('pa_sinova_telemetry_optout_forever', true, false);
             update_option('pa_sinova_telemetry_dismissed_ver', (string) PA_SINOVA_STARTER_VERSION, false);
             update_option('pa_sinova_telemetry_dismissed', true, false);
@@ -3924,6 +4344,9 @@ function pa_sinova_render_admin_page(): void {
             $pubItems[] = array('label' => 'Galeri Video', 'url' => $tabBaseUrl . 'data&rec_type=video', 'active' => ($activeTab === 'data' && $curRecType === 'video'), 'ico' => 'video');
             $pubItems[] = array('label' => 'Ucapan & Belasungkawa', 'url' => $tabBaseUrl . 'data&rec_type=ucapan', 'active' => ($activeTab === 'data' && $curRecType === 'ucapan'), 'ico' => 'heart');
         }
+        if ($isAdm) {
+            $pubItems[] = array('label' => 'Feed Media Sosial', 'url' => $tabBaseUrl . 'settings#pa-social-feed-section', 'active' => false, 'ico' => 'sparkles');
+        }
         $admNavGroups[] = array(
             'type'        => 'group',
             'group_label' => 'Publikasi',
@@ -3933,14 +4356,39 @@ function pa_sinova_render_admin_page(): void {
         );
     }
     if (in_array('upload', $allowedTabs, true)) {
+        $reqFilterCat = ($activeTab === 'upload' && isset($_GET['filter_cat'])) ? sanitize_key((string) $_GET['filter_cat']) : '';
+        $navDocItems  = array(
+            array('label' => 'Semua Arsip (23 Modul)', 'url' => $tabBaseUrl . 'upload', 'active' => ($activeTab === 'upload' && $reqFilterCat === ''), 'ico' => 'folder'),
+        );
+        $catNavDefs = array(
+            'keuangan'     => array('cat' => 'Keuangan & Anggaran',              'label' => 'Keuangan (LRA/Neraca/CALK/PNBP/DIPA/BMN)', 'ico' => 'chart'),
+            'sakip'        => array('cat' => 'Perencanaan & SAKIP',              'label' => 'Perencanaan & SAKIP (LKjIP/IKU/Renstra)',    'ico' => 'dash'),
+            'kepaniteraan' => array('cat' => 'Kepaniteraan & Biaya Perkara',     'label' => 'Kepaniteraan (LIPA 7/Sisa Panjar/Prodeo)',   'ico' => 'scale'),
+            'layanan'      => array('cat' => 'Layanan Publik, PPID & Kepatuhan', 'label' => 'PPID, Survei, LHKPN/LHKASN & MoU',           'ico' => 'users'),
+        );
+        foreach ($catNavDefs as $cKey => $cDef) {
+            $hasModInCat = false;
+            foreach ($uploadCatalog as $mCfg) {
+                if (($mCfg['category'] ?? '') === $cDef['cat']) {
+                    $hasModInCat = true;
+                    break;
+                }
+            }
+            if ($hasModInCat) {
+                $navDocItems[] = array(
+                    'label'  => $cDef['label'],
+                    'url'    => $tabBaseUrl . 'upload&view=table&filter_cat=' . $cKey,
+                    'active' => ($activeTab === 'upload' && $reqFilterCat === $cKey),
+                    'ico'    => $cDef['ico'],
+                );
+            }
+        }
         $admNavGroups[] = array(
-            'type'        => 'single',
-            'group_label' => 'Dokumen',
-            'label'       => 'Arsip Dokumen',
-            'url'         => $tabBaseUrl . 'upload',
-            'active'      => ($activeTab === 'upload'),
+            'type'        => 'group',
+            'group_label' => 'Transparansi & Arsip',
+            'label'       => 'Transparansi & Arsip',
             'ico'         => 'folder',
-            'badge'       => '',
+            'items'       => $navDocItems,
         );
     }
     if (in_array('data', $allowedTabs, true)) {
@@ -4094,12 +4542,12 @@ function pa_sinova_render_admin_page(): void {
                         <div class="pa-ver-hover-card" role="tooltip" aria-label="Ringkasan pembaruan versi">
                             <div class="pa-ver-hover-head">Baru di <?php echo esc_html(pa_sinova_format_version_label(PA_SINOVA_STARTER_VERSION)); ?></div>
                             <ul class="pa-ver-hover-list">
-                                <li>• Tata Letak 4 Zona + 3 Preset</li>
-                                <li>• Perbaikan Menu Mobile Kontras Tinggi</li>
-                                <li>• Fix Klik MA RI &amp; Badilag (CSP)</li>
-                                <li>• Slide Foto Hero + Ukuran Berita</li>
-                                <li>• RSS PTA + Pojok Artikel Hukum</li>
-                                <li>• 100% Aman Pengaturan Lama</li>
+                                <li>• Lipat Otomatis Tahun 2027 &amp; Triwulan</li>
+                                <li>• Dashboard 23 Modul Transparansi Lengkap</li>
+                                <li>• Coverflow 3D Pimpinan &amp; Navbar Gaya MA</li>
+                                <li>• 9 Latar Banner Gedung &amp; Feed Medsos</li>
+                                <li>• Berita Adaptif, Tab Artikel &amp; Ghaib</li>
+                                <li>• Live PTSP 7 Perkara Non-Blokir &amp; Cepat</li>
                             </ul>
                             <div class="pa-ver-hover-foot">
                                 <a href="<?php echo esc_url($ghCommitsUrl); ?>" target="_blank" rel="noopener noreferrer">Detail di GitHub ↗</a>
@@ -4124,7 +4572,7 @@ function pa_sinova_render_admin_page(): void {
                                     <?php endif; ?>
                                     <div style="margin-top:6px;font-size:11.5px;color:#64748b;display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                                         <span>Data &amp; tampilan aman · <a href="<?php echo esc_url($ghCommitsUrl); ?>" target="_blank" rel="noopener noreferrer" style="color:#056e4f;font-weight:700;">Detail di GitHub ↗</a></span>
-                                        <?php echo pa_sinova_info_tip('Terima kasih untuk PA Mimika, PA Talu, PA Muara Teweh, PA Bintuhan, PA Mojokerto, PA Sumedang, dan satker PA lainnya.', 'Kontributor satker'); ?>
+                                        <?php echo pa_sinova_info_tip(pa_sinova_community_credits_text(), 'Kontributor satker'); ?>
                                     </div>
                                 </div>
                                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -4251,7 +4699,7 @@ function pa_sinova_render_admin_page(): void {
             ?>
                 <div class="pa-adm-banner pa-adm-banner-info" id="pa-update-info-banner" style="background:linear-gradient(90deg,#ecfdf5 0%,#fffbeb 100%);border:1px solid #86efac;border-left:4px solid #056e4f;">
                     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1;">
-                        <span>✔ <strong>Berhasil diperbarui ke <?php echo esc_html(pa_sinova_format_version_label($rbTo)); ?></strong><?php echo ($rbFrom !== '' && $rbFrom !== '-' && $rbFrom !== $rbTo) ? (' (dari ' . esc_html(pa_sinova_format_version_label($rbFrom)) . ')') : ''; ?> · <a href="<?php echo esc_url($ghCommitsUrl); ?>" target="_blank" rel="noopener noreferrer" style="color:#056e4f;font-weight:700;">Detail di GitHub ↗</a> <?php echo pa_sinova_info_tip('Terima kasih untuk PA Jakarta Barat, PA Painan, PA Mimika, PA Talu, PA Muara Teweh, PA Bintuhan, PA Mojokerto, PA Sumedang, dan satker PA lainnya.', 'Kontributor ' . pa_sinova_format_version_label(PA_SINOVA_STARTER_VERSION)); ?></span>
+                        <span>✔ <strong>Berhasil diperbarui ke <?php echo esc_html(pa_sinova_format_version_label($rbTo)); ?></strong><?php echo ($rbFrom !== '' && $rbFrom !== '-' && $rbFrom !== $rbTo) ? (' (dari ' . esc_html(pa_sinova_format_version_label($rbFrom)) . ')') : ''; ?> · <a href="<?php echo esc_url($ghCommitsUrl); ?>" target="_blank" rel="noopener noreferrer" style="color:#056e4f;font-weight:700;">Detail di GitHub ↗</a> <?php echo pa_sinova_info_tip(pa_sinova_community_credits_text(), 'Kontributor ' . pa_sinova_format_version_label(PA_SINOVA_STARTER_VERSION)); ?></span>
                     </div>
                     <form method="post" style="margin:0;">
                         <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
@@ -4468,6 +4916,10 @@ function pa_sinova_render_admin_page(): void {
                     <span>Pilar 3 · Performa &amp; Keamanan</span>
                     <?php if ($p3Green) : ?><span class="pa-tab-ok-ico" title="100% Terpenuhi">✔</span><?php else : ?><span class="pa-tab-pct-pill"><?php echo esc_html((string) $audit['pilar3_pct']); ?>%</span><?php endif; ?>
                 </button>
+                <button type="button" role="tab" id="pa-dtab-mods" aria-controls="pa-dpanel-mods" aria-selected="false" tabindex="-1" class="pa-dash-tab" data-dash-tab="mods">
+                    <span>Transparansi &amp; 23 Modul</span>
+                    <span class="pa-tab-pct-pill"><?php echo esc_html((string) count(pa_sinova_module_catalog())); ?></span>
+                </button>
                 <?php if ($hasRecs) : ?>
                     <button type="button" role="tab" id="pa-dtab-rec" aria-controls="pa-dpanel-rec" aria-selected="false" tabindex="-1" class="pa-dash-tab" data-dash-tab="rec">
                         <span>Prioritas Perbaikan</span>
@@ -4538,6 +4990,75 @@ function pa_sinova_render_admin_page(): void {
                             <tr>
                                 <td style="width:28px;font-weight:900;color:<?php echo $chk['pass'] ? '#15803d' : '#b45309'; ?>;"><?php echo $chk['pass'] ? '✔' : '!'; ?></td>
                                 <td><strong><?php echo esc_html($chk['label']); ?></strong><?php echo pa_sinova_info_tip($chk['detail'], 'Detail ' . $chk['label']); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+
+            <?php $compMods = pa_sinova_complementary_dashboard_modules(); ?>
+            <div role="tabpanel" id="pa-dpanel-mods" aria-labelledby="pa-dtab-mods" data-dash-panel="mods" hidden style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:14px 16px;">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+                    <div>
+                        <h3 style="margin:0;color:#056e4f;">Seluruh 23 Modul Dokumen Transparansi &amp; Laman Pelengkap</h3>
+                        <p style="margin:4px 0 0;font-size:12px;color:#475569;">Menampilkan seluruh modul arsip yang hadir di menu publik (termasuk Neraca Keuangan, CALK, PNBP, BMN/Aset, LHKASN, Biaya Prodeo, Hak Kepaniteraan, dan MoU) lengkap dengan jumlah publikasi dan pintasan pengelolaan.</p>
+                    </div>
+                    <a href="<?php echo esc_url($tabBaseUrl . 'upload'); ?>" class="button button-primary button-small">Kelola Semua Arsip →</a>
+                </div>
+                <table class="widefat striped">
+                    <thead>
+                        <tr>
+                            <th>Modul Transparansi</th>
+                            <th>Bidang</th>
+                            <th style="width:130px;">Klasifikasi</th>
+                            <th style="width:120px;">Terpublikasi</th>
+                            <th style="width:190px;">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($compMods as $cm) :
+                            $hasDocs = ((int) $cm['total_docs'] > 0);
+                            $cmBg    = $hasDocs ? '#dcfce7;color:#166534' : '#f1f5f9;color:#475569';
+                        ?>
+                            <tr>
+                                <td>
+                                    <strong><?php echo esc_html($cm['title']); ?></strong><br>
+                                    <small style="color:#64748b;"><code>/<?php echo esc_html($cm['slug']); ?>/</code> · <?php echo esc_html($cm['period_label']); ?></small>
+                                </td>
+                                <td><span style="font-size:12px;color:#334155;font-weight:600;"><?php echo esc_html($cm['category']); ?></span></td>
+                                <td>
+                                    <?php if ($cm['is_pelengkap']) : ?>
+                                        <span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700;">Pelengkap Transparansi</span>
+                                    <?php else : ?>
+                                        <span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#ecfdf5;color:#065f46;font-size:11px;font-weight:700;">Kriteria <?php echo esc_html($cm['criteria_code']); ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <span style="display:inline-block;padding:3px 9px;border-radius:999px;font-weight:700;font-size:11.5px;background:<?php echo $cmBg; ?>;">
+                                        <?php echo esc_html((string) $cm['total_docs']); ?> dok<?php echo ((int) $cm['cur_year_docs'] > 0) ? esc_html(' (' . $cm['cur_year_docs'] . ' thn ini)') : ''; ?>
+                                    </span>
+                                </td>
+                                <td>
+                                    <a href="<?php echo esc_url($cm['public_url']); ?>" target="_blank" rel="noopener noreferrer" class="button button-small">Lihat Laman ↗</a>
+                                    <?php if (in_array('upload', $allowedTabs, true)) : ?>
+                                        <a href="<?php echo esc_url($cm['manage_url']); ?>" class="button button-small button-primary">Kelola</a>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php foreach (array(
+                            'zona-integritas'                => 'Zona Integritas (WBK / WBBM)',
+                            'informasi-tersedia-setiap-saat' => 'Daftar Informasi Publik (Setiap Saat)',
+                            'laporan-tahunan'                => 'Laporan Tahunan & Program Kerja',
+                        ) as $stSlug => $stTitle) :
+                            $stUrl = pa_sinova_resolve_page_url($stSlug);
+                        ?>
+                            <tr>
+                                <td><strong><?php echo esc_html($stTitle); ?></strong><br><small style="color:#64748b;"><code>/<?php echo esc_html($stSlug); ?>/</code> · Halaman Statis Resmi</small></td>
+                                <td><span style="font-size:12px;color:#334155;font-weight:600;">Transparansi</span></td>
+                                <td><span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#eff6ff;color:#1e40af;font-size:11px;font-weight:700;">Laman Transparansi</span></td>
+                                <td><span style="display:inline-block;padding:3px 9px;border-radius:999px;font-weight:700;font-size:11.5px;background:#ecfdf5;color:#065f46;">Aktif</span></td>
+                                <td><a href="<?php echo esc_url($stUrl); ?>" target="_blank" rel="noopener noreferrer" class="button button-small">Lihat Laman ↗</a></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -5193,7 +5714,7 @@ function pa_sinova_render_admin_page(): void {
                             <?php echo esc_html((string) ($slotModCfg['title'] ?? strtoupper($slotSlug))); ?> · Tahun <?php echo esc_html((string) $slotYear); ?>
                             <?php echo pa_sinova_info_tip('Klik "+ Upload" pada slot kosong untuk membuka form upload dengan Modul, Tahun, Sub-Kelompok & Periode sudah terisi otomatis.', 'Info Slot Modul'); ?>
                         </h2>
-                        <a href="<?php echo esc_url(home_url('/' . $slotSlug . '/')); ?>" target="_blank" rel="noopener noreferrer" class="button button-small">Lihat Halaman Publik ↗</a>
+                        <a href="<?php echo esc_url(function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url($slotSlug) : home_url('/' . $slotSlug . '/')); ?>" target="_blank" rel="noopener noreferrer" class="button button-small">Lihat Halaman Publik ↗</a>
                     </div>
 
                     <div class="pa-doc-cat-pills" aria-label="Pilih Bidang Modul">
@@ -5911,15 +6432,20 @@ function pa_sinova_render_admin_page(): void {
             $sippWebStatus   = function_exists('pa_portal_get_sipp_web_sync_status') ? pa_portal_get_sipp_web_sync_status() : array();
             $sippAutoOn      = (($cfg['sipp_web_autosync'] ?? '1') !== '0');
             $nextSippCron    = wp_next_scheduled('pa_sipp_web_cron_sync');
-            $simtepaStatus   = function_exists('pa_portal_get_simtepa_sync_status') ? pa_portal_get_simtepa_sync_status() : array();
-            $simtepaUrlNow   = trim((string) ($cfg['simtepa_url'] ?? ''));
-            $simtepaHasTok   = trim((string) ($cfg['simtepa_token'] ?? '')) !== '';
-            $simtepaAutoOn   = (($cfg['simtepa_autosync'] ?? '1') !== '0');
-            $nextSimCron     = wp_next_scheduled('pa_simtepa_cron_sync');
-            $simStCode       = (string) ($simtepaStatus['status'] ?? '');
-            $simBadgeBg      = '#f1f5f9';
-            $simBadgeClr     = '#334155';
-            $simBadgeTxt     = $simtepaUrlNow !== '' ? ($simtepaAutoOn ? 'WP-Cron Harian Aktif' : 'Manual Sync') : 'Siap Disinkronkan';
+            $simtepaStatus     = function_exists('pa_portal_get_simtepa_sync_status') ? pa_portal_get_simtepa_sync_status() : array();
+            $simtepaUrlNow     = trim((string) ($cfg['simtepa_url'] ?? ''));
+            $simtepaUrlsNow    = trim((string) ($cfg['simtepa_urls'] ?? ''));
+            if ($simtepaUrlsNow === '' && $simtepaUrlNow !== '') {
+                $simtepaUrlsNow = $simtepaUrlNow;
+            }
+            $simtepaHasTok     = trim((string) ($cfg['simtepa_token'] ?? '')) !== '';
+            $simtepaAutoOn     = (($cfg['simtepa_autosync'] ?? '1') !== '0');
+            $simtepaSyncLeader = (($cfg['simtepa_sync_leader'] ?? '0') === '1');
+            $nextSimCron       = wp_next_scheduled('pa_simtepa_cron_sync');
+            $simStCode         = (string) ($simtepaStatus['status'] ?? '');
+            $simBadgeBg        = '#f1f5f9';
+            $simBadgeClr       = '#334155';
+            $simBadgeTxt       = ($simtepaUrlsNow !== '' || $simtepaUrlNow !== '') ? ($simtepaAutoOn ? 'WP-Cron Harian Aktif' : 'Manual Sync') : 'Siap Disinkronkan';
             if ($simStCode === 'ok') {
                 $simBadgeBg  = '#ecfdf5';
                 $simBadgeClr = '#043927';
@@ -5975,24 +6501,34 @@ function pa_sinova_render_admin_page(): void {
 
                         <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" style="margin-bottom:14px;">
                             <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="simtepa_url" value="<?php echo esc_attr($simtepaUrlNow); ?>">
                             <table class="form-table" style="margin:0 0 10px;">
                                 <tr>
-                                    <th style="padding:6px 0;width:140px;">URL SIMTEPA / API</th>
-                                    <td style="padding:6px 0;"><input type="url" name="simtepa_url" class="regular-text" style="width:100%;" value="<?php echo esc_attr($simtepaUrlNow); ?>" placeholder="https://webservice.mahkamahagung.go.id/... atau URL JSON/HTML satker"></td>
+                                    <th style="padding:6px 0;width:155px;vertical-align:top;">Tautan SIMTEPA<br><small style="font-weight:400;color:#64748b;">1 tautan per baris</small></th>
+                                    <td style="padding:6px 0;">
+                                        <textarea name="simtepa_urls" rows="3" class="large-text" style="width:100%;font-family:monospace;font-size:12px;" placeholder="https://simtepa.mahkamahagung.go.id/share/profil_ketua/json/..."><?php echo esc_textarea($simtepaUrlsNow); ?></textarea>
+                                        <p class="description" style="margin:4px 0 0;font-size:11.5px;color:#475569;">
+                                            <strong>Plug &amp; Play:</strong> Tempel langsung tautan <code>/share/.../json/...</code> atau <code>/share/.../html/...</code> dari SIMTEPA MA RI (contoh profil Ketua, Wakil Ketua, Hakim, atau daftar pegawai — dapat beberapa baris sekaligus). Foto resmi &amp; riwayat pendidikan/pekerjaan otomatis diurai rapi.
+                                        </p>
+                                    </td>
                                 </tr>
                                 <tr>
                                     <th style="padding:6px 0;">Token API (Opsional)</th>
                                     <td style="padding:6px 0;">
-                                        <input type="password" name="simtepa_token" class="regular-text" style="width:100%;" value="" autocomplete="new-password" placeholder="<?php echo $simtepaHasTok ? 'Token tersimpan (kosongkan bila tetap)' : 'Opsional: isi Bearer/Token SIKEP/SIMTEPA bila diminta'; ?>">
+                                        <input type="password" name="simtepa_token" class="regular-text" style="width:100%;" value="" autocomplete="new-password" placeholder="<?php echo $simtepaHasTok ? 'Token tersimpan (kosongkan bila tetap)' : 'Kosongkan untuk tautan /share/ SIMTEPA publik'; ?>">
                                         <?php if ($simtepaHasTok) : ?>
                                             <label style="display:inline-flex;align-items:center;gap:5px;margin-top:4px;font-size:11.5px;color:#64748b;"><input type="checkbox" name="clear_simtepa_token" value="1"> Hapus token tersimpan</label>
                                         <?php endif; ?>
                                     </td>
                                 </tr>
                             </table>
-                            <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12.5px;font-weight:600;color:#0f172a;cursor:pointer;">
+                            <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:12.5px;font-weight:600;color:#0f172a;cursor:pointer;">
                                 <input type="checkbox" name="simtepa_autosync" value="1" <?php checked($simtepaAutoOn); ?>>
-                                Aktifkan Auto-Sync harian via WP-Cron (bila URL SIMTEPA diisi)
+                                Aktifkan Auto-Sync harian via WP-Cron (bila tautan SIMTEPA diisi)
+                            </label>
+                            <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12.5px;font-weight:600;color:#0f172a;cursor:pointer;">
+                                <input type="checkbox" name="simtepa_sync_leader" value="1" <?php checked($simtepaSyncLeader); ?>>
+                                Perbarui nama, jabatan &amp; foto Ketua PA pada blok Sambutan Beranda otomatis dari entri Ketua SIMTEPA
                             </label>
                             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                                 <button type="submit" name="pa_sinova_action" value="sync_simtepa" class="button button-primary">Simpan &amp; Sinkronkan SIMTEPA</button>
@@ -6691,7 +7227,7 @@ function pa_sinova_render_admin_page(): void {
                                     $code   = (string) $it['code'];
                                     $curMap = (isset($customMap[$code]) && is_array($customMap[$code])) ? $customMap[$code] : array();
                                     $curPid = (int) ($curMap['post_id'] ?? 0);
-                                    $curUrl = (string) ($customMap['custom_url'] ?? '');
+                                    $curUrl = (string) ($curMap['custom_url'] ?? '');
                                 ?>
                                     <tr>
                                         <td><strong><?php echo esc_html($code); ?></strong></td>
@@ -7213,12 +7749,11 @@ function pa_sinova_render_admin_page(): void {
                                 </select>
                             </div>
                             <div class="pa-dlg-field">
-                                <label for="pa-ed-hpattern">Motif Watermark Daerah</label>
+                                <label for="pa-ed-hpattern">Latar Belakang Banner Gedung</label>
                                 <select id="pa-ed-hpattern">
-                                    <option value="islamic">Geometris Islami</option>
-                                    <option value="batik">Ornamen Batik Kawung</option>
-                                    <option value="songket">Ornamen Tenun Songket</option>
-                                    <option value="none">Polos Minimalis</option>
+                                    <?php foreach ((function_exists('pa_sinova_hero_pattern_catalog') ? pa_sinova_hero_pattern_catalog() : array()) as $hpKey => $hpMeta) : ?>
+                                        <option value="<?php echo esc_attr($hpKey); ?>"><?php echo esc_html($hpMeta['label']); ?></option>
+                                    <?php endforeach; ?>
                                 </select>
                             </div>
                         </div>
@@ -7291,6 +7826,7 @@ function pa_sinova_render_admin_page(): void {
                             <input type="number" id="pa-ed-count" min="1" max="12" value="4">
                             <div id="pa-ed-count-presets" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;" hidden>
                                 <button type="button" class="button button-small pa-ed-cnt-pre" data-cnt="5">5 perkara</button>
+                                <button type="button" class="button button-small pa-ed-cnt-pre" data-cnt="7">7 perkara (Default)</button>
                                 <button type="button" class="button button-small pa-ed-cnt-pre" data-cnt="10">10 perkara</button>
                                 <button type="button" class="button button-small pa-ed-cnt-pre" data-cnt="15">15 perkara</button>
                                 <button type="button" class="button button-small pa-ed-cnt-pre" data-cnt="20">20 perkara</button>
@@ -7300,21 +7836,113 @@ function pa_sinova_render_admin_page(): void {
                     </div>
 
                     <div id="pa-ed-sec-news-opts" hidden>
+                        <?php
+                        $hubNewsCats = function_exists('get_categories')
+                            ? get_categories(array('hide_empty' => false, 'orderby' => 'name', 'order' => 'ASC'))
+                            : array();
+                        ?>
                         <div class="pa-dlg-grid4" style="grid-template-columns:1fr 1fr;">
                             <div class="pa-dlg-field">
-                                <label for="pa-ed-news-size">Ukuran Kartu Berita</label>
-                                <select id="pa-ed-news-size">
-                                    <option value="compact">Ringkas 16:9 (Direkomendasikan · Hemat Layar)</option>
-                                    <option value="normal">Standar Seimbang</option>
-                                    <option value="large">Besar Editorial (2 Kolom)</option>
+                                <label for="pa-ed-news-cat-sel">Pilih Kategori WordPress</label>
+                                <select id="pa-ed-news-cat-sel">
+                                    <option value="">— Semua / Filter Manual di Samping —</option>
+                                    <?php if (is_array($hubNewsCats)) :
+                                        foreach ($hubNewsCats as $hc) :
+                                            if (!is_object($hc)) continue; ?>
+                                            <option value="<?php echo esc_attr((string) $hc->slug); ?>"><?php echo esc_html((string) $hc->name . ' (' . (int) $hc->count . ')'); ?></option>
+                                        <?php endforeach;
+                                    endif; ?>
                                 </select>
                             </div>
                             <div class="pa-dlg-field">
-                                <label for="pa-ed-news-layout">Tata Letak Berita</label>
-                                <select id="pa-ed-news-layout">
-                                    <option value="grid">Grid Kartu Seragam</option>
-                                    <option value="bento">Bento (1 Sorotan Besar + Daftar Ringkas)</option>
+                                <label for="pa-ed-news-cat">Filter Slug / ID Kategori (pisah koma)</label>
+                                <input type="text" id="pa-ed-news-cat" placeholder="mis. berita, artikel atau kosong = semua">
+                            </div>
+                        </div>
+                        <div class="pa-dlg-grid4" style="grid-template-columns:1fr 1fr;margin-top:8px;">
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-news-exclude">Kecualikan Kategori (opsional)</label>
+                                <input type="text" id="pa-ed-news-exclude" placeholder="mis. pengumuman, arsip-lama">
+                            </div>
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-news-orderby">Urutkan Berdasarkan</label>
+                                <select id="pa-ed-news-orderby">
+                                    <option value="date">Terbaru (Tanggal Terbit)</option>
+                                    <option value="modified">Terakhir Diperbarui</option>
+                                    <option value="rand">Acak</option>
                                 </select>
+                            </div>
+                        </div>
+                        <div class="pa-dlg-grid4" style="grid-template-columns:1fr 1fr 1fr;margin-top:8px;">
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-news-size">Ukuran Kartu Berita</label>
+                                <select id="pa-ed-news-size">
+                                    <option value="auto">Otomatis Adaptif (Rekomendasi v3.1)</option>
+                                    <option value="compact">Ringkas 16:9 (Hemat Layar)</option>
+                                    <option value="normal">Standar Seimbang</option>
+                                    <option value="large">Besar Editorial</option>
+                                </select>
+                            </div>
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-news-cols">Kolom Maksimum</label>
+                                <select id="pa-ed-news-cols">
+                                    <option value="auto">Otomatis (Sesuai Jumlah Card)</option>
+                                    <option value="2">2 Kolom</option>
+                                    <option value="3">3 Kolom</option>
+                                    <option value="4">4 Kolom</option>
+                                </select>
+                            </div>
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-news-layout">Tata Letak</label>
+                                <select id="pa-ed-news-layout">
+                                    <option value="grid">Grid Kartu Adaptif</option>
+                                    <option value="bento">Bento (1 Sorotan + Daftar)</option>
+                                    <option value="magazine">Majalah (Sorotan Atas + Baris)</option>
+                                    <option value="list">Daftar Ringkas (List Vertikal)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;">
+                            <label style="font-size:12px;"><input type="checkbox" id="pa-ed-news-excerpt" value="1" checked> Tampilkan ringkasan singkat</label>
+                            <label style="font-size:12px;"><input type="checkbox" id="pa-ed-news-date" value="1" checked> Tampilkan tanggal terbit</label>
+                            <label style="font-size:12px;"><input type="checkbox" id="pa-ed-news-badge" value="1"> Tampilkan badge kategori</label>
+                            <label style="font-size:12px;"><input type="checkbox" id="pa-ed-news-more" value="1" checked> Tampilkan tautan Lihat Semua</label>
+                        </div>
+                    </div>
+
+                    <div id="pa-ed-sec-ann" hidden>
+                        <div class="pa-dlg-grid4" style="grid-template-columns:1fr 1fr;">
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-ann-default">Tab Aktif Pertama</label>
+                                <select id="pa-ed-ann-default">
+                                    <option value="auto">Otomatis (Tab Terisi Pertama)</option>
+                                    <option value="satker">Pengumuman Satker</option>
+                                    <option value="ghaib">Panggilan Ghaib</option>
+                                    <option value="ma">Mahkamah Agung RI</option>
+                                    <option value="badilag">Ditjen Badilag</option>
+                                    <option value="pta">PTA Wilayah</option>
+                                </select>
+                            </div>
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-ann-order">Urutan Tab (koma)</label>
+                                <input type="text" id="pa-ed-ann-order" placeholder="satker,ghaib,ma,badilag,pta">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="pa-ed-sec-cf" hidden>
+                        <div class="pa-dlg-grid4" style="grid-template-columns:1fr 1fr;">
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-cf-source">Sumber Profil Coverflow 3D</label>
+                                <select id="pa-ed-cf-source">
+                                    <option value="pimpinan">Pimpinan &amp; Pejabat Inti</option>
+                                    <option value="pegawai">Seluruh Pejabat &amp; Pegawai</option>
+                                    <option value="all">Semua Entri Kepegawaian</option>
+                                </select>
+                            </div>
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-cf-sub">Subjudul Seksi (Opsional)</label>
+                                <input type="text" id="pa-ed-cf-sub" placeholder="Pimpinan &amp; Aparatur Pengadilan Agama">
                             </div>
                         </div>
                     </div>
@@ -7334,15 +7962,20 @@ function pa_sinova_render_admin_page(): void {
                             <div class="pa-dlg-field">
                                 <label for="pa-ed-art-layout">Gaya Tampilan Pojok Edukasi / Artikel</label>
                                 <select id="pa-ed-art-layout">
+                                    <option value="tabs">Tab Kategori Artikel (Rekomendasi v3.1)</option>
                                     <option value="grid">Grid Kartu Edukasi (16:9)</option>
                                     <option value="editorial">Editorial (Sorotan Utama + Daftar)</option>
                                     <option value="guide">Panduan Praktis (Citizen-First)</option>
+                                    <option value="list">Daftar Ringkas Vertikal</option>
                                 </select>
                             </div>
                             <div class="pa-dlg-field">
                                 <label for="pa-ed-art-cat">Slug Kategori Pos (Opsional)</label>
-                                <input type="text" id="pa-ed-art-cat" placeholder="artikel,edukasi,opini">
+                                <input type="text" id="pa-ed-art-cat" placeholder="artikel,edukasi,opini,tulisan-hukum">
                             </div>
+                        </div>
+                        <div class="pa-dlg-field" style="margin-top:6px;">
+                            <label style="font-size:12px;"><input type="checkbox" id="pa-ed-art-fallback" value="1"> Izinkan tampilkan pos berita umum bila belum ada pos kategori artikel</label>
                         </div>
                     </div>
 
@@ -7613,7 +8246,7 @@ function pa_sinova_render_admin_page(): void {
                     document.getElementById('pa-ed-h').value = b.h;
                     document.getElementById('pa-grid-edit-title').textContent = 'Ubah: ' + (b.title || (catalog[b.type] ? catalog[b.type].label : b.type));
 
-                    ['pa-ed-sec-hero','pa-ed-sec-schedule','pa-ed-sec-survey','pa-ed-sec-count','pa-ed-sec-news-opts','pa-ed-sec-central','pa-ed-sec-articles','pa-ed-sec-custom','pa-ed-sec-iframe','pa-ed-sec-image','pa-ed-sec-slider','pa-ed-sec-cards'].forEach(function(sid){
+                    ['pa-ed-sec-hero','pa-ed-sec-schedule','pa-ed-sec-survey','pa-ed-sec-count','pa-ed-sec-news-opts','pa-ed-sec-ann','pa-ed-sec-cf','pa-ed-sec-central','pa-ed-sec-articles','pa-ed-sec-custom','pa-ed-sec-iframe','pa-ed-sec-image','pa-ed-sec-slider','pa-ed-sec-cards'].forEach(function(sid){
                         var el = document.getElementById(sid);
                         if (el) el.hidden = true;
                     });
@@ -7643,7 +8276,7 @@ function pa_sinova_render_admin_page(): void {
                         document.getElementById('pa-ed-skm').value  = globals.home_survey_skm || '';
                         document.getElementById('pa-ed-spak').value = globals.home_survey_spak || '';
                         document.getElementById('pa-ed-spkp').value = globals.home_survey_spkp || '';
-                    } else if (b.type === 'news' || b.type === 'announcements' || b.type === 'videos' || b.type === 'greetings' || b.type === 'dirput' || b.type === 'inovasi' || b.type === 'sipp_perkara' || b.type === 'central_feeds' || b.type === 'articles') {
+                    } else if (b.type === 'news' || b.type === 'category_posts' || b.type === 'announcements' || b.type === 'videos' || b.type === 'greetings' || b.type === 'dirput' || b.type === 'inovasi' || b.type === 'sipp_perkara' || b.type === 'central_feeds' || b.type === 'articles' || b.type === 'pimpinan_coverflow' || b.type === 'social_feed') {
                         document.getElementById('pa-ed-sec-count').hidden = false;
                         var cntInp = document.getElementById('pa-ed-count');
                         var cntLbl = document.getElementById('pa-ed-count-lbl');
@@ -7651,27 +8284,58 @@ function pa_sinova_render_admin_page(): void {
                         if (b.type === 'sipp_perkara') {
                             cntInp.min = '3';
                             cntInp.max = '25';
-                            cntInp.value = b.config.limit || b.config.count || 10;
-                            if (cntLbl) cntLbl.textContent = 'Jumlah Perkara Terbaru Ditampilkan (3–25)';
+                            cntInp.value = b.config.limit || b.config.count || 7;
+                            if (cntLbl) cntLbl.textContent = 'Jumlah Perkara Terbaru Ditampilkan (3–25, default 7)';
                             if (cntPre) cntPre.hidden = false;
                         } else {
                             cntInp.min = '1';
                             cntInp.max = '12';
-                            cntInp.value = b.config.count || b.config.limit || (b.type === 'dirput' ? 6 : (b.type === 'central_feeds' ? 3 : 4));
+                            var defCnt = (b.type === 'dirput' || b.type === 'articles') ? 6 : (b.type === 'central_feeds' ? 3 : (b.type === 'pimpinan_coverflow' ? 9 : 4));
+                            cntInp.value = b.config.count || b.config.limit || defCnt;
                             if (cntLbl) cntLbl.textContent = 'Jumlah Item Ditampilkan';
                             if (cntPre) cntPre.hidden = true;
                         }
-                        if (b.type === 'news') {
+                        if (b.type === 'news' || b.type === 'category_posts') {
                             document.getElementById('pa-ed-sec-news-opts').hidden = false;
-                            document.getElementById('pa-ed-news-size').value = b.config.card_size || 'normal';
+                            var catVal = b.config.category_slug || '';
+                            var catSel = document.getElementById('pa-ed-news-cat-sel');
+                            if (catSel) {
+                                catSel.value = catVal;
+                                if (!catSel.onchange) {
+                                    catSel.onchange = function(){
+                                        if (catSel.value) {
+                                            var catInp = document.getElementById('pa-ed-news-cat');
+                                            if (catInp) catInp.value = catSel.value;
+                                        }
+                                    };
+                                }
+                            }
+                            document.getElementById('pa-ed-news-cat').value = catVal;
+                            document.getElementById('pa-ed-news-exclude').value = b.config.exclude_cat || '';
+                            document.getElementById('pa-ed-news-orderby').value = b.config.orderby || 'date';
+                            document.getElementById('pa-ed-news-size').value = b.config.card_size || 'auto';
+                            document.getElementById('pa-ed-news-cols').value = b.config.columns || 'auto';
                             document.getElementById('pa-ed-news-layout').value = b.config.news_layout || 'grid';
+                            document.getElementById('pa-ed-news-excerpt').checked = (b.config.show_excerpt !== '0');
+                            document.getElementById('pa-ed-news-date').checked = (b.config.show_date !== '0');
+                            document.getElementById('pa-ed-news-badge').checked = (b.config.show_badge !== undefined ? b.config.show_badge === '1' : b.type === 'category_posts');
+                            document.getElementById('pa-ed-news-more').checked = (b.config.show_more !== '0');
+                        } else if (b.type === 'announcements') {
+                            document.getElementById('pa-ed-sec-ann').hidden = false;
+                            document.getElementById('pa-ed-ann-default').value = b.config.ann_default_tab || b.config.default_tab || 'auto';
+                            document.getElementById('pa-ed-ann-order').value = b.config.tab_order || 'satker,ghaib,ma,badilag,pta';
+                        } else if (b.type === 'pimpinan_coverflow') {
+                            document.getElementById('pa-ed-sec-cf').hidden = false;
+                            document.getElementById('pa-ed-cf-source').value = b.config.cf_source || 'pimpinan';
+                            document.getElementById('pa-ed-cf-sub').value = b.config.subtitle || '';
                         } else if (b.type === 'central_feeds') {
                             document.getElementById('pa-ed-sec-central').hidden = false;
                             document.getElementById('pa-ed-central-style').value = b.config.central_style || 'tabs';
                         } else if (b.type === 'articles') {
                             document.getElementById('pa-ed-sec-articles').hidden = false;
-                            document.getElementById('pa-ed-art-layout').value = b.config.article_layout || 'grid';
+                            document.getElementById('pa-ed-art-layout').value = b.config.article_layout || 'tabs';
                             document.getElementById('pa-ed-art-cat').value = b.config.article_cat || 'artikel,edukasi,opini,tulisan-hukum';
+                            document.getElementById('pa-ed-art-fallback').checked = (b.config.fallback_berita === '1');
                         }
                     } else if (b.type === 'custom') {
                         document.getElementById('pa-ed-sec-custom').hidden = false;
@@ -7936,10 +8600,10 @@ function pa_sinova_render_admin_page(): void {
                         globals.home_survey_skm    = document.getElementById('pa-ed-skm').value.trim();
                         globals.home_survey_spak   = document.getElementById('pa-ed-spak').value.trim();
                         globals.home_survey_spkp   = document.getElementById('pa-ed-spkp').value.trim();
-                    } else if (b.type === 'news' || b.type === 'announcements' || b.type === 'videos' || b.type === 'greetings' || b.type === 'dirput' || b.type === 'inovasi' || b.type === 'sipp_perkara' || b.type === 'central_feeds' || b.type === 'articles') {
+                    } else if (b.type === 'news' || b.type === 'category_posts' || b.type === 'announcements' || b.type === 'videos' || b.type === 'greetings' || b.type === 'dirput' || b.type === 'inovasi' || b.type === 'sipp_perkara' || b.type === 'central_feeds' || b.type === 'articles' || b.type === 'pimpinan_coverflow' || b.type === 'social_feed') {
                         var maxCnt = (b.type === 'sipp_perkara') ? 25 : 12;
                         var minCnt = (b.type === 'sipp_perkara') ? 3 : 1;
-                        var cnt = clamp(parseInt(document.getElementById('pa-ed-count').value, 10) || (b.type === 'sipp_perkara' ? 10 : 4), minCnt, maxCnt);
+                        var cnt = clamp(parseInt(document.getElementById('pa-ed-count').value, 10) || (b.type === 'sipp_perkara' ? 7 : 4), minCnt, maxCnt);
                         if (b.type === 'sipp_perkara') {
                             b.config.limit = cnt;
                             delete b.config.count;
@@ -7947,14 +8611,35 @@ function pa_sinova_render_admin_page(): void {
                             b.config.count = cnt;
                             b.config.limit = cnt;
                         }
-                        if (b.type === 'news') {
-                            b.config.card_size   = document.getElementById('pa-ed-news-size').value || 'normal';
-                            b.config.news_layout = document.getElementById('pa-ed-news-layout').value || 'grid';
+                        if (b.type === 'news' || b.type === 'category_posts') {
+                            b.config.category_slug = document.getElementById('pa-ed-news-cat').value.trim();
+                            b.config.exclude_cat   = document.getElementById('pa-ed-news-exclude').value.trim();
+                            b.config.orderby       = document.getElementById('pa-ed-news-orderby').value || 'date';
+                            b.config.card_size     = document.getElementById('pa-ed-news-size').value || 'auto';
+                            b.config.columns       = document.getElementById('pa-ed-news-cols').value || 'auto';
+                            b.config.news_layout   = document.getElementById('pa-ed-news-layout').value || 'grid';
+                            b.config.show_excerpt  = document.getElementById('pa-ed-news-excerpt').checked ? '1' : '0';
+                            b.config.show_date     = document.getElementById('pa-ed-news-date').checked ? '1' : '0';
+                            b.config.show_badge    = document.getElementById('pa-ed-news-badge').checked ? '1' : '0';
+                            b.config.show_more     = document.getElementById('pa-ed-news-more').checked ? '1' : '0';
+                        } else if (b.type === 'announcements') {
+                            var adt = document.getElementById('pa-ed-ann-default').value || 'auto';
+                            var aor = document.getElementById('pa-ed-ann-order').value.trim();
+                            b.config.ann_default_tab = adt;
+                            b.config.default_tab     = adt;
+                            if (aor) b.config.tab_order = aor;
+                            else delete b.config.tab_order;
+                        } else if (b.type === 'pimpinan_coverflow') {
+                            b.config.cf_source = document.getElementById('pa-ed-cf-source').value || 'pimpinan';
+                            var cfs = document.getElementById('pa-ed-cf-sub').value.trim();
+                            if (cfs) b.config.subtitle = cfs;
+                            else delete b.config.subtitle;
                         } else if (b.type === 'central_feeds') {
                             b.config.central_style = document.getElementById('pa-ed-central-style').value || 'tabs';
                         } else if (b.type === 'articles') {
-                            b.config.article_layout = document.getElementById('pa-ed-art-layout').value || 'grid';
-                            b.config.article_cat    = document.getElementById('pa-ed-art-cat').value.trim();
+                            b.config.article_layout  = document.getElementById('pa-ed-art-layout').value || 'tabs';
+                            b.config.article_cat     = document.getElementById('pa-ed-art-cat').value.trim();
+                            b.config.fallback_berita = document.getElementById('pa-ed-art-fallback').checked ? '1' : '0';
                         }
                     } else if (b.type === 'custom') {
                         b.config.embed_url = document.getElementById('pa-ed-embed').value.trim();
@@ -8095,11 +8780,17 @@ function pa_sinova_render_admin_page(): void {
                         var sub = document.createElement('div');
                         sub.className = 'pa-gb-sub';
                         var subExtra = '';
-                        if (b.type === 'sipp_perkara') subExtra = ' · ' + ((b.config && (b.config.limit || b.config.count)) || 10) + ' perkara';
-                        else if (b.type === 'news') subExtra = ' · ' + ((b.config && b.config.card_size === 'compact') ? 'Ringkas' : ((b.config && b.config.card_size === 'large') ? 'Besar' : 'Standar')) + ((b.config && b.config.news_layout === 'bento') ? ' · Bento' : '');
+                        if (b.type === 'sipp_perkara') subExtra = ' · ' + ((b.config && (b.config.limit || b.config.count)) || 7) + ' perkara';
+                        else if (b.type === 'news' || b.type === 'category_posts') {
+                            var catInfo = (b.config && b.config.category_slug) ? (' · Kategori: ' + b.config.category_slug) : '';
+                            var szInfo  = (b.config && b.config.card_size === 'compact') ? ' · Ringkas' : ((b.config && b.config.card_size === 'large') ? ' · Besar' : ((b.config && b.config.card_size === 'auto') ? ' · Adaptif' : ' · Standar'));
+                            var lyInfo  = (b.config && b.config.news_layout === 'bento') ? ' · Bento' : ((b.config && b.config.news_layout === 'magazine') ? ' · Majalah' : ((b.config && b.config.news_layout === 'list') ? ' · List' : ''));
+                            subExtra = catInfo + szInfo + lyInfo;
+                        }
                         else if (b.type === 'hero_slider' && b.config && Array.isArray(b.config.slides) && b.config.slides.length) subExtra = ' · ' + b.config.slides.length + ' slide';
                         else if (b.type === 'central_feeds') subExtra = ' · ' + ((b.config && b.config.central_style === 'tri_column') ? 'Kolom Sejajar' : 'Tab Ringkas');
-                        else if (b.type === 'articles') subExtra = ' · ' + ((b.config && b.config.article_layout) || 'grid');
+                        else if (b.type === 'articles') subExtra = ' · ' + ((b.config && b.config.article_layout) || 'tabs');
+                        else if (b.type === 'pimpinan_coverflow') subExtra = ' · ' + ((b.config && b.config.cf_source) || 'pimpinan');
                         sub.textContent = meta.label + subExtra;
                         tWrap.appendChild(tLine);
                         tWrap.appendChild(sub);
@@ -8323,17 +9014,22 @@ function pa_sinova_render_admin_page(): void {
                                     <option value="emerald_silver" <?php selected($cfg['accent_palette'] ?? 'gold', 'emerald_silver'); ?>>Hijau Zamrud &amp; Aksen Perak Modern (#043927 / #cbd5e1)</option>
                                 </select>
                             </td></tr>
-                            <tr><th>Gaya Hero &amp; Motif Daerah <?php echo pa_sinova_info_tip('Pilih gaya Hero Beranda (Split Modern menampilkan Foto Gedung satker di sisi kanan), motif watermark SVG ringan khas Nusantara, serta efek animasi scroll Beranda berbasis GPU yang ringan tanpa membebani server.', 'Info Hero & Motif'); ?></th><td>
+                            <tr><th>Gaya Bilah Navigasi (Header) <?php echo pa_sinova_info_tip('Pilih gaya navbar klasik 2-baris zamrud-emas (bawaan) atau gaya Mahkamah Agung RI (putih bersih dengan logo berada di tengah & menu terbagi kiri-kanan).', 'Info Gaya Navigasi'); ?></th><td>
+                                <select name="navbar_style" class="regular-text">
+                                    <option value="classic" <?php selected($cfg['navbar_style'] ?? 'classic', 'classic'); ?>>Klasik Zamrud-Emas 2 Baris (Bawaan PA SINOVA)</option>
+                                    <option value="ma_centered" <?php selected($cfg['navbar_style'] ?? 'classic', 'ma_centered'); ?>>Gaya Mahkamah Agung RI (Logo Tengah · Menu Terbagi Kiri-Kanan)</option>
+                                </select>
+                            </td></tr>
+                            <tr><th>Gaya Hero &amp; Latar Banner Gedung <?php echo pa_sinova_info_tip('Pilih gaya Hero Beranda (Split Modern menampilkan Foto Gedung satker di sisi kanan), 9 variasi latar arsitektural/ornamen di belakang gedung kantor tanpa berat, serta efek animasi scroll Beranda berbasis GPU.', 'Info Hero & Motif'); ?></th><td>
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                                     <select name="hero_layout" aria-label="Gaya Hero Beranda">
                                         <option value="split" <?php selected($cfg['hero_layout'] ?? 'split', 'split'); ?>>Hero Split Modern + Foto Gedung</option>
                                         <option value="classic" <?php selected($cfg['hero_layout'] ?? 'split', 'classic'); ?>>Hero Klasik Rata Tengah</option>
                                     </select>
-                                    <select name="hero_pattern" aria-label="Motif Watermark Daerah">
-                                        <option value="islamic" <?php selected($cfg['hero_pattern'] ?? 'islamic', 'islamic'); ?>>Motif Geometris Islami</option>
-                                        <option value="batik" <?php selected($cfg['hero_pattern'] ?? 'islamic', 'batik'); ?>>Ornamen Batik Kawung</option>
-                                        <option value="songket" <?php selected($cfg['hero_pattern'] ?? 'islamic', 'songket'); ?>>Ornamen Tenun / Songket</option>
-                                        <option value="none" <?php selected($cfg['hero_pattern'] ?? 'islamic', 'none'); ?>>Polos Minimalis</option>
+                                    <select name="hero_pattern" aria-label="Latar Belakang Banner Gedung">
+                                        <?php foreach ((function_exists('pa_sinova_hero_pattern_catalog') ? pa_sinova_hero_pattern_catalog() : array()) as $hpKey => $hpMeta) : ?>
+                                            <option value="<?php echo esc_attr($hpKey); ?>" <?php selected($cfg['hero_pattern'] ?? 'islamic', $hpKey); ?>><?php echo esc_html($hpMeta['label']); ?></option>
+                                        <?php endforeach; ?>
                                     </select>
                                     <select name="home_scroll_fx" aria-label="Efek Scroll Beranda">
                                         <option value="subtle" <?php selected($cfg['home_scroll_fx'] ?? 'subtle', 'subtle'); ?>>Halus &amp; Ringan — Parallax Hero + Muncul Lembut (Rekomendasi)</option>
@@ -8377,6 +9073,19 @@ function pa_sinova_render_admin_page(): void {
                                 <input type="text" name="leader_motto" class="regular-text" value="<?php echo esc_attr($cfg['leader_motto'] ?? 'Melayani dengan Integritas, Profesionalitas, dan Transparansi'); ?>" placeholder="Motto singkat pimpinan (opsional)">
                             </td></tr>
                             <tr><th>Sambutan Pimpinan</th><td><textarea name="leader_welcome" rows="3" class="large-text"><?php echo esc_textarea($cfg['leader_welcome']); ?></textarea></td></tr>
+                            <tr><th>Tampilan Profil Pimpinan Beranda <?php echo pa_sinova_info_tip('Selain kartu tunggal Ketua PA bawaan, satker dapat menampilkan jajaran pimpinan atau profil pegawai dengan galeri kartu Coverflow 3D interaktif ala situs resmi Mahkamah Agung RI (ringan, tanpa library eksternal).', 'Info Tampilan Pimpinan'); ?></th><td>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                    <select name="leader_display_mode" aria-label="Mode Tampilan Pimpinan">
+                                        <option value="single" <?php selected($cfg['leader_display_mode'] ?? 'single', 'single'); ?>>Kartu Tunggal Ketua PA (Bawaan)</option>
+                                        <option value="coverflow_pimpinan" <?php selected($cfg['leader_display_mode'] ?? 'single', 'coverflow_pimpinan'); ?>>Coverflow 3D Jajaran Pimpinan (Gaya MA RI)</option>
+                                        <option value="coverflow_pegawai" <?php selected($cfg['leader_display_mode'] ?? 'single', 'coverflow_pegawai'); ?>>Coverflow 3D Profil Pejabat &amp; Pegawai</option>
+                                    </select>
+                                    <label style="font-size:12px;color:#475569;">Maks. Kartu:
+                                        <input type="number" name="leader_coverflow_limit" min="3" max="15" value="<?php echo esc_attr((string) ($cfg['leader_coverflow_limit'] ?? 9)); ?>" style="width:70px;">
+                                    </label>
+                                </div>
+                                <p class="description" style="margin-top:4px;color:#64748b;">Data foto &amp; profil diambil otomatis dari menu <em>Kesekretariatan → Pejabat &amp; Pegawai</em> (mendukung sinkronisasi SIMTEPA).</p>
+                            </td></tr>
                             <tr><th>URL SIPP <?php echo pa_sinova_info_tip('Alamat SIPP Web publik satker (misal https://sipp.pa-sumedang.go.id/). Otomatis dipakai untuk tombol Penelusuran Perkara & Auto-Sync Jadwal Sidang (/list_jadwal_sidang) via WP-Cron.', 'Info URL SIPP'); ?></th><td><input type="url" name="sipp_url" class="regular-text" value="<?php echo esc_attr($cfg['sipp_url']); ?>" placeholder="https://sipp.pa-sumedang.go.id/"></td></tr>
                             <tr><th>URL Slide Jadwal Sidang SIPP <?php echo pa_sinova_info_tip('Tempel tautan Slide_sidang SIPP satker (HTTPS) untuk tampil sebagai panel jadwal sidang live di Beranda & izin frame-src otomatis.', 'Info slide SIPP'); ?></th><td><input type="url" name="sipp_slide_url" class="regular-text" value="<?php echo esc_attr($cfg['sipp_slide_url'] ?? ''); ?>" placeholder="https://sipp.pa-sumedang.go.id/Slide_sidang"></td></tr>
                             <tr><th>URL e-Court</th><td><input type="url" name="ecourt_url" class="regular-text" value="<?php echo esc_attr($cfg['ecourt_url']); ?>"></td></tr>
@@ -8484,6 +9193,49 @@ function pa_sinova_render_admin_page(): void {
                                 <input type="url" name="rss_badilag_url" class="regular-text" value="<?php echo esc_attr($cfg['rss_badilag_url'] ?? 'https://badilag.mahkamahagung.go.id/pengumuman-elektronik?format=feed&type=rss'); ?>" placeholder="URL RSS Ditjen Badilag" style="margin-bottom:4px;"><br>
                                 <input type="url" name="rss_pta_url" class="regular-text" value="<?php echo esc_attr($cfg['rss_pta_url'] ?? ''); ?>" placeholder="URL RSS PTA Wilayah (opsional, mis. https://pta-...go.id/?format=feed&type=rss)" style="margin-bottom:4px;"><br>
                                 <input type="text" name="rss_pta_label" class="regular-text" value="<?php echo esc_attr($cfg['rss_pta_label'] ?? 'PTA'); ?>" placeholder="Label Tab/Kartu PTA (mis. PTA Bengkulu / PTA Jakarta)">
+                            </td></tr>
+                            <tr><th>Urutan &amp; Tab Aktif Pengumuman <?php echo pa_sinova_info_tip('Atur urutan kemunculan tab pada blok Pengumuman & Panggilan Ghaib serta pilih tab mana yang aktif lebih dulu (Otomatis, Pengumuman Satker, Panggilan Ghaib, MA RI, Badilag, atau PTA).', 'Info Tab Pengumuman'); ?></th><td>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                    <select name="announcements_default_tab" aria-label="Tab Default Pengumuman">
+                                        <option value="auto" <?php selected($cfg['announcements_default_tab'] ?? 'auto', 'auto'); ?>>Otomatis (Tab Terisi Pertama)</option>
+                                        <option value="satker" <?php selected($cfg['announcements_default_tab'] ?? 'auto', 'satker'); ?>>Pengumuman Satker Aktif Pertama</option>
+                                        <option value="ghaib" <?php selected($cfg['announcements_default_tab'] ?? 'auto', 'ghaib'); ?>>Panggilan Ghaib Aktif Pertama</option>
+                                        <option value="ma" <?php selected($cfg['announcements_default_tab'] ?? 'auto', 'ma'); ?>>Mahkamah Agung RI Aktif Pertama</option>
+                                        <option value="badilag" <?php selected($cfg['announcements_default_tab'] ?? 'auto', 'badilag'); ?>>Ditjen Badilag Aktif Pertama</option>
+                                        <option value="pta" <?php selected($cfg['announcements_default_tab'] ?? 'auto', 'pta'); ?>>PTA Wilayah Aktif Pertama</option>
+                                    </select>
+                                    <input type="text" name="announcements_tab_order" class="regular-text" value="<?php echo esc_attr($cfg['announcements_tab_order'] ?? 'satker,ghaib,ma,badilag,pta'); ?>" placeholder="satker,ghaib,ma,badilag,pta" style="max-width:260px;">
+                                </div>
+                                <p class="description" style="margin-top:4px;color:#64748b;">Urutan yang didukung: <code>satker,ghaib,ma,badilag,pta</code> (pisahkan dengan koma).</p>
+                            </td></tr>
+                            <tr><th colspan="2" id="pa-social-feed-section" style="padding:14px 0 4px;border-bottom:1px solid #e2e8f0;color:#056e4f;font-size:13.5px;">Feed Media Sosial Ringan (Opsional — Foto + Caption Singkat, Tanpa Skrip Pihak Ketiga)</th></tr>
+                            <tr><th>Aktifkan Galeri Medsos <?php echo pa_sinova_info_tip('Opsional & ringan: diambil periodik di server (WP-Cron tiap 1 jam) sehingga aman dengan Strict CSP dan tidak memperlambat HP pengunjung.', 'Info Feed Media Sosial'); ?></th><td>
+                                <input type="hidden" name="social_feed_enabled" value="0">
+                                <label style="display:inline-flex;align-items:center;gap:6px;margin-bottom:8px;">
+                                    <input type="checkbox" name="social_feed_enabled" value="1" <?php checked(($cfg['social_feed_enabled'] ?? '0') === '1'); ?>>
+                                    Tampilkan seksi Galeri Media Sosial (gunakan blok <code>Sorotan Media Sosial</code> di Editor Beranda atau shortcode <code>[pa_social_feed]</code>)
+                                </label><br>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                    <input type="text" name="social_feed_title" class="regular-text" value="<?php echo esc_attr($cfg['social_feed_title'] ?? 'Sorotan Media Sosial'); ?>" placeholder="Judul Seksi (mis. Sorotan Media Sosial)">
+                                    <label style="font-size:12px;color:#475569;">Tampil:
+                                        <input type="number" name="social_feed_count" min="2" max="8" value="<?php echo esc_attr((string) ($cfg['social_feed_count'] ?? 4)); ?>" style="width:64px;"> kartu
+                                    </label>
+                                </div>
+                            </td></tr>
+                            <tr><th>Sumber Feed Instagram &amp; Lainnya <?php echo pa_sinova_info_tip('Cara termudah tanpa Meta API: gunakan tautan RSS/JSON publik gratis (mis. Behold.so untuk Instagram atau RSS.app / FetchRSS). Untuk YouTube cukup tempel ID Channel UC... (100% resmi tanpa API).', 'Info Cara Mudah Feed Medsos'); ?></th><td>
+                                <div style="display:flex;flex-direction:column;gap:6px;max-width:560px;">
+                                    <input type="url" name="social_feed_ig_rss" class="regular-text" style="width:100%;" value="<?php echo esc_attr($cfg['social_feed_ig_rss'] ?? ''); ?>" placeholder="Instagram RSS / Behold JSON URL (https://feeds.behold.so/... atau https://rss.app/feeds/...)">
+                                    <input type="text" name="social_feed_yt_channel" class="regular-text" style="width:100%;" value="<?php echo esc_attr($cfg['social_feed_yt_channel'] ?? ''); ?>" placeholder="YouTube Channel ID (mis. UCxxxx...) atau URL RSS YouTube (Tanpa API!)">
+                                    <input type="url" name="social_feed_tt_rss" class="regular-text" style="width:100%;" value="<?php echo esc_attr($cfg['social_feed_tt_rss'] ?? ''); ?>" placeholder="TikTok RSS/JSON URL (opsional)">
+                                    <input type="url" name="social_feed_fb_rss" class="regular-text" style="width:100%;" value="<?php echo esc_attr($cfg['social_feed_fb_rss'] ?? ''); ?>" placeholder="Facebook RSS/JSON URL (opsional)">
+                                    <input type="url" name="social_feed_x_rss" class="regular-text" style="width:100%;" value="<?php echo esc_attr($cfg['social_feed_x_rss'] ?? ''); ?>" placeholder="X / Twitter RSS/JSON URL (opsional)">
+                                    <label style="font-size:12px;font-weight:700;color:#334155;margin-top:4px;">Atau Entri Foto + Caption Manual (Alternatif Nol-Ketergantungan):</label>
+                                    <textarea name="social_feed_manual_items" rows="3" class="large-text" style="font-family:monospace;font-size:11.5px;" placeholder="Instagram | https://.../foto1.jpg | Kegiatan Sidang Terpadu PTSP Keliling | https://instagram.com/p/..."><?php echo esc_textarea($cfg['social_feed_manual_items'] ?? ''); ?></textarea>
+                                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                                        <span style="font-size:11.5px;color:#64748b;">Format manual 1 baris per konten: <code>Platform | URL Foto | Caption singkat | URL Postingan</code></span>
+                                        <button type="submit" name="pa_sinova_action" value="refresh_social_feeds" class="button button-secondary button-small">↻ Simpan &amp; Sinkronkan Feed Medsos</button>
+                                    </div>
+                                </div>
                             </td></tr>
                             <tr><th colspan="2" style="padding:16px 0 6px;border-bottom:2px solid #056e4f;color:#056e4f;font-size:14.5px;" id="pa-footer-section">Isi &amp; Tautan Footer (3 Kolom + Label) <?php echo pa_sinova_info_tip('Ubah judul kolom, tambah/edit/geser/hapus tautan di footer website, serta ubah label kontak & statistik pengunjung. Semua perubahan ikut tersimpan saat klik Simpan Identitas & Pengaturan di bawah.', 'Info Editor Footer'); ?></th></tr>
                             <tr>
@@ -8737,7 +9489,7 @@ function pa_sinova_render_admin_page(): void {
                             <span class="pa-sec-pill is-bad">&#9888; Tanda Tangan Rilis Tidak Valid</span>
                         <?php endif; ?>
                         <a href="<?php echo esc_url($ghLogUrl); ?>" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:#056e4f;text-decoration:none;">Detail di GitHub ↗</a>
-                        <?php echo pa_sinova_info_tip('Terima kasih untuk PA Mimika, PA Talu, PA Muara Teweh, PA Bintuhan, PA Mojokerto, PA Sumedang, serta satker PA lainnya.', 'Kontributor satker'); ?>
+                        <?php echo pa_sinova_info_tip(pa_sinova_community_credits_text(), 'Kontributor satker'); ?>
                         <?php if (!empty($ghUpd['error'])) : ?>
                             <span class="pa-sec-pill is-warn"><?php echo esc_html($ghUpd['error']); ?></span>
                         <?php endif; ?>

@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA — Content Studio (Auto-Beautifier, Custom HTML/CSS & Block Patterns)
  * Description: Mempercantik tampilan postingan & laman secara otomatis (tabel responsif, kartu PDF, daftar isi otomatis, lightbox, share WA, berita terkait), metabox Custom HTML/CSS ringan per post/laman + preset snippet, shortcode [pa_html_box], dan Gutenberg Block Patterns.
- * Version: 2.5.1
+ * Version: 3.1
  */
 
 defined('ABSPATH') || exit;
