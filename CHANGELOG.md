@@ -8,8 +8,25 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.1.1`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Coverflow 3D + YouTube Playlist tanpa API, Sidebar Artikel + Auto-TOC, Visual Builder Pro, Voice Reader Pro, Arsip 2027 Auto-Collapse |
+| **`v3.0 – v3.1.2`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Impor Excel Jadwal Sidang & LIPA 1/Statistik, Pengaturan Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.1.2] — Canopus (`build 20261208-1`) · Impor Excel Jadwal & LIPA 1, Jam PTSP, Warna/Transparansi Slider & Perbaikan Tata Letak
+
+### Ditambahkan
+- **Impor Excel Jadwal Sidang (`SINOVA Hub → Data Operasional → Jadwal Sidang`):** Mendukung unggah `.xlsx`, `.xls`, maupun `.csv` dengan pemetaan kolom fleksibel (`Tanggal`, `Jam`, `Nomor Perkara`, `Agenda Sidang`, `Ruang`), pilihan mode simpan (*perbarui tanggal yang sama*, *tambahkan saja*, atau *ganti seluruh jadwal*), serta unduhan template `.xlsx` siap pakai.
+- **Impor Excel Laporan Keadaan Perkara (LIPA 1) & Rekap Statistik (`SINOVA Hub → Data Operasional → Statistik Perkara`):** Membaca langsung ekspor `Cetak Excel` LIPA 1 SIPP (`.xls`) maupun rekap bulanan `.xlsx`/`.csv`, menghitung otomatis `Sisa Lalu`, `Diterima`, `Beban`, `Diputus` (berdasarkan tanggal putus pada periode laporan), `Sisa Akhir`, komposisi perkara (`Pdt.G`/`Pdt.P` & kode perkara), serta komposisi jenis putusan—tanpa mengubah fitur input manual lama—dilengkapi contoh format dummy dan template unduhan `.xls`/`.xlsx`.
+- **Pengaturan Jam Layanan PTSP, Istirahat, Shalat Jumat & Zona Waktu (`SINOVA Hub → Identitas & Pengaturan → Identitas & Pimpinan`):** Mengatur jam buka/tutup Senin–Kamis & Jumat, jam istirahat, jam istirahat/Shalat Jumat beserta labelnya, serta zona waktu (`WIB`/`WITA`/`WIT`); status indikator Topbar menampilkan `PTSP Buka`, `Istirahat PTSP` / `Shalat Jumat`, dan `PTSP Tutup` secara real-time sekaligus memperbarui kartu Maklumat Pelayanan.
+- **Pengaturan Warna Kustom & Transparansi Lapisan Slider Utama (`SINOVA Hub → Tampilan & Hero` & dialog Edit Hero):** Mengatur tingkat transparansi (0–95%) dan warna lapisan slider utama, serta opsi warna utama/aksen kustom satker dengan bawaan tetap sesuai palet standar Ditjen Badilag.
+
+### Diperbaiki
+- **Penataan Ulang Mega-Menu Formal & Sub-Menu Bertingkat Lipat-Buka (`pa-ui-performance-a11y.php`):** Sub-menu bertingkat (tingkat 3 hingga tingkat 4) kini terlipat rapi secara bawaan dan terbuka halus berbasis CSS saat disorot (*hover*), difokuskan (*Tab*), atau diklik tanpa peregangan kotak kosong; panel menu menyesuaikan lebar secara proporsional (`xs`/`sm`/`md`/`lg`) dan menambat ke pemicu untuk daftar ringkas (1–8 item).
+- **Perbaikan Navbar Logo Tengah & Menu Padat (`ma_centered`):** Menghilangkan kebocoran logo bawaan Astra di Above Header/Branding saat mode logo tengah aktif, mendukung penempatan menu di kolom tengah Astra Header Builder, mengambil resolusi logo `srcset` yang tajam, menyesuaikan kerapatan otomatis untuk menu berisi 8–10+ tautan utama, serta memperbaiki pembacaan `--pa-mega-shift` agar panel tidak terpotong di tepi layar.
+- **Penghapusan Ruang Kosong Jadwal Sidang Live SIPP & Statistik Perkara:** Penyesuaian tinggi proporsional iframe Live SIPP (`fitOneWrap`), penghapusan peregangan tinggi kosong pada slot grid Beranda (`align-self: start`), serta penambahan ringkasan kaki pada panel Statistik Perkara.
+- **Pengurutan Bulan Numerik & Rincian Statistik:** Memperbaiki pengurutan bulan berbentuk angka polos (`10`, `11`) pada `pa_portal_statistik_period_info()` serta menyempurnakan tampilan rincian jenis perkara & putusan.
+- **Tombol Panah Slider Editorial, Cache CSS & Mode Adopsi:** Mengunci dimensi lingkaran tombol panah dan titik slider agar tidak terdistorsi gaya tombol tema, mendasarkan hash cache CSS/JS pada isi terkompilasi, menyesuaikan cap waktu `WIB`/`WITA`/`WIT` di seluruh modul, serta mencegah duplikasi dock aksesibilitas/tautan sematan saat Mode Adopsi situs lama aktif.
 
 ---
 

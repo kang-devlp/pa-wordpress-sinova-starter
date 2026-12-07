@@ -134,7 +134,7 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
                     'ok'         => true,
                     'url'        => $targetUrl,
                     'items'      => array_slice((array) $persisted['items'], 0, max(1, $limit)),
-                    'fetched_at' => (string) ($persisted['fetched_at'] ?? wp_date('d M Y H:i') . ' WIB'),
+                    'fetched_at' => (string) ($persisted['fetched_at'] ?? (function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : wp_date('d M Y H:i') . ' WIB')),
                     'pending'    => !get_transient($errKey),
                     'stale'      => true,
                     'error'      => '',
@@ -175,13 +175,13 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
                 set_transient($cacheKey, array_merge($fallback, array('items' => (array) $persisted['items'])), 5 * MINUTE_IN_SECONDS);
                 return $fallback;
             }
-            return array('ok' => false, 'url' => $targetUrl, 'items' => array(), 'fetched_at' => wp_date('d M Y H:i') . ' WIB', 'pending' => false, 'error' => 'SIPP Web tidak dapat dijangkau sementara.');
+            return array('ok' => false, 'url' => $targetUrl, 'items' => array(), 'fetched_at' => (function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : wp_date('d M Y H:i') . ' WIB'), 'pending' => false, 'error' => 'SIPP Web tidak dapat dijangkau sementara.');
         }
 
         $code  = (int) wp_remote_retrieve_response_code($resp);
         $body  = (string) wp_remote_retrieve_body($resp);
         $items = ($code >= 200 && $code < 400) ? pa_sipp_list_perkara_parse_html($body, $baseUrl, 50) : array();
-        $nowWib = wp_date('d M Y H:i') . ' WIB';
+        $nowWib = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : (wp_date('d M Y H:i') . ' WIB');
 
         if (!empty($items)) {
             delete_transient($errKey);

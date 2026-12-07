@@ -219,7 +219,12 @@ add_action('wp_loaded', static function () {
         if ($email !== '') {
             echo "- Email Resmi: {$email}\n";
         }
-        echo "- Jam Layanan PTSP: Senin–Kamis 08.00–16.30 {$tzZone} | Jumat 08.00–17.00 {$tzZone}\n\n";
+        if (function_exists('pa_sinova_ptsp_schedule')) {
+            $ptspInfo = pa_sinova_ptsp_schedule($cfg);
+            echo "- Jam Layanan PTSP: Senin–Kamis {$ptspInfo['mon_thu_text']} | Jumat {$ptspInfo['fri_text']}\n\n";
+        } else {
+            echo "- Jam Layanan PTSP: Senin–Kamis 08.00–16.30 {$tzZone} | Jumat 08.00–17.00 {$tzZone}\n\n";
+        }
         echo "## Layanan Publik Utama\n";
         $services = array(
             'Jadwal Sidang & SIPP'      => 'agenda-jadwal-persidangan',
@@ -1368,7 +1373,7 @@ function pa_sinova_github_check_update(bool $forceRefresh = false): array {
             'current'    => $current,
             'latest'     => $current,
             'has_update' => false,
-            'checked_at' => wp_date('d M Y H:i') . ' WIB',
+            'checked_at' => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : (wp_date('d M Y H:i') . ' WIB'),
             'error'      => 'Gagal menghubungi GitHub: ' . $resp->get_error_message(),
         );
         set_transient($tKey, $errOut, 30 * MINUTE_IN_SECONDS);
@@ -1382,7 +1387,7 @@ function pa_sinova_github_check_update(bool $forceRefresh = false): array {
             'current'    => $current,
             'latest'     => $current,
             'has_update' => false,
-            'checked_at' => wp_date('d M Y H:i') . ' WIB',
+            'checked_at' => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : (wp_date('d M Y H:i') . ' WIB'),
             'error'      => 'Manifest version.json tidak ditemukan di repositori GitHub (HTTP ' . $code . ').',
         );
         set_transient($tKey, $errOut, 30 * MINUTE_IN_SECONDS);
@@ -1421,7 +1426,7 @@ function pa_sinova_github_check_update(bool $forceRefresh = false): array {
         'signature_ed25519' => trim((string) ($body['signature_ed25519'] ?? '')),
         'signed_at'         => sanitize_text_field((string) ($body['signed_at'] ?? '')),
         'sig_status'        => $sigStatus,
-        'checked_at'        => wp_date('d M Y H:i') . ' WIB',
+        'checked_at'        => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : (wp_date('d M Y H:i') . ' WIB'),
         'error'             => '',
     );
     set_transient($tKey, $out, 6 * HOUR_IN_SECONDS);
@@ -1550,7 +1555,7 @@ function pa_sinova_github_apply_update(): array {
             update_option('pa_sinova_last_update_backup', array(
                 'from_version' => PA_SINOVA_STARTER_VERSION,
                 'to_version'   => (string) $check['latest'],
-                'at'           => wp_date('d/m/Y H:i') . ' WIB',
+                'at'           => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d/m/Y H:i') : (wp_date('d/m/Y H:i') . ' WIB'),
                 'dismissed'    => false,
                 'files'        => $backupMap,
             ), false);

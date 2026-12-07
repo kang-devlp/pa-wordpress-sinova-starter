@@ -1275,18 +1275,19 @@ function pa_portal_seed_sample_records(): void {
         return;
     }
 
-    $now   = current_time('mysql');
-    $today = wp_date('Y-m-d');
-    $seeds = array(
+    $now     = current_time('mysql');
+    $today   = wp_date('Y-m-d');
+    $tzZone  = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
+    $seeds   = array(
         // Pegawai (4 contoh posisi resmi satker)
         array('pegawai', 'Dr. H. Ahmad Contoh, S.H., M.H.', 'Ketua Pengadilan Agama', 'Pimpinan', null, array('nip' => '19700101 199503 1 001', 'gol' => 'Pembina Utama Muda (IV/c)', 'edu' => 'S3 Ilmu Hukum'), 1),
         array('pegawai', 'Dra. Hj. Siti Amanah, M.H.', 'Wakil Ketua Pengadilan Agama', 'Pimpinan', null, array('nip' => '19720512 199803 2 002', 'gol' => 'Pembina Tk. I (IV/b)', 'edu' => 'S2 Hukum Islam'), 2),
         array('pegawai', 'H. Budi Santoso, S.Ag., M.H.', 'Panitera Pengadilan Agama', 'Kepaniteraan', null, array('nip' => '19750817 200003 1 003', 'gol' => 'Pembina Tk. I (IV/b)', 'edu' => 'S2 Ilmu Hukum'), 3),
         array('pegawai', 'Rina Kartika, S.E., M.M.', 'Sekretaris Pengadilan Agama', 'Kesekretariatan', null, array('nip' => '19800321 200604 2 004', 'gol' => 'Pembina (IV/a)', 'edu' => 'S2 Manajemen'), 4),
         // Jadwal Sidang (3 contoh)
-        array('jadwal', '0101/Pdt.G/2026/PA.Cth', 'Sidang Pertama / Mediasi', 'Ruang Sidang Utama', $today, array('jam' => '09.00 WIB'), 1),
-        array('jadwal', '0118/Pdt.G/2026/PA.Cth', 'Pemeriksaan Saksi', 'Ruang Sidang II', $today, array('jam' => '09.30 WIB'), 2),
-        array('jadwal', '0042/Pdt.P/2026/PA.Cth', 'Pembacaan Penetapan', 'Ruang Sidang I', $today, array('jam' => '10.30 WIB'), 3),
+        array('jadwal', '0101/Pdt.G/2026/PA.Cth', 'Sidang Pertama / Mediasi', 'Ruang Sidang Utama', $today, array('jam' => '09.00 ' . $tzZone), 1),
+        array('jadwal', '0118/Pdt.G/2026/PA.Cth', 'Pemeriksaan Saksi', 'Ruang Sidang II', $today, array('jam' => '09.30 ' . $tzZone), 2),
+        array('jadwal', '0042/Pdt.P/2026/PA.Cth', 'Pembacaan Penetapan', 'Ruang Sidang I', $today, array('jam' => '10.30 ' . $tzZone), 3),
         // Panggilan Ghaib (2 contoh)
         array('ghaib', '0214/Pdt.G/2026/PA.Cth', 'Pihak Tergugat (Alamat Tidak Diketahui)', 'Sidang I · Pasal 27 PP 9/1975', wp_date('Y-m-d', time() + 14 * 86400), array('pihak' => 'Sdr. Fulan bin Contoh', 'doc_url' => ''), 1),
         array('ghaib', '0229/Pdt.G/2026/PA.Cth', 'Pihak Termohon (Alamat Tidak Diketahui)', 'Sidang I · Pasal 27 PP 9/1975', wp_date('Y-m-d', time() + 21 * 86400), array('pihak' => 'Sdri. Fulana binti Contoh', 'doc_url' => ''), 2),
@@ -1431,6 +1432,9 @@ function pa_portal_statistik_period_info(array $row): array {
     }
     if ($month === 0 && preg_match('/\b(1[0-2]|0?[1-9])\s*[-\/]\s*(?:19|20)\d{2}\b/', $title, $mm)) {
         $month = (int) $mm[1];
+    }
+    if ($month === 0 && preg_match('/^(?:bulan\s*)?(1[0-2]|0?[1-9])(?:\s+(?:19|20)\d{2})?$/i', $title, $bm)) {
+        $month = (int) $bm[1];
     }
     if ($month === 0 && preg_match('/^(?:19|20)\d{2}-(\d{2})/', $ev, $em)) {
         $month = (int) $em[1];
@@ -2103,7 +2107,7 @@ function pa_portal_sync_simtepa_remote(bool $manual = false): array {
     $urls     = array_values(array_unique($rawList));
     $url      = $urls[0] ?? '';
     $token    = trim((string) ($cfg['simtepa_token'] ?? ''));
-    $nowLabel = wp_date('d-m-Y H:i') . ' WIB';
+    $nowLabel = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' WIB');
 
     if (empty($urls)) {
         $payload = array(
@@ -2424,14 +2428,15 @@ function pa_portal_fetch_sipp_hearings_today(): array {
                 if ($stmt) {
                     mysqli_stmt_bind_param($stmt, 's', $today);
                     if (@mysqli_stmt_execute($stmt)) {
-                        $res = mysqli_stmt_get_result($stmt);
+                        $res    = mysqli_stmt_get_result($stmt);
+                        $tzZone = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
                         while ($res && ($row = mysqli_fetch_assoc($res))) {
                             $out[] = array(
                                 'title'      => (string) ($row['nomor'] ?? ''),
                                 'subtitle'   => (string) ($row['agenda'] ?? ''),
                                 'category'   => (string) ($row['ruang'] ?? '-'),
                                 'event_date' => $today,
-                                'jam'        => ((string) ($row['jam'] ?? '')) . ' WIB',
+                                'jam'        => ((string) ($row['jam'] ?? '')) . ' ' . $tzZone,
                             );
                         }
                     }
@@ -2715,13 +2720,14 @@ function pa_portal_parse_sipp_web_html(string $html, string $baseUrl = '', int $
                 continue;
             }
 
+            $tzZone    = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
             $eventDate = pa_portal_parse_id_schedule_date($tanggal);
             if ($jam === '' && preg_match('/\b(\d{1,2}[:.]\d{2})\b/', $tanggal . ' ' . $agenda, $jm)) {
-                $jam = $jm[1] . ' WIB';
+                $jam = $jm[1] . ' ' . $tzZone;
             }
-            $jam = sanitize_text_field($jam !== '' ? $jam : '09.00 WIB');
+            $jam = sanitize_text_field($jam !== '' ? $jam : ('09.00 ' . $tzZone));
             if ($jam !== '' && stripos($jam, 'WI') === false && preg_match('/\d{1,2}[:.]\d{2}/', $jam)) {
-                $jam .= ' WIB';
+                $jam .= ' ' . $tzZone;
             }
 
             $agenda = sanitize_text_field($agenda !== '' ? $agenda : 'Persidangan');
@@ -2796,7 +2802,8 @@ function pa_portal_get_sipp_web_sync_status(): array {
 
 function pa_portal_sync_sipp_web_schedule(bool $manual = false, string $overrideUrl = ''): array {
     $resolved = pa_portal_sipp_resolve_schedule_urls($overrideUrl);
-    $nowLabel = wp_date('d-m-Y H:i') . ' WIB';
+    $tzZone   = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
+    $nowLabel = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' ' . $tzZone);
 
     if (empty($resolved['valid'])) {
         $payload = array(
@@ -2860,7 +2867,7 @@ function pa_portal_sync_sipp_web_schedule(bool $manual = false, string $override
         $sort     = 1;
         foreach ((array) $parsedBest['items'] as $it) {
             $meta = array(
-                'jam'    => (string) ($it['jam'] ?? '09.00 WIB'),
+                'jam'    => (string) ($it['jam'] ?? ('09.00 ' . $tzZone)),
                 'source' => 'sipp_web',
             );
             if (!empty($it['detail_url'])) {
@@ -2998,6 +3005,8 @@ add_shortcode('pa_jadwal_sidang', static function () {
     if (empty($sippRows)) {
         $hasSippWeb  = false;
         $hasSippPush = false;
+        $hasExcel    = false;
+        $tzZone      = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
         foreach (pa_portal_get_records('jadwal', 100) as $r) {
             $meta = json_decode((string) ($r['meta_json'] ?? ''), true);
             if (!is_array($meta)) {
@@ -3008,13 +3017,15 @@ add_shortcode('pa_jadwal_sidang', static function () {
                 $hasSippWeb = true;
             } elseif ($src === 'sipp_push') {
                 $hasSippPush = true;
+            } elseif ($src === 'excel_import') {
+                $hasExcel = true;
             }
             $sippRows[] = array(
                 'title'      => (string) $r['title'],
                 'subtitle'   => (string) $r['subtitle'],
                 'category'   => (string) $r['category'],
                 'event_date' => (string) ($r['event_date'] ?? wp_date('Y-m-d')),
-                'jam'        => (string) ($meta['jam'] ?? '09.00 WIB'),
+                'jam'        => (string) ($meta['jam'] ?? ('09.00 ' . $tzZone)),
                 'detail_url' => (string) ($meta['detail_url'] ?? ''),
             );
         }
@@ -3022,6 +3033,8 @@ add_shortcode('pa_jadwal_sidang', static function () {
             $source = 'Auto-Sync SIPP Web';
         } elseif ($hasSippPush) {
             $source = 'Push Otomatis SIPP';
+        } elseif ($hasExcel) {
+            $source = 'Impor Excel Jadwal';
         }
     }
 
@@ -3185,18 +3198,55 @@ add_shortcode('pa_statistik_perkara', static function () {
     $yrData    = pa_portal_filter_statistik_latest_year($rows);
     $scopeRows = !empty($yrData['rows']) ? $yrData['rows'] : $rows;
     $totIn = 0; $totOut = 0; $lastRem = 0; $lastLabel = '';
+    $hasSisaLalu = false;
+    $earliestSisaLalu = 0;
+    $latestKodeMap = array();
+    $latestGug = 0; $latestPerm = 0; $latestBeban = 0; $latestKodeLabel = '';
+    $putusanAgg = array();
+
+    $scopeChrono = array_reverse($scopeRows);
+    foreach ($scopeChrono as $cIdx => $cr) {
+        $cm = json_decode((string) ($cr['meta_json'] ?? ''), true);
+        if (is_array($cm) && $cIdx === 0) {
+            $earliestSisaLalu = max(0, (int) ($cm['sisa_lalu'] ?? 0));
+        }
+    }
+
     foreach ($scopeRows as $idx => $r) {
         $m = json_decode((string) ($r['meta_json'] ?? ''), true);
         if (!is_array($m)) $m = array();
-        $totIn  += (int) ($m['diterima'] ?? 0);
-        $totOut += (int) ($m['diputus'] ?? 0);
+        $in       = (int) ($m['diterima'] ?? 0);
+        $out      = (int) ($m['diputus'] ?? 0);
+        $sisaLalu = max(0, (int) ($m['sisa_lalu'] ?? 0));
+        if ($sisaLalu > 0) {
+            $hasSisaLalu = true;
+        }
+        $totIn  += $in;
+        $totOut += $out;
         if ($idx === 0) {
             $lastRem   = (int) ($m['sisa'] ?? 0);
             $lastLabel = (string) ($r['title'] ?? '');
+            if (!empty($m['kode_perkara']) && is_array($m['kode_perkara'])) {
+                $latestKodeMap   = $m['kode_perkara'];
+                $latestGug       = (int) ($m['gugatan'] ?? 0);
+                $latestPerm      = (int) ($m['permohonan'] ?? 0);
+                $latestBeban     = (int) ($m['beban'] ?? ($sisaLalu + $in));
+                $latestKodeLabel = (string) ($r['title'] ?? '');
+            }
+        }
+        if (!empty($m['jenis_putusan']) && is_array($m['jenis_putusan'])) {
+            foreach ($m['jenis_putusan'] as $jpKey => $jpCnt) {
+                $k = trim((string) $jpKey);
+                if ($k !== '') {
+                    $putusanAgg[$k] = ($putusanAgg[$k] ?? 0) + (int) $jpCnt;
+                }
+            }
         }
     }
-    $ratio = $totIn > 0 ? round(($totOut / $totIn) * 100, 1) : 0;
-    $years = array();
+    arsort($putusanAgg);
+    $totBeban = $hasSisaLalu ? ($earliestSisaLalu + $totIn) : $totIn;
+    $ratio    = $totBeban > 0 ? min(100, round(($totOut / $totBeban) * 100, 1)) : 0;
+    $years    = array();
     foreach ($rows as $r) {
         $yi = (int) pa_portal_statistik_period_info($r)['year'];
         if ($yi > 0) {
@@ -3213,7 +3263,7 @@ add_shortcode('pa_statistik_perkara', static function () {
             <div class="pa-kpi-box"><span>Total Perkara Diterima<?php echo !empty($yrData['year']) ? ' (' . esc_html((string) $yrData['year']) . ')' : ''; ?></span><strong><?php echo esc_html(number_format($totIn, 0, ',', '.')); ?></strong></div>
             <div class="pa-kpi-box"><span>Total Perkara Diputus<?php echo !empty($yrData['year']) ? ' (' . esc_html((string) $yrData['year']) . ')' : ''; ?></span><strong><?php echo esc_html(number_format($totOut, 0, ',', '.')); ?></strong></div>
             <div class="pa-kpi-box"><span>Sisa Perkara Terkini<?php echo $lastLabel !== '' ? ' (' . esc_html($lastLabel) . ')' : ''; ?></span><strong><?php echo esc_html(number_format($lastRem, 0, ',', '.')); ?></strong></div>
-            <div class="pa-kpi-box"><span>Rasio Penyelesaian</span><strong><?php echo esc_html((string) $ratio); ?>%</strong></div>
+            <div class="pa-kpi-box"><span>Rasio Penyelesaian<?php echo $hasSisaLalu ? ' (Beban ' . esc_html(number_format($totBeban, 0, ',', '.')) . ')' : ''; ?></span><strong><?php echo esc_html((string) $ratio); ?>%</strong></div>
         </div>
         <?php if (count($yearList) > 1) : ?>
             <div class="pa-ops-toolbar" style="margin:10px 0;">
@@ -3230,24 +3280,30 @@ add_shortcode('pa_statistik_perkara', static function () {
             <table class="pa-ops-table">
                 <caption class="screen-reader-text">Rekapitulasi Statistik Perkara Bulanan</caption>
                 <thead>
-                    <tr><th scope="col">Periode</th><th scope="col">Diterima</th><th scope="col">Diputus</th><th scope="col">Sisa</th><th scope="col">Kinerja Penyelesaian</th></tr>
+                    <tr><th scope="col">Periode</th><?php if ($hasSisaLalu) : ?><th scope="col">Sisa Lalu</th><?php endif; ?><th scope="col">Diterima</th><?php if ($hasSisaLalu) : ?><th scope="col">Beban</th><?php endif; ?><th scope="col">Diputus</th><th scope="col">Sisa</th><th scope="col">Kinerja Penyelesaian</th></tr>
                 </thead>
                 <tbody>
                     <?php if (empty($rows)) : ?>
-                        <tr><td colspan="5">Belum ada data statistik perkara bulanan.</td></tr>
+                        <tr><td colspan="<?php echo $hasSisaLalu ? 7 : 5; ?>">Belum ada data statistik perkara bulanan.</td></tr>
                     <?php else : foreach ($rows as $r) :
-                        $m   = json_decode((string) ($r['meta_json'] ?? ''), true);
-                        $in  = (int) ($m['diterima'] ?? 0);
-                        $out = (int) ($m['diputus'] ?? 0);
-                        $rem = (int) ($m['sisa'] ?? 0);
-                        $pct = $in > 0 ? min(100, round(($out / $in) * 100, 1)) : 0;
-                        $rYr = (int) pa_portal_statistik_period_info($r)['year'];
+                        $m        = json_decode((string) ($r['meta_json'] ?? ''), true);
+                        if (!is_array($m)) $m = array();
+                        $sisaLalu = max(0, (int) ($m['sisa_lalu'] ?? 0));
+                        $in       = (int) ($m['diterima'] ?? 0);
+                        $beban    = ($sisaLalu > 0 || isset($m['beban'])) ? max(0, (int) ($m['beban'] ?? ($sisaLalu + $in))) : $in;
+                        $out      = (int) ($m['diputus'] ?? 0);
+                        $rem      = (int) ($m['sisa'] ?? 0);
+                        $denom    = $beban > 0 ? $beban : $in;
+                        $pct      = $denom > 0 ? min(100, round(($out / $denom) * 100, 1)) : 0;
+                        $rYr      = (int) pa_portal_statistik_period_info($r)['year'];
                     ?>
                         <tr data-stat-row-yr="<?php echo esc_attr((string) $rYr); ?>">
                             <td><strong><?php echo esc_html((string) $r['title']); ?></strong></td>
-                            <td><?php echo esc_html((string) $in); ?></td>
-                            <td><?php echo esc_html((string) $out); ?></td>
-                            <td><?php echo esc_html((string) $rem); ?></td>
+                            <?php if ($hasSisaLalu) : ?><td><?php echo esc_html(number_format($sisaLalu, 0, ',', '.')); ?></td><?php endif; ?>
+                            <td><?php echo esc_html(number_format($in, 0, ',', '.')); ?></td>
+                            <?php if ($hasSisaLalu) : ?><td><strong><?php echo esc_html(number_format($beban, 0, ',', '.')); ?></strong></td><?php endif; ?>
+                            <td><?php echo esc_html(number_format($out, 0, ',', '.')); ?></td>
+                            <td><?php echo esc_html(number_format($rem, 0, ',', '.')); ?></td>
                             <td>
                                 <div class="pa-prog-wrap">
                                     <div class="pa-prog-bar" role="progressbar" aria-valuenow="<?php echo esc_attr((string) $pct); ?>" aria-valuemin="0" aria-valuemax="100" aria-label="<?php echo esc_attr('Kinerja penyelesaian ' . (string) $r['title']); ?>"><span style="width:<?php echo esc_attr((string) $pct); ?>%;"></span></div>
@@ -3259,6 +3315,63 @@ add_shortcode('pa_statistik_perkara', static function () {
                 </tbody>
             </table>
         </div>
+        <?php if (!empty($latestKodeMap) || !empty($putusanAgg)) : ?>
+            <div class="pa-stat-breakdown-grid">
+                <?php if (!empty($latestKodeMap)) :
+                    $kodeDenom = $latestBeban > 0 ? $latestBeban : max(1, (int) array_sum($latestKodeMap));
+                ?>
+                    <section class="pa-stat-bd-card" aria-label="Komposisi Jenis Perkara">
+                        <div class="pa-stat-bd-head">
+                            <h3>Komposisi Jenis Perkara</h3>
+                            <span><?php echo esc_html($latestKodeLabel); ?></span>
+                        </div>
+                        <?php if ($latestGug > 0 || $latestPerm > 0) : ?>
+                            <div class="pa-stat-bd-pills">
+                                <span class="pa-stat-pill">Gugatan (Pdt.G): <strong><?php echo esc_html(number_format($latestGug, 0, ',', '.')); ?></strong></span>
+                                <span class="pa-stat-pill">Permohonan (Pdt.P): <strong><?php echo esc_html(number_format($latestPerm, 0, ',', '.')); ?></strong></span>
+                            </div>
+                        <?php endif; ?>
+                        <div class="pa-stat-bd-list">
+                            <?php foreach (array_slice($latestKodeMap, 0, 10, true) as $kName => $kCnt) :
+                                $kPct = $kodeDenom > 0 ? min(100, round(((int) $kCnt / $kodeDenom) * 100, 1)) : 0;
+                            ?>
+                                <div class="pa-stat-bd-row">
+                                    <div class="pa-stat-bd-lbl">
+                                        <span><?php echo esc_html((string) $kName); ?></span>
+                                        <strong><?php echo esc_html(number_format((int) $kCnt, 0, ',', '.')); ?> <small>(<?php echo esc_html((string) $kPct); ?>%)</small></strong>
+                                    </div>
+                                    <div class="pa-prog-bar"><span style="width:<?php echo esc_attr((string) $kPct); ?>%;"></span></div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </section>
+                <?php endif; ?>
+
+                <?php if (!empty($putusanAgg)) :
+                    $putTotal = max(1, (int) array_sum($putusanAgg));
+                ?>
+                    <section class="pa-stat-bd-card" aria-label="Komposisi Jenis Putusan">
+                        <div class="pa-stat-bd-head">
+                            <h3>Komposisi Jenis Putusan</h3>
+                            <span><?php echo !empty($yrData['year']) ? ('Tahun ' . esc_html((string) $yrData['year'])) : esc_html($lastLabel); ?></span>
+                        </div>
+                        <div class="pa-stat-bd-list">
+                            <?php foreach (array_slice($putusanAgg, 0, 10, true) as $pName => $pCnt) :
+                                $pPct = min(100, round(((int) $pCnt / $putTotal) * 100, 1));
+                            ?>
+                                <div class="pa-stat-bd-row">
+                                    <div class="pa-stat-bd-lbl">
+                                        <span><?php echo esc_html((string) $pName); ?></span>
+                                        <strong><?php echo esc_html(number_format((int) $pCnt, 0, ',', '.')); ?> <small>(<?php echo esc_html((string) $pPct); ?>%)</small></strong>
+                                    </div>
+                                    <div class="pa-prog-bar"><span style="width:<?php echo esc_attr((string) $pPct); ?>%;"></span></div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </section>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
     </div>
     <?php if (count($yearList) > 1) : ?>
     <script>
@@ -3509,17 +3622,34 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara'): s
     $yrData    = pa_portal_filter_statistik_latest_year($sorted);
     $rows      = !empty($yrData['rows']) ? $yrData['rows'] : $sorted;
     $totIn = 0; $totOut = 0; $lastRem = 0; $lastLabel = '';
+    $hasSisaLalu = false;
+    $earliestSisaLalu = 0;
+    $latestGug = 0; $latestPerm = 0;
+    $chrono = array_reverse($rows);
+    if (!empty($chrono)) {
+        $cm0 = json_decode((string) ($chrono[0]['meta_json'] ?? ''), true);
+        if (is_array($cm0)) {
+            $earliestSisaLalu = max(0, (int) ($cm0['sisa_lalu'] ?? 0));
+        }
+    }
     foreach ($rows as $idx => $r) {
         $m = json_decode((string) ($r['meta_json'] ?? ''), true);
         if (!is_array($m)) $m = array();
+        $sisaLalu = max(0, (int) ($m['sisa_lalu'] ?? 0));
+        if ($sisaLalu > 0) {
+            $hasSisaLalu = true;
+        }
         $totIn  += (int) ($m['diterima'] ?? 0);
         $totOut += (int) ($m['diputus'] ?? 0);
         if ($idx === 0) {
-            $lastRem   = (int) ($m['sisa'] ?? 0);
-            $lastLabel = (string) ($r['title'] ?? '');
+            $lastRem    = (int) ($m['sisa'] ?? 0);
+            $lastLabel  = (string) ($r['title'] ?? '');
+            $latestGug  = (int) ($m['gugatan'] ?? 0);
+            $latestPerm = (int) ($m['permohonan'] ?? 0);
         }
     }
-    $ratio    = $totIn > 0 ? round(($totOut / $totIn) * 100, 1) : 0;
+    $totBeban = $hasSisaLalu ? ($earliestSisaLalu + $totIn) : $totIn;
+    $ratio    = $totBeban > 0 ? min(100, round(($totOut / $totBeban) * 100, 1)) : 0;
     $statUrl  = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('statistik-perkara') : home_url('/statistik-perkara/');
     ob_start();
     ?>
@@ -3537,19 +3667,27 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara'): s
         <?php if (!empty($rows)) : ?>
             <div class="pa-stats-mini-bars">
                 <?php foreach (array_slice($rows, 0, 12) as $r) :
-                    $m   = json_decode((string) ($r['meta_json'] ?? ''), true);
-                    $in  = (int) ($m['diterima'] ?? 0);
-                    $out = (int) ($m['diputus'] ?? 0);
-                    $pct = $in > 0 ? min(100, round(($out / $in) * 100, 1)) : 0;
+                    $m        = json_decode((string) ($r['meta_json'] ?? ''), true);
+                    if (!is_array($m)) $m = array();
+                    $in       = (int) ($m['diterima'] ?? 0);
+                    $sisaLalu = max(0, (int) ($m['sisa_lalu'] ?? 0));
+                    $beban    = ($sisaLalu > 0 || isset($m['beban'])) ? max(0, (int) ($m['beban'] ?? ($sisaLalu + $in))) : $in;
+                    $out      = (int) ($m['diputus'] ?? 0);
+                    $denom    = $beban > 0 ? $beban : $in;
+                    $pct      = $denom > 0 ? min(100, round(($out / $denom) * 100, 1)) : 0;
                 ?>
                     <div class="pa-smb-row">
                         <div class="pa-smb-top">
                             <strong><?php echo esc_html((string) $r['title']); ?></strong>
-                            <span><?php echo esc_html("{$out}/{$in} ({$pct}%)"); ?></span>
+                            <span><?php echo esc_html("{$out}/{$denom} ({$pct}%)"); ?></span>
                         </div>
                         <div class="pa-prog-bar" role="progressbar" aria-label="<?php echo esc_attr('Rasio penyelesaian perkara ' . (string) $r['title']); ?>" aria-valuenow="<?php echo esc_attr((string) $pct); ?>" aria-valuemin="0" aria-valuemax="100"><span style="width:<?php echo esc_attr((string) $pct); ?>%;"></span></div>
                     </div>
                 <?php endforeach; ?>
+            </div>
+            <div class="pa-stats-panel-foot">
+                <span><?php echo count($rows); ?> periode<?php echo ($latestGug > 0 || $latestPerm > 0) ? (' · Gugatan ' . number_format($latestGug, 0, ',', '.') . ' · Permohonan ' . number_format($latestPerm, 0, ',', '.')) : ''; ?></span>
+                <a href="<?php echo esc_url($statUrl); ?>">Rincian Perkara →</a>
             </div>
         <?php else : ?>
             <p class="pa-sched-empty">Belum ada data statistik perkara bulanan.</p>
@@ -5500,3 +5638,1208 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
     <?php
     return (string) ob_get_clean();
 });
+
+// ============================================================================
+// 5. IMPOR EXCEL JADWAL SIDANG & LAPORAN KEADAAN PERKARA (LIPA 1) / STATISTIK (v3.1.2)
+// ============================================================================
+
+/**
+ * Konversi huruf kolom spreadsheet (A, B, ..., AA) ke indeks 0-based.
+ */
+function pa_portal_excel_col_to_index(string $letters): int {
+    $letters = strtoupper(preg_replace('/[^A-Z]/i', '', $letters));
+    if ($letters === '') {
+        return 0;
+    }
+    $idx = 0;
+    $len = strlen($letters);
+    for ($i = 0; $i < $len; $i++) {
+        $idx = ($idx * 26) + (ord($letters[$i]) - 64);
+    }
+    return max(0, $idx - 1);
+}
+
+/**
+ * Konversi tanggal Excel serial atau string tanggal Indonesia/ISO ke format YYYY-MM-DD.
+ */
+function pa_portal_excel_serial_to_ymd($raw, bool $fallbackToday = false): string {
+    $s = trim(preg_replace('/\s+/', ' ', (string) $raw));
+    if ($s === '') {
+        return $fallbackToday ? wp_date('Y-m-d') : '';
+    }
+    if (is_numeric($s)) {
+        $num = (float) $s;
+        if ($num >= 25569 && $num <= 90000) {
+            $ts = (int) round(($num - 25569) * 86400);
+            return gmdate('Y-m-d', $ts);
+        }
+    }
+    if (preg_match('/^(20\d{2}|19\d{2})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:\b|\s|$)/', $s, $m)) {
+        $y = (int) $m[1];
+        $mon = (int) $m[2];
+        $d = (int) $m[3];
+        if (checkdate($mon, $d, $y)) {
+            return sprintf('%04d-%02d-%02d', $y, $mon, $d);
+        }
+    }
+    if (preg_match('/^(\d{1,2})[-\/.](\d{1,2})[-\/.](20\d{2}|19\d{2})(?:\b|\s|$)/', $s, $m)) {
+        $d = (int) $m[1];
+        $mon = (int) $m[2];
+        $y = (int) $m[3];
+        if (checkdate($mon, $d, $y)) {
+            return sprintf('%04d-%02d-%02d', $y, $mon, $d);
+        }
+    }
+    $months = array(
+        'jan' => 1, 'januari' => 1, 'january' => 1,
+        'feb' => 2, 'februari' => 2, 'pebruari' => 2, 'february' => 2,
+        'mar' => 3, 'maret' => 3, 'march' => 3,
+        'apr' => 4, 'april' => 4,
+        'mei' => 5, 'may' => 5,
+        'jun' => 6, 'juni' => 6, 'june' => 6,
+        'jul' => 7, 'juli' => 7, 'july' => 7,
+        'agu' => 8, 'agt' => 8, 'ags' => 8, 'agustus' => 8, 'aug' => 8, 'august' => 8,
+        'sep' => 9, 'sept' => 9, 'september' => 9,
+        'okt' => 10, 'oktober' => 10, 'oct' => 10, 'october' => 10,
+        'nov' => 11, 'nop' => 11, 'november' => 11, 'nopember' => 11,
+        'des' => 12, 'desember' => 12, 'dec' => 12, 'december' => 12,
+    );
+    if (preg_match('/\b(\d{1,2})\s+([A-Za-z]{3,12})\.?\s+(20\d{2}|19\d{2})\b/', $s, $m)) {
+        $mk = strtolower($m[2]);
+        if (isset($months[$mk]) && checkdate($months[$mk], (int) $m[1], (int) $m[3])) {
+            return sprintf('%04d-%02d-%02d', (int) $m[3], $months[$mk], (int) $m[1]);
+        }
+    }
+    return $fallbackToday ? wp_date('Y-m-d') : '';
+}
+
+/**
+ * Baca isi entry ZIP dengan batas ukuran tak terkompresi agar aman dari zip bomb.
+ */
+function pa_portal_zip_read_safe(ZipArchive $zip, string $entryName, int $maxBytes = 8388608): string {
+    $stat = $zip->statName($entryName);
+    if (!is_array($stat)) {
+        return '';
+    }
+    if ((int) ($stat['size'] ?? 0) > $maxBytes) {
+        return '';
+    }
+    $raw = $zip->getFromName($entryName);
+    return is_string($raw) ? $raw : '';
+}
+
+/**
+ * Baca sheet dari berkas Excel .xlsx (OOXML) secara native tanpa library eksternal.
+ */
+function pa_portal_read_xlsx_rows(string $filePath, array $preferredSheets = array()): array {
+    if (!class_exists('ZipArchive') || !function_exists('simplexml_load_string')) {
+        return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Ekstensi PHP ZipArchive / SimpleXML diperlukan untuk membaca berkas .xlsx.');
+    }
+    $zip = new ZipArchive();
+    if ($zip->open($filePath) !== true) {
+        return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Berkas .xlsx tidak dapat dibuka atau rusak.');
+    }
+
+    $mainNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    $relNs  = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+    $sharedStrings = array();
+    $ssXmlStr      = pa_portal_zip_read_safe($zip, 'xl/sharedStrings.xml');
+    if ($ssXmlStr !== '') {
+        $prevErr = libxml_use_internal_errors(true);
+        $ssXml   = simplexml_load_string($ssXmlStr, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+        if ($ssXml instanceof SimpleXMLElement) {
+            $siList = $ssXml->children($mainNs)->si;
+            if (!$siList || count($siList) === 0) {
+                $siList = $ssXml->si;
+            }
+            foreach ($siList as $si) {
+                $txt     = '';
+                $tDirect = $si->children($mainNs)->t;
+                if ($tDirect && count($tDirect) > 0) {
+                    foreach ($tDirect as $tNode) {
+                        $txt .= (string) $tNode;
+                    }
+                } else {
+                    $rRuns = $si->children($mainNs)->r;
+                    if ($rRuns && count($rRuns) > 0) {
+                        foreach ($rRuns as $rRun) {
+                            $rT = $rRun->children($mainNs)->t;
+                            if ($rT) {
+                                foreach ($rT as $tNode) {
+                                    $txt .= (string) $tNode;
+                                }
+                            }
+                        }
+                    } else {
+                        $txt = (string) $si;
+                    }
+                }
+                $sharedStrings[] = $txt;
+            }
+        }
+    }
+
+    $relsMap = array();
+    $relsStr = pa_portal_zip_read_safe($zip, 'xl/_rels/workbook.xml.rels');
+    if ($relsStr !== '') {
+        $prevErr = libxml_use_internal_errors(true);
+        $relsXml = simplexml_load_string($relsStr, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+        if ($relsXml instanceof SimpleXMLElement) {
+            foreach ($relsXml->children() as $rel) {
+                $attrs = $rel->attributes();
+                $id    = (string) ($attrs['Id'] ?? '');
+                $tgt   = ltrim((string) ($attrs['Target'] ?? ''), '/');
+                if ($id !== '' && $tgt !== '') {
+                    if (stripos($tgt, 'xl/') !== 0) {
+                        $tgt = 'xl/' . $tgt;
+                    }
+                    $relsMap[$id] = $tgt;
+                }
+            }
+        }
+    }
+
+    $sheetsMeta = array();
+    $wbStr      = pa_portal_zip_read_safe($zip, 'xl/workbook.xml');
+    if ($wbStr !== '') {
+        $prevErr = libxml_use_internal_errors(true);
+        $wbXml   = simplexml_load_string($wbStr, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+        if ($wbXml instanceof SimpleXMLElement) {
+            $sheetsParent = $wbXml->children($mainNs)->sheets;
+            $sheetNodes   = $sheetsParent ? $sheetsParent->children($mainNs)->sheet : array();
+            if (!$sheetNodes || count($sheetNodes) === 0) {
+                $sheetNodes = $wbXml->sheets->sheet ?? array();
+            }
+            $seq = 1;
+            foreach ($sheetNodes as $sh) {
+                $attrs  = $sh->attributes();
+                $rAttrs = $sh->attributes($relNs);
+                $shName = (string) ($attrs['name'] ?? ('Sheet' . $seq));
+                $rId    = (string) ($rAttrs['id'] ?? ($attrs['id'] ?? ''));
+                $shPath = ($rId !== '' && isset($relsMap[$rId])) ? $relsMap[$rId] : ('xl/worksheets/sheet' . $seq . '.xml');
+                $sheetsMeta[] = array('name' => $shName, 'path' => $shPath);
+                $seq++;
+            }
+        }
+    }
+    if (empty($sheetsMeta)) {
+        $sheetsMeta[] = array('name' => 'Sheet1', 'path' => 'xl/worksheets/sheet1.xml');
+    }
+
+    $chosen = $sheetsMeta[0];
+    if (!empty($preferredSheets)) {
+        $prefLower = array_map('strtolower', $preferredSheets);
+        foreach ($sheetsMeta as $sm) {
+            $nm = strtolower(trim($sm['name']));
+            if (in_array($nm, $prefLower, true)) {
+                $chosen = $sm;
+                break;
+            }
+        }
+        if ($chosen === $sheetsMeta[0]) {
+            foreach ($sheetsMeta as $sm) {
+                $nm = strtolower(trim($sm['name']));
+                foreach ($prefLower as $pf) {
+                    if ($pf !== '' && strpos($nm, $pf) !== false) {
+                        $chosen = $sm;
+                        break 2;
+                    }
+                }
+            }
+        }
+    }
+
+    $sheetXmlStr = pa_portal_zip_read_safe($zip, $chosen['path']);
+    $zip->close();
+    if ($sheetXmlStr === '') {
+        return array('ok' => false, 'sheet' => $chosen['name'], 'rows' => array(), 'message' => 'Data worksheet tidak ditemukan di dalam berkas .xlsx.');
+    }
+
+    $prevErr  = libxml_use_internal_errors(true);
+    $sheetXml = simplexml_load_string($sheetXmlStr, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+    libxml_clear_errors();
+    libxml_use_internal_errors($prevErr);
+    if (!($sheetXml instanceof SimpleXMLElement)) {
+        return array('ok' => false, 'sheet' => $chosen['name'], 'rows' => array(), 'message' => 'Struktur XML worksheet .xlsx tidak dapat diurai.');
+    }
+
+    $sheetData = $sheetXml->children($mainNs)->sheetData;
+    $rowNodes  = $sheetData ? $sheetData->children($mainNs)->row : ($sheetXml->sheetData->row ?? array());
+    $rows      = array();
+    foreach ($rowNodes as $rNode) {
+        $rowArr = array();
+        $maxCol = -1;
+        $cNodes = $rNode->children($mainNs)->c;
+        if (!$cNodes || count($cNodes) === 0) {
+            $cNodes = $rNode->c ?? array();
+        }
+        foreach ($cNodes as $cNode) {
+            $cAttrs = $cNode->attributes();
+            $ref    = (string) ($cAttrs['r'] ?? '');
+            $type   = (string) ($cAttrs['t'] ?? '');
+            $colIdx = ($ref !== '' && preg_match('/^([A-Za-z]+)\d+$/', $ref, $rm))
+                ? pa_portal_excel_col_to_index($rm[1])
+                : ($maxCol + 1);
+            $val   = '';
+            $vNode = $cNode->children($mainNs)->v;
+            if ($type === 's' && $vNode !== null && (string) $vNode !== '') {
+                $sIdx = (int) (string) $vNode;
+                $val  = $sharedStrings[$sIdx] ?? '';
+            } elseif ($type === 'inlineStr') {
+                $isNode = $cNode->children($mainNs)->is;
+                if ($isNode) {
+                    $tDirect = $isNode->children($mainNs)->t;
+                    if ($tDirect && count($tDirect) > 0) {
+                        foreach ($tDirect as $tPart) {
+                            $val .= (string) $tPart;
+                        }
+                    } else {
+                        foreach ($isNode->children($mainNs)->r as $rRun) {
+                            foreach ($rRun->children($mainNs)->t as $tPart) {
+                                $val .= (string) $tPart;
+                            }
+                        }
+                    }
+                }
+            } elseif ($type === 'b') {
+                $val = ((string) $vNode === '1') ? 'YA' : 'TIDAK';
+            } elseif ($vNode !== null && (string) $vNode !== '') {
+                $val = (string) $vNode;
+            }
+            while ($maxCol + 1 < $colIdx) {
+                $maxCol++;
+                $rowArr[$maxCol] = '';
+            }
+            $rowArr[$colIdx] = trim(preg_replace('/\s+/', ' ', $val));
+            $maxCol          = max($maxCol, $colIdx);
+        }
+        if (!empty($rowArr) && implode('', $rowArr) !== '') {
+            ksort($rowArr);
+            $rows[] = array_values($rowArr);
+        }
+    }
+
+    return array('ok' => true, 'sheet' => $chosen['name'], 'rows' => $rows, 'message' => '');
+}
+
+/**
+ * Baca tabel HTML ekspor Excel SIPP (.xls berbasis HTML table).
+ */
+function pa_portal_read_html_xls_rows(string $rawHtml): array {
+    if (!class_exists('DOMDocument')) {
+        return array('ok' => false, 'sheet' => 'HTML', 'rows' => array(), 'message' => 'Ekstensi PHP DOMDocument diperlukan untuk membaca berkas .xls HTML.');
+    }
+    $clean   = preg_replace('/^\xEF\xBB\xBF/', '', $rawHtml);
+    $prevErr = libxml_use_internal_errors(true);
+    $dom     = new DOMDocument();
+    $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $clean, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
+    libxml_clear_errors();
+    libxml_use_internal_errors($prevErr);
+    if (!$loaded) {
+        return array('ok' => false, 'sheet' => 'HTML', 'rows' => array(), 'message' => 'Struktur tabel HTML Excel (.xls) tidak dapat diurai.');
+    }
+
+    $xpath  = new DOMXPath($dom);
+    $tables = $xpath->query('//table');
+    if (!$tables || $tables->length === 0) {
+        return array('ok' => false, 'sheet' => 'HTML', 'rows' => array(), 'message' => 'Tabel data tidak ditemukan pada berkas .xls.');
+    }
+
+    $bestTbl = $tables->item(0);
+    $bestCnt = 0;
+    foreach ($tables as $tbl) {
+        $trs = $xpath->query('.//tr', $tbl);
+        $cnt = $trs ? $trs->length : 0;
+        if ($cnt > $bestCnt) {
+            $bestCnt = $cnt;
+            $bestTbl = $tbl;
+        }
+    }
+
+    $rows = array();
+    $trs  = $xpath->query('.//tr', $bestTbl);
+    if ($trs) {
+        foreach ($trs as $tr) {
+            $cells = $xpath->query('./th|./td', $tr);
+            if (!$cells || $cells->length === 0) {
+                continue;
+            }
+            $row        = array();
+            $hasContent = false;
+            foreach ($cells as $cell) {
+                $txt = trim(preg_replace('/\s+/', ' ', (string) $cell->textContent));
+                if ($txt !== '') {
+                    $hasContent = true;
+                }
+                $row[] = $txt;
+            }
+            if ($hasContent) {
+                $rows[] = $row;
+            }
+        }
+    }
+
+    return array('ok' => true, 'sheet' => 'HTML Table', 'rows' => $rows, 'message' => '');
+}
+
+/**
+ * Baca berkas CSV (otomatis mendeteksi pemisah koma, titik koma, atau tab).
+ */
+function pa_portal_read_csv_rows(string $rawCsv): array {
+    $clean = preg_replace('/^\xEF\xBB\xBF/', '', $rawCsv);
+    $lines = preg_split("/\r\n|\n|\r/", trim((string) $clean)) ?: array();
+    if (empty($lines)) {
+        return array('ok' => false, 'sheet' => 'CSV', 'rows' => array(), 'message' => 'Berkas CSV kosong.');
+    }
+    $first = '';
+    foreach ($lines as $ln) {
+        if (trim($ln) !== '') {
+            $first = $ln;
+            break;
+        }
+    }
+    $delim = ',';
+    if (substr_count($first, ';') > substr_count($first, ',')) {
+        $delim = ';';
+    } elseif (substr_count($first, "\t") > substr_count($first, ',') && substr_count($first, "\t") > substr_count($first, ';')) {
+        $delim = "\t";
+    }
+    $fp = fopen('php://temp', 'r+');
+    if ($fp === false) {
+        return array('ok' => false, 'sheet' => 'CSV', 'rows' => array(), 'message' => 'Gagal membuka buffer CSV.');
+    }
+    fwrite($fp, (string) $clean);
+    rewind($fp);
+    $rows = array();
+    while (($cols = fgetcsv($fp, 0, $delim)) !== false) {
+        $trimmed = array_map(static function ($v): string {
+            return trim((string) $v);
+        }, $cols);
+        if (implode('', $trimmed) !== '') {
+            $rows[] = $trimmed;
+        }
+    }
+    fclose($fp);
+    return array('ok' => true, 'sheet' => 'CSV', 'rows' => $rows, 'message' => '');
+}
+
+/**
+ * Deteksi dan baca berkas spreadsheet (.xlsx, .xls HTML SIPP, atau .csv) secara aman.
+ */
+function pa_portal_read_spreadsheet_rows(string $filePath, string $origFilename, array $preferredSheets = array()): array {
+    if (!is_file($filePath) || !is_readable($filePath)) {
+        return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Berkas unggahan tidak ditemukan.');
+    }
+    $size = (int) filesize($filePath);
+    if ($size <= 0) {
+        return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Berkas unggahan kosong.');
+    }
+    if ($size > 5 * 1024 * 1024) {
+        return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Ukuran berkas maksimal 5 MB.');
+    }
+
+    $fh   = fopen($filePath, 'rb');
+    $head = $fh ? (string) fread($fh, 512) : '';
+    if ($fh) {
+        fclose($fh);
+    }
+
+    if (strncmp($head, "PK\x03\x04", 4) === 0) {
+        return pa_portal_read_xlsx_rows($filePath, $preferredSheets);
+    }
+    if (strncmp($head, "\xD0\xCF\x11\xE0", 4) === 0) {
+        return array(
+            'ok'      => false,
+            'sheet'   => '',
+            'rows'    => array(),
+            'message' => 'Berkas berformat Excel biner lama (.xls 97-2003). Simpan ulang (Save As) sebagai .xlsx atau .csv di Microsoft Excel / LibreOffice, atau gunakan ekspor Cetak Excel langsung dari SIPP.',
+        );
+    }
+
+    $raw = (string) file_get_contents($filePath);
+    if (stripos($head, '<html') !== false || stripos($head, '<table') !== false || stripos($head, '<!doctype') !== false || stripos($raw, '<table') !== false) {
+        return pa_portal_read_html_xls_rows($raw);
+    }
+
+    $ext = strtolower(pathinfo($origFilename, PATHINFO_EXTENSION));
+    if ($ext === 'xlsx') {
+        return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Berkas .xlsx tidak valid atau bukan arsip OOXML.');
+    }
+    return pa_portal_read_csv_rows($raw);
+}
+
+/**
+ * Susun berkas .xlsx multi-sheet ringan tanpa dependensi eksternal untuk unduhan template admin.
+ */
+function pa_portal_build_simple_xlsx(array $sheets): string {
+    if (!class_exists('ZipArchive') || empty($sheets)) {
+        return '';
+    }
+    $tmp = tempnam(sys_get_temp_dir(), 'paxlsx_');
+    if ($tmp === false) {
+        return '';
+    }
+    $zip = new ZipArchive();
+    if ($zip->open($tmp, ZipArchive::OVERWRITE | ZipArchive::CREATE) !== true) {
+        @unlink($tmp);
+        return '';
+    }
+
+    $xmlEsc = static function (string $s): string {
+        return htmlspecialchars($s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+    };
+    $colName = static function (int $idx): string {
+        $n   = $idx + 1;
+        $out = '';
+        while ($n > 0) {
+            $rem = ($n - 1) % 26;
+            $out = chr(65 + $rem) . $out;
+            $n   = (int) (($n - 1) / 26);
+        }
+        return $out;
+    };
+
+    $overrideXml = '';
+    $wbSheetsXml = '';
+    $wbRelsXml   = '';
+    $sIdx        = 1;
+
+    foreach ($sheets as $rawName => $rows) {
+        $safeName     = preg_replace('/[\\\\\/\?\*\[\]:]+/', ' ', (string) $rawName);
+        $safeName     = mb_substr(trim((string) $safeName) ?: ('Sheet' . $sIdx), 0, 31, 'UTF-8');
+        $overrideXml .= '<Override PartName="/xl/worksheets/sheet' . $sIdx . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+        $wbSheetsXml .= '<sheet name="' . $xmlEsc($safeName) . '" sheetId="' . $sIdx . '" r:id="rId' . $sIdx . '"/>';
+        $wbRelsXml   .= '<Relationship Id="rId' . $sIdx . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' . $sIdx . '.xml"/>';
+
+        $wsBody = '';
+        $rNum   = 1;
+        foreach ((array) $rows as $row) {
+            $wsBody .= '<row r="' . $rNum . '">';
+            $cNum    = 0;
+            foreach ((array) $row as $cellVal) {
+                $safeVal = function_exists('pa_sinova_csv_safe_cell') ? pa_sinova_csv_safe_cell((string) $cellVal) : (string) $cellVal;
+                $ref     = $colName($cNum) . $rNum;
+                $style   = ($rNum === 1) ? ' s="1"' : '';
+                $wsBody .= '<c r="' . $ref . '" t="inlineStr"' . $style . '><is><t>' . $xmlEsc($safeVal) . '</t></is></c>';
+                $cNum++;
+            }
+            $wsBody .= '</row>';
+            $rNum++;
+        }
+
+        $wsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            . '<sheetData>' . $wsBody . '</sheetData>'
+            . '</worksheet>';
+        $zip->addFromString('xl/worksheets/sheet' . $sIdx . '.xml', $wsXml);
+        $sIdx++;
+    }
+
+    $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        . '<Default Extension="xml" ContentType="application/xml"/>'
+        . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        . $overrideXml
+        . '</Types>';
+
+    $rootRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        . '</Relationships>';
+
+    $wbXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        . '<sheets>' . $wbSheetsXml . '</sheets>'
+        . '</workbook>';
+
+    $wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        . $wbRelsXml
+        . '<Relationship Id="rId' . $sIdx . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        . '</Relationships>';
+
+    $stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        . '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>'
+        . '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF056E4F"/><bgColor indexed="64"/></patternFill></fill></fills>'
+        . '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+        . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+        . '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
+        . '</styleSheet>';
+
+    $zip->addFromString('[Content_Types].xml', $contentTypes);
+    $zip->addFromString('_rels/.rels', $rootRels);
+    $zip->addFromString('xl/workbook.xml', $wbXml);
+    $zip->addFromString('xl/_rels/workbook.xml.rels', $wbRels);
+    $zip->addFromString('xl/styles.xml', $stylesXml);
+    $zip->close();
+
+    $bytes = (string) @file_get_contents($tmp);
+    @unlink($tmp);
+    return $bytes;
+}
+
+/**
+ * Urai baris Excel/CSV menjadi daftar jadwal sidang siap simpan.
+ */
+function pa_portal_parse_jadwal_spreadsheet(array $rows, string $defaultJam = '', string $tzZone = '', int $limit = 300): array {
+    $tzZone     = $tzZone !== '' ? strtoupper(trim($tzZone)) : (function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB');
+    $defaultJam = trim($defaultJam) !== '' ? sanitize_text_field($defaultJam) : ('09.00 ' . $tzZone);
+    if (stripos($defaultJam, 'WI') === false && preg_match('/\d/', $defaultJam)) {
+        $defaultJam .= ' ' . $tzZone;
+    }
+
+    if (empty($rows)) {
+        return array('status' => 'error', 'items' => array(), 'dates' => array(), 'skipped' => 0, 'message' => 'Tabel jadwal kosong.');
+    }
+
+    $headerIdx = -1;
+    $colMap    = array();
+    for ($ri = 0; $ri < min(12, count($rows)); $ri++) {
+        $r = $rows[$ri];
+        if (!is_array($r) || count($r) < 2) {
+            continue;
+        }
+        $tmpMap = array();
+        foreach ($r as $ci => $cell) {
+            $h = strtolower(trim(preg_replace('/\s+/', ' ', (string) $cell)));
+            if ($h === '') {
+                continue;
+            }
+            if (!isset($tmpMap['nomor']) && preg_match('/^(?:no\.?\s*perkara|nomor\s*perkara|no_perkara|perkara)$/', $h)) {
+                $tmpMap['nomor'] = (int) $ci;
+            } elseif (!isset($tmpMap['tanggal']) && preg_match('/^(?:tanggal(?:\s*sidang)?|tgl(?:\s*sidang)?|hari\/?tanggal)$/', $h)) {
+                $tmpMap['tanggal'] = (int) $ci;
+            } elseif (!isset($tmpMap['agenda']) && preg_match('/^(?:agenda(?:\s*sidang)?|acara|tahapan)$/', $h)) {
+                $tmpMap['agenda'] = (int) $ci;
+            } elseif (!isset($tmpMap['ruang']) && preg_match('/^(?:ruang(?:\s*sidang)?|ruangan)$/', $h)) {
+                $tmpMap['ruang'] = (int) $ci;
+            } elseif (!isset($tmpMap['jam']) && preg_match('/^(?:jam(?:\s*sidang)?|waktu|pukul)$/', $h)) {
+                $tmpMap['jam'] = (int) $ci;
+            } elseif (!isset($tmpMap['catatan']) && preg_match('/^(?:keterangan|catatan|sidang\s*keliling)$/', $h)) {
+                $tmpMap['catatan'] = (int) $ci;
+            }
+        }
+        if (isset($tmpMap['nomor']) && (isset($tmpMap['agenda']) || isset($tmpMap['ruang']) || isset($tmpMap['tanggal']))) {
+            $headerIdx = $ri;
+            $colMap    = $tmpMap;
+            break;
+        }
+    }
+
+    if ($headerIdx < 0) {
+        return array(
+            'status'  => 'error',
+            'items'   => array(),
+            'dates'   => array(),
+            'skipped' => 0,
+            'message' => 'Kolom header wajib ("Nomor Perkara" bersama "Tanggal", "Agenda Sidang", atau "Ruang") tidak ditemukan pada berkas.',
+        );
+    }
+
+    $items   = array();
+    $dates   = array();
+    $seen    = array();
+    $skipped = 0;
+
+    for ($ri = $headerIdx + 1; $ri < count($rows); $ri++) {
+        $r = $rows[$ri];
+        if (!is_array($r)) {
+            continue;
+        }
+        $nomor = sanitize_text_field((string) ($r[$colMap['nomor']] ?? ''));
+        if ($nomor === '' || preg_match('/^(?:nomor\s*perkara|no\.?\s*perkara)$/i', $nomor)) {
+            $skipped++;
+            continue;
+        }
+        $rawDate   = isset($colMap['tanggal']) ? (string) ($r[$colMap['tanggal']] ?? '') : '';
+        $eventDate = pa_portal_excel_serial_to_ymd($rawDate, true);
+        $agenda    = isset($colMap['agenda']) ? sanitize_text_field((string) ($r[$colMap['agenda']] ?? '')) : '';
+        $ruang     = isset($colMap['ruang']) ? sanitize_text_field((string) ($r[$colMap['ruang']] ?? '')) : '';
+        $jam       = isset($colMap['jam']) ? sanitize_text_field((string) ($r[$colMap['jam']] ?? '')) : '';
+        $catatan   = isset($colMap['catatan']) ? sanitize_text_field((string) ($r[$colMap['catatan']] ?? '')) : '';
+
+        if ($agenda === '') {
+            $agenda = 'Persidangan';
+        }
+        if ($ruang === '') {
+            $ruang = 'Ruang Sidang';
+        }
+        if ($jam === '') {
+            $jam = $defaultJam;
+        } elseif (stripos($jam, 'WI') === false && preg_match('/^\d{1,2}[:.]\d{2}$/', $jam)) {
+            $jam .= ' ' . $tzZone;
+        }
+        if ($catatan !== '' && stripos($catatan, 'ya') === 0 && stripos($agenda, 'keliling') === false) {
+            $agenda .= ' · Sidang Keliling';
+        }
+
+        $dk = strtolower($eventDate . '|' . $nomor);
+        if (isset($seen[$dk])) {
+            $skipped++;
+            continue;
+        }
+        $seen[$dk]         = true;
+        $dates[$eventDate] = true;
+        $items[]           = array(
+            'title'      => mb_substr($nomor, 0, 220, 'UTF-8'),
+            'subtitle'   => mb_substr($agenda, 0, 220, 'UTF-8'),
+            'category'   => mb_substr($ruang, 0, 80, 'UTF-8'),
+            'event_date' => $eventDate,
+            'jam'        => $jam,
+            'catatan'    => $catatan,
+        );
+        if (count($items) >= $limit) {
+            break;
+        }
+    }
+
+    if (empty($items)) {
+        return array('status' => 'error', 'items' => array(), 'dates' => array(), 'skipped' => $skipped, 'message' => 'Tidak ada baris jadwal sidang valid yang dapat diimpor.');
+    }
+
+    $dateList = array_keys($dates);
+    sort($dateList);
+    return array(
+        'status'  => 'ok',
+        'items'   => $items,
+        'dates'   => $dateList,
+        'skipped' => $skipped,
+        'message' => sprintf('Berhasil membaca %d jadwal sidang (%d tanggal).', count($items), count($dateList)),
+    );
+}
+
+/**
+ * Simpan jadwal sidang hasil impor Excel ke tabel pa_portal_records.
+ */
+function pa_portal_upsert_jadwal_excel(array $items, string $replaceMode = 'by_date'): array {
+    pa_portal_records_ensure_table();
+    global $wpdb;
+    $rTable   = pa_portal_records_table();
+    $nowSql   = current_time('mysql');
+    $mode     = in_array($replaceMode, array('by_date', 'replace_all', 'append'), true) ? $replaceMode : 'by_date';
+    $tzZone   = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
+    $replaced = 0;
+
+    $dateSet = array();
+    foreach ($items as $it) {
+        if (!empty($it['event_date'])) {
+            $dateSet[(string) $it['event_date']] = true;
+        }
+    }
+    $dates = array_keys($dateSet);
+    sort($dates);
+
+    if ($mode === 'replace_all') {
+        $res      = $wpdb->query("DELETE FROM `{$rTable}` WHERE record_type = 'jadwal'");
+        $replaced = is_numeric($res) ? (int) $res : 0;
+    } elseif ($mode === 'by_date' && !empty($dates)) {
+        $placeholders = implode(',', array_fill(0, count($dates), '%s'));
+        $res          = $wpdb->query($wpdb->prepare(
+            "DELETE FROM `{$rTable}` WHERE record_type = 'jadwal' AND (event_date IN ({$placeholders}) OR title LIKE '%/PA.Cth%')",
+            ...$dates
+        ));
+        $replaced = is_numeric($res) ? (int) $res : 0;
+    }
+
+    $existingKeys = array();
+    if ($mode === 'append') {
+        $existing = $wpdb->get_results("SELECT title, event_date FROM `{$rTable}` WHERE record_type = 'jadwal'", ARRAY_A);
+        if (is_array($existing)) {
+            foreach ($existing as $ex) {
+                $existingKeys[strtolower(((string) ($ex['event_date'] ?? '')) . '|' . ((string) ($ex['title'] ?? '')))] = true;
+            }
+        }
+    }
+
+    $inserted = 0;
+    $sort     = 1;
+    foreach ($items as $it) {
+        $dk = strtolower(((string) ($it['event_date'] ?? '')) . '|' . ((string) ($it['title'] ?? '')));
+        if ($mode === 'append' && isset($existingKeys[$dk])) {
+            continue;
+        }
+        $meta = array(
+            'jam'    => (string) ($it['jam'] ?? ('09.00 ' . $tzZone)),
+            'source' => 'excel_import',
+        );
+        if (!empty($it['catatan'])) {
+            $meta['catatan'] = (string) $it['catatan'];
+        }
+        $ok = $wpdb->insert($rTable, array(
+            'record_type' => 'jadwal',
+            'title'       => (string) $it['title'],
+            'subtitle'    => (string) $it['subtitle'],
+            'category'    => (string) $it['category'],
+            'event_date'  => (string) $it['event_date'],
+            'meta_json'   => wp_json_encode($meta) ?: '{}',
+            'sort_order'  => $sort++,
+            'status'      => 'published',
+            'updated_at'  => $nowSql,
+        ));
+        if ($ok) {
+            $inserted++;
+        }
+    }
+
+    if (function_exists('pa_home_page_cache_mark_stale')) {
+        pa_home_page_cache_mark_stale();
+    }
+
+    return array('inserted' => $inserted, 'replaced' => $replaced, 'dates' => $dates);
+}
+
+/**
+ * Urai berkas Excel Laporan Keadaan Perkara (LIPA 1 SIPP) maupun Rekap Bulanan Statistik Perkara.
+ */
+function pa_portal_parse_statistik_spreadsheet(array $rows, string $overridePeriod = '', int $overrideYear = 0): array {
+    if (empty($rows)) {
+        return array('status' => 'error', 'format' => '', 'items' => array(), 'message' => 'Berkas statistik / laporan perkara kosong.');
+    }
+
+    $idMonthNames = array(
+        1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+    );
+    $monthLookup = array(
+        'januari' => 1, 'january' => 1, 'jan' => 1,
+        'februari' => 2, 'pebruari' => 2, 'february' => 2, 'feb' => 2,
+        'maret' => 3, 'march' => 3, 'mar' => 3,
+        'april' => 4, 'apr' => 4,
+        'mei' => 5, 'may' => 5,
+        'juni' => 6, 'june' => 6, 'jun' => 6,
+        'juli' => 7, 'july' => 7, 'jul' => 7,
+        'agustus' => 8, 'august' => 8, 'agu' => 8, 'ags' => 8, 'agt' => 8, 'aug' => 8,
+        'september' => 9, 'sept' => 9, 'sep' => 9,
+        'oktober' => 10, 'october' => 10, 'okt' => 10, 'oct' => 10,
+        'november' => 11, 'nopember' => 11, 'nov' => 11, 'nop' => 11,
+        'desember' => 12, 'december' => 12, 'des' => 12, 'dec' => 12,
+    );
+
+    $isLipa1  = false;
+    $rekapHdr = -1;
+    $rekapMap = array();
+
+    for ($ri = 0; $ri < min(12, count($rows)); $ri++) {
+        $rowLine = strtolower(implode(' | ', (array) $rows[$ri]));
+        if (strpos($rowLine, 'laporan keadaan perkara') !== false
+            || (strpos($rowLine, 'nomor perkara') !== false && (strpos($rowLine, 'kode perkara') !== false || strpos($rowLine, 'jenis putusan') !== false))) {
+            $isLipa1 = true;
+            break;
+        }
+        $tmp = array();
+        foreach ((array) $rows[$ri] as $ci => $cell) {
+            $h = strtolower(trim(preg_replace('/\s+/', ' ', (string) $cell)));
+            if ($h === '') {
+                continue;
+            }
+            if (!isset($tmp['periode']) && preg_match('/^(?:periode|bulan)$/', $h)) {
+                $tmp['periode'] = (int) $ci;
+            } elseif (!isset($tmp['tahun']) && preg_match('/^tahun$/', $h)) {
+                $tmp['tahun'] = (int) $ci;
+            } elseif (!isset($tmp['sisa_lalu']) && preg_match('/^sisa\s*(?:bulan\s*)?lalu$/', $h)) {
+                $tmp['sisa_lalu'] = (int) $ci;
+            } elseif (!isset($tmp['diterima']) && preg_match('/^(?:jumlah\s*)?diterima$/', $h)) {
+                $tmp['diterima'] = (int) $ci;
+            } elseif (!isset($tmp['diputus']) && preg_match('/^(?:jumlah\s*)?diputus$/', $h)) {
+                $tmp['diputus'] = (int) $ci;
+            } elseif (!isset($tmp['sisa']) && preg_match('/^(?:jumlah\s*)?sisa(?:\s*akhir)?$/', $h)) {
+                $tmp['sisa'] = (int) $ci;
+            } elseif (!isset($tmp['ket']) && preg_match('/^(?:keterangan|catatan)$/', $h)) {
+                $tmp['ket'] = (int) $ci;
+            }
+        }
+        if (isset($tmp['periode'], $tmp['diterima'], $tmp['diputus'])) {
+            $rekapHdr = $ri;
+            $rekapMap = $tmp;
+            break;
+        }
+    }
+
+    if ($isLipa1) {
+        $repMonth = 0;
+        $repYear  = ($overrideYear >= 1990 && $overrideYear <= 2099) ? $overrideYear : 0;
+        $satker   = '';
+
+        if (trim($overridePeriod) !== '') {
+            if (preg_match('/\b(20\d{2}|19\d{2})\b/', $overridePeriod, $ym) && $repYear === 0) {
+                $repYear = (int) $ym[1];
+            }
+            foreach ($monthLookup as $mKey => $mNum) {
+                if (preg_match('/\b' . preg_quote($mKey, '/') . '\b/i', $overridePeriod)) {
+                    $repMonth = $mNum;
+                    break;
+                }
+            }
+        }
+
+        for ($ri = 0; $ri < min(8, count($rows)); $ri++) {
+            $joined = trim(implode(' ', (array) $rows[$ri]));
+            if ($satker === '' && preg_match('/PENGADILAN\s+AGAMA\s+.+/i', $joined)) {
+                $satker = $joined;
+            }
+            if ($repYear === 0 && preg_match('/\b(20\d{2}|19\d{2})\b/', $joined, $ym)) {
+                $repYear = (int) $ym[1];
+            }
+            if ($repMonth === 0) {
+                foreach ($monthLookup as $mKey => $mNum) {
+                    if (preg_match('/\b' . preg_quote($mKey, '/') . '\b/i', $joined)) {
+                        $repMonth = $mNum;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if ($repYear === 0) {
+            $repYear = (int) wp_date('Y');
+        }
+        if ($repMonth === 0) {
+            $repMonth = (int) wp_date('n');
+        }
+
+        $periodStart = sprintf('%04d-%02d-01', $repYear, $repMonth);
+        $lastDay     = (int) gmdate('t', (int) strtotime($periodStart));
+        $periodEnd   = sprintf('%04d-%02d-%02d', $repYear, $repMonth, $lastDay);
+        $periodLabel = ($idMonthNames[$repMonth] ?? 'Januari') . ' ' . $repYear;
+
+        $dataStart = 0;
+        $colNomor = 1; $colKode = 2; $colTerima = 5; $colPutus = 9; $colJenisPut = 10;
+        for ($ri = 0; $ri < min(15, count($rows)); $ri++) {
+            $r = (array) $rows[$ri];
+            if (count($r) >= 6 && ($r[0] ?? '') === '1' && ($r[1] ?? '') === '2' && ($r[2] ?? '') === '3') {
+                $dataStart = $ri + 1;
+                break;
+            }
+            $rLow = strtolower(implode(' ', $r));
+            if (strpos($rLow, 'nomor perkara') !== false) {
+                $dataStart = $ri + 1;
+            } elseif ($dataStart === 0 && count($r) >= 10 && isset($r[1]) && preg_match('/\d+\/[A-Za-z.]+\/\d{4}\//', (string) $r[1])) {
+                $dataStart = $ri;
+                break;
+            }
+        }
+
+        $sisaLalu   = 0;
+        $diterima   = 0;
+        $diputus    = 0;
+        $gugatan    = 0;
+        $permohonan = 0;
+        $kodeMap    = array();
+        $putusanMap = array();
+        $totalCases = 0;
+
+        for ($ri = $dataStart; $ri < count($rows); $ri++) {
+            $r = (array) $rows[$ri];
+            if (count($r) < 10) {
+                continue;
+            }
+            $nomor = trim((string) ($r[$colNomor] ?? ''));
+            if ($nomor === '' || preg_match('/^(?:jumlah|total|nomor\s*perkara)$/i', $nomor)) {
+                continue;
+            }
+            if (!is_numeric(trim((string) ($r[0] ?? ''))) && strpos($nomor, '/') === false) {
+                continue;
+            }
+
+            $totalCases++;
+            $kode    = trim((string) ($r[$colKode] ?? '')) ?: 'Lainnya';
+            $tTerima = pa_portal_excel_serial_to_ymd((string) ($r[$colTerima] ?? ''), false);
+            $tPutus  = pa_portal_excel_serial_to_ymd((string) ($r[$colPutus] ?? ''), false);
+            $jPutus  = trim((string) ($r[$colJenisPut] ?? ''));
+
+            if (stripos($nomor, 'Pdt.P') !== false) {
+                $permohonan++;
+            } else {
+                $gugatan++;
+            }
+
+            if ($tTerima !== '' && $tTerima < $periodStart) {
+                $sisaLalu++;
+            } else {
+                $diterima++;
+            }
+
+            if ($tPutus !== '' && $tPutus <= $periodEnd) {
+                $diputus++;
+                $jpKey              = $jPutus !== '' ? $jPutus : 'Diputus';
+                $putusanMap[$jpKey] = ($putusanMap[$jpKey] ?? 0) + 1;
+            }
+
+            $kodeMap[$kode] = ($kodeMap[$kode] ?? 0) + 1;
+        }
+
+        if ($totalCases === 0) {
+            return array('status' => 'error', 'format' => 'lipa1', 'items' => array(), 'message' => 'Header Laporan Keadaan Perkara terdeteksi, tetapi tidak ada baris perkara valid.');
+        }
+
+        arsort($kodeMap);
+        arsort($putusanMap);
+        $beban = $sisaLalu + $diterima;
+        $sisa  = max(0, $beban - $diputus);
+
+        $item = array(
+            'title'      => $periodLabel,
+            'subtitle'   => sprintf('LIPA 1 · Sisa Lalu %d · Beban %d (%d Gugatan, %d Permohonan)', $sisaLalu, $beban, $gugatan, $permohonan),
+            'category'   => (string) $repYear,
+            'event_date' => $periodEnd,
+            'meta'       => array(
+                'sisa_lalu'     => $sisaLalu,
+                'diterima'      => $diterima,
+                'beban'         => $beban,
+                'diputus'       => $diputus,
+                'sisa'          => $sisa,
+                'gugatan'       => $gugatan,
+                'permohonan'    => $permohonan,
+                'kode_perkara'  => array_slice($kodeMap, 0, 15, true),
+                'jenis_putusan' => array_slice($putusanMap, 0, 15, true),
+                'satker_excel'  => $satker,
+                'source'        => 'lipa_excel',
+            ),
+        );
+
+        return array(
+            'status'  => 'ok',
+            'format'  => 'lipa1',
+            'items'   => array($item),
+            'summary' => sprintf('%s: Sisa Lalu %d, Diterima %d (Beban %d), Diputus %d, Sisa Akhir %d.', $periodLabel, $sisaLalu, $diterima, $beban, $diputus, $sisa),
+            'message' => sprintf('Berhasil menghitung rekap LIPA 1 %s dari %d baris perkara.', $periodLabel, $totalCases),
+        );
+    }
+
+    if ($rekapHdr >= 0) {
+        $items = array();
+        for ($ri = $rekapHdr + 1; $ri < count($rows); $ri++) {
+            $r      = (array) $rows[$ri];
+            $perRaw = trim((string) ($r[$rekapMap['periode']] ?? ''));
+            if ($perRaw === '' || preg_match('/^(?:total|jumlah|periode|bulan)$/i', $perRaw)) {
+                continue;
+            }
+            $yrCol = isset($rekapMap['tahun']) ? (int) preg_replace('/\D/', '', (string) ($r[$rekapMap['tahun']] ?? '')) : 0;
+            $yr    = ($yrCol >= 1990 && $yrCol <= 2099) ? $yrCol : ($overrideYear >= 1990 && $overrideYear <= 2099 ? $overrideYear : 0);
+            if ($yr === 0 && preg_match('/\b(20\d{2}|19\d{2})\b/', $perRaw, $ym)) {
+                $yr = (int) $ym[1];
+            }
+            if ($yr === 0) {
+                $yr = (int) wp_date('Y');
+            }
+            $mon = 0;
+            if (is_numeric($perRaw) && (int) $perRaw >= 1 && (int) $perRaw <= 12) {
+                $mon      = (int) $perRaw;
+                $perTitle = ($idMonthNames[$mon] ?? $perRaw) . ' ' . $yr;
+            } else {
+                foreach ($monthLookup as $mKey => $mNum) {
+                    if (preg_match('/\b' . preg_quote($mKey, '/') . '\b/i', $perRaw)) {
+                        $mon = $mNum;
+                        break;
+                    }
+                }
+                $perTitle = preg_match('/\b(20\d{2}|19\d{2})\b/', $perRaw) ? $perRaw : ($perRaw . ' ' . $yr);
+            }
+
+            $sisaLalu = isset($rekapMap['sisa_lalu']) ? max(0, (int) preg_replace('/\D/', '', (string) ($r[$rekapMap['sisa_lalu']] ?? '0'))) : 0;
+            $diterima = max(0, (int) preg_replace('/\D/', '', (string) ($r[$rekapMap['diterima']] ?? '0')));
+            $diputus  = max(0, (int) preg_replace('/\D/', '', (string) ($r[$rekapMap['diputus']] ?? '0')));
+            $beban    = $sisaLalu + $diterima;
+            $sisa     = isset($rekapMap['sisa']) && trim((string) ($r[$rekapMap['sisa']] ?? '')) !== ''
+                ? max(0, (int) preg_replace('/\D/', '', (string) $r[$rekapMap['sisa']]))
+                : max(0, $beban - $diputus);
+            $ket      = isset($rekapMap['ket']) ? sanitize_text_field((string) ($r[$rekapMap['ket']] ?? '')) : '';
+            $evDate   = ($mon >= 1 && $mon <= 12) ? sprintf('%04d-%02d-%02d', $yr, $mon, (int) gmdate('t', (int) strtotime(sprintf('%04d-%02d-01', $yr, $mon)))) : ($yr . '-01-01');
+
+            $meta = array(
+                'diterima' => $diterima,
+                'diputus'  => $diputus,
+                'sisa'     => $sisa,
+                'source'   => 'excel_import',
+            );
+            if ($sisaLalu > 0) {
+                $meta['sisa_lalu'] = $sisaLalu;
+                $meta['beban']     = $beban;
+            }
+            if ($ket === '') {
+                $ket = $sisaLalu > 0 ? sprintf('Rekap Bulanan · Sisa Lalu %d · Beban %d', $sisaLalu, $beban) : 'Rekapitulasi Bulanan Perkara';
+            }
+
+            $items[] = array(
+                'title'      => mb_substr($perTitle, 0, 220, 'UTF-8'),
+                'subtitle'   => mb_substr($ket, 0, 220, 'UTF-8'),
+                'category'   => (string) $yr,
+                'event_date' => $evDate,
+                'meta'       => $meta,
+            );
+        }
+
+        if (empty($items)) {
+            return array('status' => 'error', 'format' => 'rekap', 'items' => array(), 'message' => 'Tidak ada baris statistik valid yang dapat dibaca.');
+        }
+        return array(
+            'status'  => 'ok',
+            'format'  => 'rekap',
+            'items'   => $items,
+            'summary' => sprintf('%d periode statistik siap disimpan.', count($items)),
+            'message' => sprintf('Berhasil membaca %d baris rekap statistik bulanan.', count($items)),
+        );
+    }
+
+    return array(
+        'status'  => 'error',
+        'format'  => '',
+        'items'   => array(),
+        'message' => 'Format Excel tidak dikenali. Gunakan ekspor Cetak Excel Laporan Keadaan Perkara (LIPA 1) dari SIPP atau Template Rekap Bulanan (kolom Periode, Diterima, Diputus, Sisa).',
+    );
+}
+
+/**
+ * Simpan hasil impor Statistik Perkara / LIPA 1 ke tabel pa_portal_records (dedup berdasarkan periode).
+ */
+function pa_portal_upsert_statistik_excel(array $items, bool $updateSamePeriod = true): array {
+    pa_portal_records_ensure_table();
+    global $wpdb;
+    $rTable = pa_portal_records_table();
+    $nowSql = current_time('mysql');
+
+    $existing = $wpdb->get_results("SELECT id, title, category, event_date FROM `{$rTable}` WHERE record_type = 'statistik'", ARRAY_A);
+    $byKey    = array();
+    $byTitle  = array();
+    if (is_array($existing)) {
+        foreach ($existing as $ex) {
+            $info = pa_portal_statistik_period_info($ex);
+            if (!empty($info['sort_key']) && (int) $info['year'] > 0 && (int) $info['month'] > 0) {
+                $byKey[(int) $info['sort_key']] = (int) $ex['id'];
+            }
+            $byTitle[strtolower(trim((string) ($ex['title'] ?? '')))] = (int) $ex['id'];
+        }
+    }
+
+    $inserted = 0;
+    $updated  = 0;
+    $sort     = 1;
+    foreach ($items as $it) {
+        $payload = array(
+            'record_type' => 'statistik',
+            'title'       => (string) $it['title'],
+            'subtitle'    => (string) $it['subtitle'],
+            'category'    => (string) $it['category'],
+            'event_date'  => (string) $it['event_date'],
+            'meta_json'   => wp_json_encode($it['meta'] ?? array()) ?: '{}',
+            'sort_order'  => $sort++,
+            'status'      => 'published',
+            'updated_at'  => $nowSql,
+        );
+        $info    = pa_portal_statistik_period_info($payload);
+        $matchId = 0;
+        if ($updateSamePeriod) {
+            if ((int) $info['year'] > 0 && (int) $info['month'] > 0 && isset($byKey[(int) $info['sort_key']])) {
+                $matchId = $byKey[(int) $info['sort_key']];
+            } elseif (isset($byTitle[strtolower(trim($payload['title']))])) {
+                $matchId = $byTitle[strtolower(trim($payload['title']))];
+            }
+        }
+        if ($matchId > 0) {
+            if ($wpdb->update($rTable, $payload, array('id' => $matchId)) !== false) {
+                $updated++;
+            }
+        } else {
+            if ($wpdb->insert($rTable, $payload)) {
+                $inserted++;
+            }
+        }
+    }
+
+    if (function_exists('pa_home_page_cache_mark_stale')) {
+        pa_home_page_cache_mark_stale();
+    }
+
+    return array('inserted' => $inserted, 'updated' => $updated);
+}
+
+/**
+ * Bangun berkas template Excel (.xlsx) untuk impor Jadwal Sidang.
+ */
+function pa_portal_build_jadwal_template_xlsx(): string {
+    $today  = wp_date('Y-m-d');
+    $tzZone = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
+    $sheets = array(
+        'Jadwal' => array(
+            array('Tanggal', 'Jam', 'Nomor Perkara', 'Agenda Sidang', 'Ruang'),
+            array($today, '09.00 ' . $tzZone, '0101/Pdt.G/2026/PA.Cth', 'Sidang Pertama / Mediasi', 'Ruang Sidang Utama'),
+            array($today, '09.30 ' . $tzZone, '0118/Pdt.G/2026/PA.Cth', 'Pembuktian Penggugat', 'Ruang Sidang II'),
+            array($today, '10.00 ' . $tzZone, '0042/Pdt.P/2026/PA.Cth', 'Pengucapan Penetapan', 'Ruang Sidang I'),
+        ),
+        'Petunjuk' => array(
+            array('Petunjuk Pengisian Template Jadwal Sidang PA SINOVA'),
+            array('1. Kolom Tanggal diisi format YYYY-MM-DD (misal: ' . $today . ').'),
+            array('2. Kolom Jam bersifat opsional. Jika dikosongkan, sistem otomatis memakai Jam Bawaan pada form impor.'),
+            array('3. Kolom Nomor Perkara, Agenda Sidang, dan Ruang mengikuti hasil ekspor laporan jadwal sidang SIPP/Antrian.'),
+        ),
+    );
+    return pa_portal_build_simple_xlsx($sheets);
+}
+
+/**
+ * Bangun berkas template Excel (.xlsx) untuk impor Rekap Statistik Perkara bulanan.
+ */
+function pa_portal_build_statistik_template_xlsx(): string {
+    $yr = wp_date('Y');
+    $sheets = array(
+        'Statistik' => array(
+            array('Periode', 'Tahun', 'Sisa Lalu', 'Diterima', 'Diputus', 'Sisa', 'Keterangan'),
+            array('Januari ' . $yr, $yr, '40', '141', '51', '130', 'Rekapitulasi Perkara Januari ' . $yr),
+            array('Februari ' . $yr, $yr, '130', '118', '126', '122', 'Rekapitulasi Perkara Februari ' . $yr),
+            array('Maret ' . $yr, $yr, '122', '135', '142', '115', 'Rekapitulasi Perkara Maret ' . $yr),
+        ),
+        'Petunjuk' => array(
+            array('Petunjuk Pengisian Rekap Bulanan Statistik Perkara'),
+            array('1. Untuk file LIPA 1 asli dari SIPP (Cetak Excel .xls), langsung unggah tanpa perlu mengubah format.'),
+            array('2. Untuk input ringkasan manual lintas bulan, isi kolom Periode, Tahun, Sisa Lalu (opsional), Diterima, Diputus, dan Sisa.'),
+        ),
+    );
+    return pa_portal_build_simple_xlsx($sheets);
+}
+
+/**
+ * Bangun contoh berkas Laporan Keadaan Perkara (LIPA 1) format Cetak Excel SIPP (.xls HTML).
+ */
+function pa_portal_build_lipa_dummy_xls(): string {
+    $yr     = wp_date('Y');
+    $prevYr = (int) $yr - 1;
+    $rows   = array(
+        array('1', '412/Pdt.G/' . $prevYr . '/PA.Cth', 'Cerai Gugat', 'Hakim Ketua: Dr. H. Ahmad Contoh, S.H., M.H.', 'H. Budi Santoso, S.Ag., M.H.', '12/12/' . $prevYr, '15/12/' . $prevYr, '16/12/' . $prevYr, '29/12/' . $prevYr, '14/01/' . $yr, 'Dikabulkan', '', '', ''),
+        array('2', '425/Pdt.G/' . $prevYr . '/PA.Cth', 'Cerai Talak', 'Hakim Ketua: Dra. Hj. Siti Amanah, M.H.', 'H. Budi Santoso, S.Ag., M.H.', '18/12/' . $prevYr, '20/12/' . $prevYr, '21/12/' . $prevYr, '05/01/' . $yr, '12/02/' . $yr, 'Dikabulkan', '', '', ''),
+        array('3', '10/Pdt.G/' . $yr . '/PA.Cth', 'Cerai Gugat', 'Hakim Ketua: Dr. H. Ahmad Contoh, S.H., M.H.', 'Rina Kartika, S.E., M.M.', '05/01/' . $yr, '06/01/' . $yr, '07/01/' . $yr, '15/01/' . $yr, '28/01/' . $yr, 'Dikabulkan', '', '', ''),
+        array('4', '14/Pdt.G/' . $yr . '/PA.Cth', 'Kewarisan', 'Hakim Ketua: Dra. Hj. Siti Amanah, M.H.', 'H. Budi Santoso, S.Ag., M.H.', '08/01/' . $yr, '09/01/' . $yr, '10/01/' . $yr, '20/01/' . $yr, '', '', '', '1', ''),
+        array('5', '5/Pdt.P/' . $yr . '/PA.Cth', 'Pengesahan Perkawinan/Istbat Nikah', 'Hakim Ketua: Dr. H. Ahmad Contoh, S.H., M.H.', 'Rina Kartika, S.E., M.M.', '12/01/' . $yr, '12/01/' . $yr, '13/01/' . $yr, '22/01/' . $yr, '29/01/' . $yr, 'Dikabulkan', '', '', ''),
+        array('6', '8/Pdt.P/' . $yr . '/PA.Cth', 'Dispensasi Kawin', 'Hakim Tunggal: Dra. Hj. Siti Amanah, M.H.', 'Rina Kartika, S.E., M.M.', '19/01/' . $yr, '19/01/' . $yr, '20/01/' . $yr, '27/01/' . $yr, '30/01/' . $yr, 'Ditolak', '', '', ''),
+    );
+
+    $body = '';
+    foreach ($rows as $r) {
+        $body .= '<tr>';
+        foreach ($r as $cell) {
+            $body .= '<td>' . htmlspecialchars($cell, ENT_QUOTES, 'UTF-8') . '</td>';
+        }
+        $body .= '</tr>';
+    }
+
+    return '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">'
+        . '<meta http-equiv="content-type" content="application/vnd.ms-excel; charset=UTF-8">'
+        . '<head><title>Contoh Laporan Keadaan Perkara LIPA 1</title></head><body><table>'
+        . '<tr><td colspan="14">LAPORAN KEADAAN PERKARA</td></tr>'
+        . '<tr><td colspan="14">PENGADILAN AGAMA CONTOH</td></tr>'
+        . '<tr><td colspan="14">Bulan Januari ' . htmlspecialchars($yr, ENT_QUOTES, 'UTF-8') . '</td></tr>'
+        . '<tr><td rowspan="2">No.</td><td rowspan="2">Nomor Perkara</td><td rowspan="2">Kode Perkara</td><td rowspan="2">Nama Majelis Hakim</td><td rowspan="2">Nama PP</td><td colspan="5">Tanggal</td><td rowspan="2">Jenis Putusan</td><td colspan="2">Sisa Akhir Bulan</td><td rowspan="2">Keterangan</td></tr>'
+        . '<tr><td>Penerimaan</td><td>PMH</td><td>PHS</td><td>Sidang I</td><td>Diputus</td><td>Belum Dibagi</td><td>Belum Diputus</td></tr>'
+        . '<tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>8</td><td>9</td><td>10</td><td>11</td><td>12</td><td>13</td><td>14</td></tr>'
+        . $body
+        . '</table></body></html>';
+}

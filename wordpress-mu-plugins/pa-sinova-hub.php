@@ -486,6 +486,7 @@ add_action('rest_api_init', static function () {
                     $targetDate
                 ));
             }
+            $tzZone   = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
             $now      = current_time('mysql');
             $inserted = 0;
             foreach ($rawItems as $idx => $it) {
@@ -498,7 +499,7 @@ add_action('rest_api_init', static function () {
                 }
                 $agenda = sanitize_text_field((string) ($it['agenda'] ?? ($it['subtitle'] ?? 'Persidangan')));
                 $ruang  = sanitize_text_field((string) ($it['ruang'] ?? ($it['category'] ?? 'Ruang Sidang')));
-                $jam    = sanitize_text_field((string) ($it['jam'] ?? '09.00 WIB'));
+                $jam    = sanitize_text_field((string) ($it['jam'] ?? ('09.00 ' . $tzZone)));
                 $ok     = $wpdb->insert($rTable, array(
                     'record_type' => 'jadwal',
                     'title'       => $nomor,
@@ -514,7 +515,7 @@ add_action('rest_api_init', static function () {
                     $inserted++;
                 }
             }
-            $pushedAt = wp_date('d-m-Y H:i') . ' WIB';
+            $pushedAt = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' WIB');
             update_option('pa_sipp_last_push_at', $pushedAt, false);
             delete_transient('pa_sipp_hearings_today');
             if (function_exists('pa_sinova_purge_html_cache_files')) {
@@ -598,7 +599,7 @@ add_action('rest_api_init', static function () {
                     $inserted++;
                 }
             }
-            $pushedAt = wp_date('d-m-Y H:i') . ' WIB';
+            $pushedAt = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' WIB');
             update_option('pa_sipp_last_decision_push_at', $pushedAt, false);
             if (function_exists('pa_sinova_purge_html_cache_files')) {
                 pa_sinova_purge_html_cache_files();
@@ -638,7 +639,7 @@ add_action('rest_api_init', static function () {
                 return new WP_Error('pa_empty_staff', 'Daftar items/data pegawai kosong atau tidak valid.', array('status' => 422));
             }
             $saved    = pa_portal_upsert_simtepa_records($items, 'simtepa_push', $replace);
-            $pushedAt = wp_date('d-m-Y H:i') . ' WIB';
+            $pushedAt = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' WIB');
             update_option('pa_simtepa_sync_status', array(
                 'status'     => 'ok',
                 'count'      => $saved,
@@ -2263,6 +2264,90 @@ add_action('admin_init', static function () {
     }
 
     $fmt    = strtolower(sanitize_key((string) $_GET['pa_sinova_export']));
+
+    if ($fmt === 'tpl_jadwal_xlsx') {
+        $bytes = function_exists('pa_portal_build_jadwal_template_xlsx') ? pa_portal_build_jadwal_template_xlsx() : '';
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        nocache_headers();
+        if ($bytes !== '') {
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="template-jadwal-sidang-sinova.xlsx"');
+            header('Content-Length: ' . strlen($bytes));
+            echo $bytes;
+            exit;
+        }
+        $today  = wp_date('Y-m-d');
+        $tzZone = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="template-jadwal-sidang-sinova.csv"');
+        $out = fopen('php://output', 'w');
+        if ($out !== false) {
+            fwrite($out, "\xEF\xBB\xBF");
+            $tplRows = array(
+                array('Tanggal', 'Jam', 'Nomor Perkara', 'Agenda Sidang', 'Ruang'),
+                array($today, '09.00 ' . $tzZone, '0101/Pdt.G/2026/PA.Cth', 'Sidang Pertama / Mediasi', 'Ruang Sidang Utama'),
+                array($today, '09.30 ' . $tzZone, '0118/Pdt.G/2026/PA.Cth', 'Pembuktian Penggugat', 'Ruang Sidang II'),
+                array($today, '10.00 ' . $tzZone, '0042/Pdt.P/2026/PA.Cth', 'Pengucapan Penetapan', 'Ruang Sidang I'),
+            );
+            foreach ($tplRows as $tplRow) {
+                fputcsv($out, array_map('pa_sinova_csv_safe_cell', $tplRow));
+            }
+            fclose($out);
+        }
+        exit;
+    }
+
+    if ($fmt === 'tpl_statistik_xlsx') {
+        $bytes = function_exists('pa_portal_build_statistik_template_xlsx') ? pa_portal_build_statistik_template_xlsx() : '';
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        nocache_headers();
+        if ($bytes !== '') {
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="template-statistik-perkara-sinova.xlsx"');
+            header('Content-Length: ' . strlen($bytes));
+            echo $bytes;
+            exit;
+        }
+        $yr = wp_date('Y');
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="template-statistik-perkara-sinova.csv"');
+        $out = fopen('php://output', 'w');
+        if ($out !== false) {
+            fwrite($out, "\xEF\xBB\xBF");
+            $tplRows = array(
+                array('Periode', 'Tahun', 'Sisa Lalu', 'Diterima', 'Diputus', 'Sisa', 'Keterangan'),
+                array('Januari ' . $yr, $yr, '40', '141', '51', '130', 'Rekapitulasi Perkara Januari ' . $yr),
+                array('Februari ' . $yr, $yr, '130', '118', '126', '122', 'Rekapitulasi Perkara Februari ' . $yr),
+                array('Maret ' . $yr, $yr, '122', '135', '142', '115', 'Rekapitulasi Perkara Maret ' . $yr),
+            );
+            foreach ($tplRows as $tplRow) {
+                fputcsv($out, array_map('pa_sinova_csv_safe_cell', $tplRow));
+            }
+            fclose($out);
+        }
+        exit;
+    }
+
+    if ($fmt === 'tpl_lipa_xls') {
+        $html = function_exists('pa_portal_build_lipa_dummy_xls') ? pa_portal_build_lipa_dummy_xls() : '';
+        if ($html === '') {
+            wp_die('Template contoh LIPA 1 belum tersedia.', 'Tidak Tersedia', array('response' => 503));
+        }
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        nocache_headers();
+        header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="contoh-lipa1-keadaan-perkara-sinova.xls"');
+        header('Content-Length: ' . strlen($html));
+        echo $html;
+        exit;
+    }
+
     $audit  = pa_sinova_full_audit_report();
     $report = $audit['base'];
     $date   = wp_date('Ymd-His');
@@ -2536,6 +2621,38 @@ function pa_sinova_render_admin_page(): void {
                 $popupScope = 'home';
             }
 
+            $customColorMode = isset($_POST['custom_color_mode']) ? (!empty($_POST['custom_color_mode']) ? '1' : '0') : ((string) ($cur['custom_color_mode'] ?? '0'));
+            $customPrimaryColor = isset($_POST['custom_primary_color'])
+                ? (function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color(wp_unslash((string) $_POST['custom_primary_color']), '#056e4f') : '#056e4f')
+                : (function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color((string) ($cur['custom_primary_color'] ?? '#056e4f'), '#056e4f') : '#056e4f');
+            $customAccentColor = isset($_POST['custom_accent_color'])
+                ? (function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color(wp_unslash((string) $_POST['custom_accent_color']), '#C9A227') : '#C9A227')
+                : (function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color((string) ($cur['custom_accent_color'] ?? '#C9A227'), '#C9A227') : '#C9A227');
+            $heroOverlayAuto = !empty($_POST['hero_overlay_color_auto']);
+            $heroOverlayColor = $heroOverlayAuto
+                ? ''
+                : (isset($_POST['hero_overlay_color'])
+                    ? (function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color(wp_unslash((string) $_POST['hero_overlay_color']), '') : '')
+                    : (function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color((string) ($cur['hero_overlay_color'] ?? ''), '') : ''));
+            $heroOverlayOpacity = isset($_POST['hero_overlay_opacity'])
+                ? max(0, min(95, (int) $_POST['hero_overlay_opacity']))
+                : max(0, min(95, (int) ($cur['hero_overlay_opacity'] ?? 72)));
+
+            $ptspMtOpen   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm(wp_unslash((string) ($_POST['ptsp_mon_thu_open'] ?? ($cur['ptsp_mon_thu_open'] ?? '08:00'))), '08:00') : '08:00';
+            $ptspMtClose  = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm(wp_unslash((string) ($_POST['ptsp_mon_thu_close'] ?? ($cur['ptsp_mon_thu_close'] ?? '16:30'))), '16:30') : '16:30';
+            $ptspMtBrkOn  = isset($_POST['ptsp_mon_thu_break_on']) ? (!empty($_POST['ptsp_mon_thu_break_on']) ? '1' : '0') : ((string) ($cur['ptsp_mon_thu_break_on'] ?? '1'));
+            $ptspMtBrkS   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm(wp_unslash((string) ($_POST['ptsp_mon_thu_break_start'] ?? ($cur['ptsp_mon_thu_break_start'] ?? '12:00'))), '12:00') : '12:00';
+            $ptspMtBrkE   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm(wp_unslash((string) ($_POST['ptsp_mon_thu_break_end'] ?? ($cur['ptsp_mon_thu_break_end'] ?? '13:00'))), '13:00') : '13:00';
+            $ptspFrOpen   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm(wp_unslash((string) ($_POST['ptsp_fri_open'] ?? ($cur['ptsp_fri_open'] ?? '08:00'))), '08:00') : '08:00';
+            $ptspFrClose  = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm(wp_unslash((string) ($_POST['ptsp_fri_close'] ?? ($cur['ptsp_fri_close'] ?? '17:00'))), '17:00') : '17:00';
+            $ptspFrBrkOn  = isset($_POST['ptsp_fri_break_on']) ? (!empty($_POST['ptsp_fri_break_on']) ? '1' : '0') : ((string) ($cur['ptsp_fri_break_on'] ?? '1'));
+            $ptspFrBrkS   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm(wp_unslash((string) ($_POST['ptsp_fri_break_start'] ?? ($cur['ptsp_fri_break_start'] ?? '11:30'))), '11:30') : '11:30';
+            $ptspFrBrkE   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm(wp_unslash((string) ($_POST['ptsp_fri_break_end'] ?? ($cur['ptsp_fri_break_end'] ?? '13:30'))), '13:30') : '13:30';
+            $ptspFrLabel  = trim(sanitize_text_field(wp_unslash((string) ($_POST['ptsp_fri_break_label'] ?? ($cur['ptsp_fri_break_label'] ?? 'Istirahat / Shalat Jumat')))));
+            if ($ptspFrLabel === '') {
+                $ptspFrLabel = 'Istirahat / Shalat Jumat';
+            }
+
             $new = array_merge($cur, array(
                 'satker_name'              => sanitize_text_field(wp_unslash((string) ($_POST['satker_name'] ?? $cur['satker_name']))),
                 'logo_url'                 => esc_url_raw(wp_unslash((string) ($_POST['logo_url'] ?? ''))),
@@ -2543,6 +2660,17 @@ function pa_sinova_render_admin_page(): void {
                 'favicon_url'              => esc_url_raw(wp_unslash((string) ($_POST['favicon_url'] ?? ''))),
                 'home_scroll_fx'           => isset($_POST['home_scroll_fx']) ? $homeScrollFx : ((string) ($cur['home_scroll_fx'] ?? 'subtle')),
                 'timezone_zone'            => $tzZoneInput,
+                'ptsp_mon_thu_open'        => $ptspMtOpen,
+                'ptsp_mon_thu_close'       => $ptspMtClose,
+                'ptsp_mon_thu_break_on'    => $ptspMtBrkOn,
+                'ptsp_mon_thu_break_start' => $ptspMtBrkS,
+                'ptsp_mon_thu_break_end'   => $ptspMtBrkE,
+                'ptsp_fri_open'            => $ptspFrOpen,
+                'ptsp_fri_close'           => $ptspFrClose,
+                'ptsp_fri_break_on'        => $ptspFrBrkOn,
+                'ptsp_fri_break_start'     => $ptspFrBrkS,
+                'ptsp_fri_break_end'       => $ptspFrBrkE,
+                'ptsp_fri_break_label'     => $ptspFrLabel,
                 'preserve_existing_design' => isset($_POST['preserve_existing_design']) ? (!empty($_POST['preserve_existing_design']) ? '1' : '0') : ((string) ($cur['preserve_existing_design'] ?? '0')),
                 'address'                  => sanitize_text_field(wp_unslash((string) ($_POST['address'] ?? $cur['address']))),
                 'phone'                    => sanitize_text_field(wp_unslash((string) ($_POST['phone'] ?? $cur['phone']))),
@@ -2599,6 +2727,11 @@ function pa_sinova_render_admin_page(): void {
                 'turnstile_site_key'       => isset($_POST['turnstile_site_key']) ? trim(sanitize_text_field(wp_unslash((string) $_POST['turnstile_site_key']))) : (string) ($cur['turnstile_site_key'] ?? ''),
                 'turnstile_secret_key'     => isset($_POST['turnstile_secret_key']) ? trim(sanitize_text_field(wp_unslash((string) $_POST['turnstile_secret_key']))) : (string) ($cur['turnstile_secret_key'] ?? ''),
                 'accent_palette'           => $palette,
+                'custom_color_mode'        => $customColorMode,
+                'custom_primary_color'     => $customPrimaryColor,
+                'custom_accent_color'      => $customAccentColor,
+                'hero_overlay_color'       => $heroOverlayColor,
+                'hero_overlay_opacity'     => $heroOverlayOpacity,
                 'csp_mode'                 => isset($_POST['csp_mode']) ? $cspMode : ($cur['csp_mode'] ?? 'strict'),
                 'navbar_style'             => $navbarStyle,
                 'leader_display_mode'      => $leaderDisplayMode,
@@ -2936,6 +3069,15 @@ function pa_sinova_render_admin_page(): void {
                 if (isset($_POST['hero_photo_url'])) {
                     $patch['hero_photo_url'] = esc_url_raw(wp_unslash((string) $_POST['hero_photo_url']));
                 }
+                if (isset($_POST['hero_overlay_opacity'])) {
+                    $patch['hero_overlay_opacity'] = max(0, min(95, (int) $_POST['hero_overlay_opacity']));
+                }
+                if (isset($_POST['hero_overlay_color'])) {
+                    $rawOvClr = trim(wp_unslash((string) $_POST['hero_overlay_color']));
+                    $patch['hero_overlay_color'] = ($rawOvClr === '')
+                        ? ''
+                        : (function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color($rawOvClr, '') : '');
+                }
                 if (isset($_POST['home_show_ticker'])) {
                     $patch['home_show_ticker'] = !empty($_POST['home_show_ticker']) ? '1' : '0';
                 }
@@ -3004,16 +3146,18 @@ function pa_sinova_render_admin_page(): void {
                 $vIn      = isset($impData['visual']) && is_array($impData['visual']) ? $impData['visual'] : array();
                 $vKeys    = function_exists('pa_sinova_theme_visual_keys') ? pa_sinova_theme_visual_keys() : array('navbar_style', 'accent_palette', 'hero_layout', 'hero_pattern', 'services_style', 'leader_display_mode', 'home_scroll_fx', 'logo_bg_style');
                 foreach ($vKeys as $vk) {
-                    if (isset($vIn[$vk]) && (string) $vIn[$vk] !== '') {
-                        $cleanVis[$vk] = ($vk === 'hero_layout' && function_exists('pa_sinova_normalize_hero_layout'))
-                            ? pa_sinova_normalize_hero_layout((string) $vIn[$vk])
-                            : sanitize_key((string) $vIn[$vk]);
+                    if (array_key_exists($vk, $vIn) && ($vIn[$vk] !== '' || $vk === 'hero_overlay_color' || $vk === 'hero_overlay_opacity')) {
+                        $cleanVis[$vk] = function_exists('pa_sinova_sanitize_visual_setting_value')
+                            ? pa_sinova_sanitize_visual_setting_value($vk, $vIn[$vk])
+                            : (($vk === 'hero_layout' && function_exists('pa_sinova_normalize_hero_layout'))
+                                ? pa_sinova_normalize_hero_layout((string) $vIn[$vk])
+                                : sanitize_key((string) $vIn[$vk]));
                     }
                 }
                 $cleanSnap = array(
                     'schema_version' => 1,
                     'label'          => sanitize_text_field((string) ($impData['label'] ?? 'Profil Kustom Impor')) ?: 'Profil Kustom Impor',
-                    'saved_at'       => wp_date('d/m/Y H:i') . ' WIB',
+                    'saved_at'       => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d/m/Y H:i') : (wp_date('d/m/Y H:i') . ' WIB'),
                     'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1',
                     'visual'         => $cleanVis,
                     'blocks'         => pa_sinova_sanitize_home_blocks($impData['blocks']),
@@ -3079,7 +3223,7 @@ function pa_sinova_render_admin_page(): void {
                 $prevBlocks = pa_sinova_get_home_blocks();
                 if (!empty($prevBlocks)) {
                     update_option('pa_sinova_home_blocks_backup', array(
-                        'saved_at' => wp_date('d/m/Y H:i') . ' WIB',
+                        'saved_at' => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d/m/Y H:i') : (wp_date('d/m/Y H:i') . ' WIB'),
                         'blocks'   => $prevBlocks,
                     ), false);
                 }
@@ -3108,7 +3252,7 @@ function pa_sinova_render_admin_page(): void {
             $prevBlocks = pa_sinova_get_home_blocks();
             if (!empty($prevBlocks)) {
                 update_option('pa_sinova_home_blocks_backup', array(
-                    'saved_at' => wp_date('d/m/Y H:i') . ' WIB',
+                    'saved_at' => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d/m/Y H:i') : (wp_date('d/m/Y H:i') . ' WIB'),
                     'blocks'   => $prevBlocks,
                 ), false);
             }
@@ -3361,7 +3505,7 @@ function pa_sinova_render_admin_page(): void {
                     if (($parsed['status'] ?? '') === 'ok' && !empty($parsed['items'])) {
                         $replaceOld = !empty($_POST['replace_old_simtepa']);
                         $savedCnt   = pa_portal_upsert_simtepa_records($parsed['items'], 'simtepa_csv', $replaceOld);
-                        $nowLbl     = wp_date('d-m-Y H:i') . ' WIB';
+                        $nowLbl     = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' WIB');
                         update_option('pa_simtepa_sync_status', array(
                             'status'     => 'ok',
                             'count'      => $savedCnt,
@@ -3373,6 +3517,145 @@ function pa_sinova_render_admin_page(): void {
                         $notice = "Berhasil mengimpor {$savedCnt} profil pejabat & pegawai dari CSV SIMTEPA.";
                     } else {
                         $notice = 'Gagal: ' . (string) ($parsed['message'] ?? 'Berkas CSV tidak dapat diproses.');
+                    }
+                }
+            }
+        } elseif ($action === 'import_jadwal_excel' && in_array('data', $allowedTabs, true)) {
+            $activeTab = 'data';
+            $upErr     = (int) ($_FILES['jadwal_excel']['error'] ?? UPLOAD_ERR_NO_FILE);
+            $tmp       = (string) ($_FILES['jadwal_excel']['tmp_name'] ?? '');
+            $orig      = (string) ($_FILES['jadwal_excel']['name'] ?? '');
+            $fSize     = (int) ($_FILES['jadwal_excel']['size'] ?? 0);
+            $ext       = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
+            if ($upErr === UPLOAD_ERR_NO_FILE || $tmp === '' || !is_uploaded_file($tmp)) {
+                $notice = 'Gagal: Pilih berkas Excel (.xlsx / .xls / .csv) jadwal sidang terlebih dahulu.';
+            } elseif ($upErr !== UPLOAD_ERR_OK) {
+                $notice = 'Gagal: Berkas jadwal sidang gagal diunggah ke server.';
+            } elseif ($fSize <= 0 || $fSize > 5 * 1024 * 1024) {
+                $notice = 'Gagal: Ukuran berkas jadwal sidang maksimal 5 MB.';
+            } elseif (!in_array($ext, array('xlsx', 'xls', 'csv'), true)) {
+                $notice = 'Gagal: Format berkas jadwal sidang harus .xlsx, .xls, atau .csv.';
+            } elseif (!function_exists('pa_portal_read_spreadsheet_rows') || !function_exists('pa_portal_parse_jadwal_spreadsheet') || !function_exists('pa_portal_upsert_jadwal_excel')) {
+                $notice = 'Gagal: Modul impor Excel jadwal sidang belum aktif.';
+            } else {
+                $tzZone     = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
+                $defaultJam = sanitize_text_field(wp_unslash((string) ($_POST['default_jam'] ?? ('09.00 ' . $tzZone))));
+                $repMode    = sanitize_key((string) ($_POST['replace_mode'] ?? 'by_date'));
+                if (!in_array($repMode, array('by_date', 'append', 'replace_all'), true)) {
+                    $repMode = 'by_date';
+                }
+                $readRes = pa_portal_read_spreadsheet_rows($tmp, $orig, array('jadwal', 'jadwal sidang', 'sidang'));
+                if (empty($readRes['ok'])) {
+                    $notice = 'Gagal: ' . (string) ($readRes['message'] ?? 'Berkas jadwal sidang tidak dapat dibaca.');
+                } else {
+                    $parsed = pa_portal_parse_jadwal_spreadsheet((array) ($readRes['rows'] ?? array()), $defaultJam, $tzZone, 300);
+                    if (($parsed['status'] ?? '') !== 'ok' || empty($parsed['items'])) {
+                        $notice = 'Gagal: ' . (string) ($parsed['message'] ?? 'Tidak ada baris jadwal sidang valid.');
+                    } else {
+                        $upRes    = pa_portal_upsert_jadwal_excel((array) $parsed['items'], $repMode);
+                        $inserted = (int) ($upRes['inserted'] ?? 0);
+                        $replaced = (int) ($upRes['replaced'] ?? 0);
+                        $datesCnt = count((array) ($upRes['dates'] ?? array()));
+                        $skipped  = (int) ($parsed['skipped'] ?? 0);
+                        $nowLbl   = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' ' . $tzZone);
+                        $parts    = array(sprintf('Berhasil mengimpor %d jadwal sidang (%d tanggal)', $inserted, $datesCnt));
+                        if ($replaced > 0) {
+                            $parts[] = sprintf('%d entri lama diperbarui', $replaced);
+                        }
+                        if ($skipped > 0) {
+                            $parts[] = sprintf('%d baris dilewati', $skipped);
+                        }
+                        $summaryMsg = implode(', ', $parts) . '.';
+                        update_option('pa_jadwal_excel_status', array(
+                            'status'      => 'ok',
+                            'count'       => $inserted,
+                            'replaced'    => $replaced,
+                            'dates_count' => $datesCnt,
+                            'skipped'     => $skipped,
+                            'mode'        => $repMode,
+                            'sheet'       => (string) ($readRes['sheet'] ?? ''),
+                            'file'        => sanitize_file_name($orig),
+                            'imported_at' => $nowLbl,
+                            'timestamp'   => time(),
+                            'message'     => $summaryMsg,
+                        ), false);
+                        if (function_exists('pa_sinova_purge_html_cache_files')) {
+                            pa_sinova_purge_html_cache_files();
+                        }
+                        $notice = $summaryMsg;
+                    }
+                }
+            }
+        } elseif ($action === 'import_statistik_excel' && in_array('data', $allowedTabs, true)) {
+            $activeTab = 'data';
+            $upErr     = (int) ($_FILES['statistik_excel']['error'] ?? UPLOAD_ERR_NO_FILE);
+            $tmp       = (string) ($_FILES['statistik_excel']['tmp_name'] ?? '');
+            $orig      = (string) ($_FILES['statistik_excel']['name'] ?? '');
+            $fSize     = (int) ($_FILES['statistik_excel']['size'] ?? 0);
+            $ext       = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
+            if ($upErr === UPLOAD_ERR_NO_FILE || $tmp === '' || !is_uploaded_file($tmp)) {
+                $notice = 'Gagal: Pilih berkas Excel (.xls / .xlsx / .csv) statistik perkara atau LIPA 1 terlebih dahulu.';
+            } elseif ($upErr !== UPLOAD_ERR_OK) {
+                $notice = 'Gagal: Berkas statistik perkara gagal diunggah ke server.';
+            } elseif ($fSize <= 0 || $fSize > 5 * 1024 * 1024) {
+                $notice = 'Gagal: Ukuran berkas statistik perkara maksimal 5 MB.';
+            } elseif (!in_array($ext, array('xls', 'xlsx', 'csv'), true)) {
+                $notice = 'Gagal: Format berkas statistik perkara harus .xls, .xlsx, atau .csv.';
+            } elseif (!function_exists('pa_portal_read_spreadsheet_rows') || !function_exists('pa_portal_parse_statistik_spreadsheet') || !function_exists('pa_portal_upsert_statistik_excel')) {
+                $notice = 'Gagal: Modul impor Excel statistik perkara belum aktif.';
+            } else {
+                $overridePeriod   = sanitize_text_field(wp_unslash((string) ($_POST['override_period'] ?? '')));
+                $overrideYear     = (int) ($_POST['override_year'] ?? 0);
+                $updateSamePeriod = !empty($_POST['update_same_period']);
+                $readRes          = pa_portal_read_spreadsheet_rows($tmp, $orig, array('sheet0', 'laporan', 'statistik', 'rekap', 'lipa'));
+                if (empty($readRes['ok'])) {
+                    $notice = 'Gagal: ' . (string) ($readRes['message'] ?? 'Berkas statistik tidak dapat dibaca.');
+                } else {
+                    $parsed = pa_portal_parse_statistik_spreadsheet((array) ($readRes['rows'] ?? array()), $overridePeriod, $overrideYear);
+                    if (($parsed['status'] ?? '') !== 'ok' || empty($parsed['items'])) {
+                        $notice = 'Gagal: ' . (string) ($parsed['message'] ?? 'Format berkas statistik tidak dapat diproses.');
+                    } else {
+                        $upRes      = pa_portal_upsert_statistik_excel((array) $parsed['items'], $updateSamePeriod);
+                        $fmtCode    = (string) ($parsed['format'] ?? 'rekap');
+                        $fmtLabel   = ($fmtCode === 'lipa1') ? 'LIPA 1 SIPP' : 'Rekap Bulanan';
+                        $periodLbls = array();
+                        foreach ((array) $parsed['items'] as $pItem) {
+                            if (!empty($pItem['title'])) {
+                                $periodLbls[] = (string) $pItem['title'];
+                            }
+                        }
+                        $periodText = !empty($periodLbls)
+                            ? (count($periodLbls) <= 3 ? implode(', ', $periodLbls) : ($periodLbls[0] . ' (+' . (count($periodLbls) - 1) . ' periode)'))
+                            : '-';
+                        $inserted   = (int) ($upRes['inserted'] ?? 0);
+                        $updated    = (int) ($upRes['updated'] ?? 0);
+                        $tzZone     = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
+                        $nowLbl     = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' ' . $tzZone);
+                        $summaryMsg = sprintf(
+                            'Berhasil mengimpor %s (Periode: %s) — %d ditambahkan, %d diperbarui.',
+                            $fmtLabel,
+                            $periodText,
+                            $inserted,
+                            $updated
+                        );
+                        update_option('pa_statistik_excel_status', array(
+                            'status'       => 'ok',
+                            'format'       => $fmtCode,
+                            'format_label' => $fmtLabel,
+                            'period'       => $periodText,
+                            'inserted'     => $inserted,
+                            'updated'      => $updated,
+                            'sheet'        => (string) ($readRes['sheet'] ?? ''),
+                            'file'         => sanitize_file_name($orig),
+                            'summary'      => (string) ($parsed['summary'] ?? ''),
+                            'imported_at'  => $nowLbl,
+                            'timestamp'    => time(),
+                            'message'      => $summaryMsg,
+                        ), false);
+                        if (function_exists('pa_sinova_purge_html_cache_files')) {
+                            pa_sinova_purge_html_cache_files();
+                        }
+                        $notice = $summaryMsg . (!empty($parsed['summary']) ? (' ' . (string) $parsed['summary']) : '');
                     }
                 }
             }
@@ -4984,6 +5267,17 @@ function pa_sinova_render_admin_page(): void {
                             <button type="submit" style="background:transparent;border:none;color:#64748b;font-size:11.5px;text-decoration:underline;cursor:pointer;padding:4px 6px;" title="Sembunyikan banner secara permanen (tetap bisa mendaftar dari tab Keamanan)">Jangan tampilkan lagi</button>
                         </form>
                     </div>
+                </div>
+            <?php endif; ?>
+
+            <?php if (($cfg['preserve_existing_design'] ?? '0') === '1') : ?>
+                <div class="pa-adm-banner pa-adm-banner-warn" id="pa-adoption-clarity-banner" style="border-left:4px solid #d97706;">
+                    <span>
+                        <strong>Mode Adopsi Aktif:</strong> Tema, menu utama, dan halaman beranda eksisting situs dipertahankan; dokumen transparansi &amp; data operasional SINOVA tetap berjalan normal.
+                    </span>
+                    <?php if ($isAdm) : ?>
+                        <a href="<?php echo esc_url(admin_url('admin.php?page=pa-sinova-starter&tab=migration')); ?>" class="button button-small">Kelola Mode Adopsi →</a>
+                    <?php endif; ?>
                 </div>
             <?php endif; ?>
 
@@ -6834,6 +7128,7 @@ function pa_sinova_render_admin_page(): void {
             $isJadwalSection      = ($filterRecType === 'jadwal' || ($filterRecType === 'all' && $formRecType === 'jadwal' && !$isEditingRec));
             $isPegawaiSection     = ($filterRecType === 'pegawai');
             $isYurisdiksiSection  = ($filterRecType === 'yurisdiksi');
+            $isStatistikSection   = ($filterRecType === 'statistik');
             $yurMapUrlNow         = trim((string) ($cfg['yurisdiksi_map_url'] ?? ''));
             $yurMapImgNow         = trim((string) ($cfg['yurisdiksi_map_image_url'] ?? ''));
             $yurMapTitleNow       = trim((string) ($cfg['yurisdiksi_map_title'] ?? ''));
@@ -6930,7 +7225,7 @@ function pa_sinova_render_admin_page(): void {
                                 <strong>Status Terakhir (<?php echo esc_html((string) $simtepaStatus['synced_at']); ?>):</strong>
                                 <?php echo esc_html((string) ($simtepaStatus['message'] ?? '')); ?>
                                 <?php if ($nextSimCron) : ?>
-                                    <div style="margin-top:3px;color:#64748b;">WP-Cron harian berikutnya: <?php echo esc_html(wp_date('d-m-Y H:i', (int) $nextSimCron)); ?> WIB</div>
+                                    <div style="margin-top:3px;color:#64748b;">WP-Cron harian berikutnya: <?php echo esc_html(wp_date('d-m-Y H:i', (int) $nextSimCron, new DateTimeZone($feedTz['tz'])) . ' ' . $feedTz['zone']); ?></div>
                                 <?php endif; ?>
                             </div>
                         <?php endif; ?>
@@ -7044,7 +7339,7 @@ function pa_sinova_render_admin_page(): void {
                             <?php endif; ?>
                             <?php if ($nextSippCron) : ?>
                                 <div style="margin-top:4px;color:#64748b;">
-                                    Jadwal WP-Cron berikutnya: <?php echo esc_html(wp_date('d-m-Y H:i', (int) $nextSippCron)); ?> WIB
+                                    Jadwal WP-Cron berikutnya: <?php echo esc_html(wp_date('d-m-Y H:i', (int) $nextSippCron, new DateTimeZone($feedTz['tz'])) . ' ' . $feedTz['zone']); ?>
                                 </div>
                             <?php endif; ?>
                         </div>
@@ -7062,6 +7357,95 @@ function pa_sinova_render_admin_page(): void {
                                 <?php echo pa_sinova_info_tip('Cukup isi URL SIPP di Identitas Satker. Tarik otomatis bergantung apakah SIPP Web satker dapat diakses langsung oleh server hosting.', 'Info SIPP Web'); ?>
                             </div>
                         </form>
+                    </div>
+
+                    <?php
+                    $jadwalExcelStatus = get_option('pa_jadwal_excel_status', array());
+                    if (!is_array($jadwalExcelStatus)) {
+                        $jadwalExcelStatus = array();
+                    }
+                    $jadwalTplUrl = wp_nonce_url(admin_url('admin.php?page=pa-sinova-starter&pa_sinova_export=tpl_jadwal_xlsx'), 'pa_sinova_export_nonce');
+                    ?>
+                    <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #C9A227;border-radius:10px;padding:18px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                            <h2 style="margin:0;color:#043927;font-size:15.5px;">
+                                Impor Jadwal Sidang (Excel .xlsx / .xls / .csv)
+                                <?php echo pa_sinova_info_tip('Alternatif cepat jika SIPP lokal tidak terbuka ke internet. Unggah berkas ekspor jadwal sidang dari SIPP/Excel atau pakai template resmi.', 'Info Impor Excel Jadwal'); ?>
+                            </h2>
+                            <span style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;">Maks. 5 MB</span>
+                        </div>
+
+                        <?php if (!empty($jadwalExcelStatus['imported_at'])) : ?>
+                            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 11px;margin-bottom:10px;font-size:12px;color:#334155;">
+                                <strong>Impor Terakhir (<?php echo esc_html((string) $jadwalExcelStatus['imported_at']); ?>):</strong>
+                                <?php echo esc_html((string) ($jadwalExcelStatus['message'] ?? '')); ?>
+                            </div>
+                        <?php endif; ?>
+
+                        <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" enctype="multipart/form-data">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="import_jadwal_excel">
+                            <table class="form-table" style="margin:0 0 10px;">
+                                <tr>
+                                    <th style="padding:6px 0;width:140px;">Berkas Excel / CSV</th>
+                                    <td style="padding:6px 0;"><input type="file" name="jadwal_excel" accept=".xlsx,.xls,.csv" required style="max-width:100%;"></td>
+                                </tr>
+                                <tr>
+                                    <th style="padding:6px 0;">Jam Bawaan</th>
+                                    <td style="padding:6px 0;">
+                                        <input type="text" name="default_jam" class="regular-text" style="max-width:170px;" value="<?php echo esc_attr('09.00 ' . $feedTz['zone']); ?>" placeholder="<?php echo esc_attr('09.00 ' . $feedTz['zone']); ?>">
+                                        <span class="description" style="font-size:11.5px;">Dipakai jika kolom Jam pada Excel kosong.</span>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th style="padding:6px 0;">Mode Impor</th>
+                                    <td style="padding:6px 0;">
+                                        <select name="replace_mode" class="regular-text" style="max-width:260px;">
+                                            <option value="by_date">Perbarui tanggal yang sama</option>
+                                            <option value="append">Tambahkan saja</option>
+                                            <option value="replace_all">Ganti seluruh jadwal</option>
+                                        </select>
+                                    </td>
+                                </tr>
+                            </table>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+                                <button type="submit" class="button button-primary">Impor Jadwal Excel</button>
+                                <a href="<?php echo esc_url($jadwalTplUrl); ?>" class="button button-secondary">⬇ Unduh Template Excel (.xlsx)</a>
+                            </div>
+                        </form>
+
+                        <details style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 11px;">
+                            <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#043927;">Contoh Format Kolom Jadwal Sidang ▾</summary>
+                            <div style="overflow-x:auto;margin-top:8px;">
+                                <table class="widefat striped" style="font-size:11.5px;">
+                                    <thead>
+                                        <tr>
+                                            <th>Tanggal</th>
+                                            <th>Jam (Opsional)</th>
+                                            <th>Nomor Perkara</th>
+                                            <th>Agenda Sidang</th>
+                                            <th>Ruang</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td><?php echo esc_html(wp_date('Y-m-d')); ?></td>
+                                            <td><?php echo esc_html('09.00 ' . $feedTz['zone']); ?></td>
+                                            <td>0101/Pdt.G/2026/PA.Cth</td>
+                                            <td>Sidang Pertama / Mediasi</td>
+                                            <td>Ruang Sidang Utama</td>
+                                        </tr>
+                                        <tr>
+                                            <td><?php echo esc_html(wp_date('Y-m-d')); ?></td>
+                                            <td><?php echo esc_html('09.30 ' . $feedTz['zone']); ?></td>
+                                            <td>0042/Pdt.P/2026/PA.Cth</td>
+                                            <td>Pengucapan Penetapan</td>
+                                            <td>Ruang Sidang I</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </details>
                     </div>
                     <?php endif; ?>
 
@@ -7121,6 +7505,103 @@ function pa_sinova_render_admin_page(): void {
                                 <?php endif; ?>
                             </div>
                         </form>
+                    </div>
+                    <?php endif; ?>
+
+                    <?php if ($isStatistikSection) :
+                        $statExcelStatus = get_option('pa_statistik_excel_status', array());
+                        if (!is_array($statExcelStatus)) {
+                            $statExcelStatus = array();
+                        }
+                        $lipaTplUrl = wp_nonce_url(admin_url('admin.php?page=pa-sinova-starter&pa_sinova_export=tpl_lipa_xls'), 'pa_sinova_export_nonce');
+                        $statTplUrl = wp_nonce_url(admin_url('admin.php?page=pa-sinova-starter&pa_sinova_export=tpl_statistik_xlsx'), 'pa_sinova_export_nonce');
+                    ?>
+                    <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:18px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                            <h2 style="margin:0;color:#056e4f;font-size:15.5px;">
+                                Impor Statistik Perkara / LIPA 1 (Excel .xls / .xlsx / .csv)
+                                <?php echo pa_sinova_info_tip('Unggah langsung berkas Cetak Excel Laporan Keadaan Perkara (LIPA 1) dari SIPP tanpa ubah format, atau pakai Template Rekap Bulanan (.xlsx / .csv).', 'Info Impor LIPA 1'); ?>
+                            </h2>
+                            <span style="background:#ecfdf5;color:#043927;border:1px solid #86efac;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;">LIPA 1 &amp; Rekap</span>
+                        </div>
+
+                        <?php if (!empty($statExcelStatus['imported_at'])) : ?>
+                            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 11px;margin-bottom:10px;font-size:12px;color:#334155;">
+                                <strong>Impor Terakhir (<?php echo esc_html((string) $statExcelStatus['imported_at']); ?>):</strong>
+                                <?php echo esc_html((string) ($statExcelStatus['message'] ?? '')); ?>
+                                <?php if (!empty($statExcelStatus['summary'])) : ?>
+                                    <div style="margin-top:3px;color:#475569;"><?php echo esc_html((string) $statExcelStatus['summary']); ?></div>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
+
+                        <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" enctype="multipart/form-data">
+                            <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                            <input type="hidden" name="pa_sinova_action" value="import_statistik_excel">
+                            <table class="form-table" style="margin:0 0 10px;">
+                                <tr>
+                                    <th style="padding:6px 0;width:140px;">Berkas LIPA 1 / Rekap</th>
+                                    <td style="padding:6px 0;"><input type="file" name="statistik_excel" accept=".xls,.xlsx,.csv" required style="max-width:100%;"></td>
+                                </tr>
+                                <tr>
+                                    <th style="padding:6px 0;">Periode &amp; Tahun (Opsional)</th>
+                                    <td style="padding:6px 0;">
+                                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                            <input type="text" name="override_period" class="regular-text" style="flex:1;min-width:180px;" placeholder="Otomatis dari Excel (mis. Januari 2026)">
+                                            <input type="number" name="override_year" min="1990" max="2099" style="width:92px;" placeholder="<?php echo esc_attr(wp_date('Y')); ?>" aria-label="Tahun Opsional">
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th style="padding:6px 0;">Deduplikasi Periode</th>
+                                    <td style="padding:6px 0;">
+                                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#0f172a;cursor:pointer;">
+                                            <input type="checkbox" name="update_same_period" value="1" checked>
+                                            Perbarui periode yang sama jika sudah ada
+                                        </label>
+                                    </td>
+                                </tr>
+                            </table>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+                                <button type="submit" class="button button-primary">Impor Excel Statistik / LIPA 1</button>
+                                <a href="<?php echo esc_url($lipaTplUrl); ?>" class="button button-secondary">⬇ Unduh Contoh LIPA 1 (.xls)</a>
+                                <a href="<?php echo esc_url($statTplUrl); ?>" class="button button-secondary">⬇ Unduh Template Rekap (.xlsx)</a>
+                            </div>
+                        </form>
+
+                        <details style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 11px;">
+                            <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#043927;">Contoh Format Dummy (LIPA 1 SIPP &amp; Rekap Bulanan) ▾</summary>
+                            <div style="margin-top:8px;display:flex;flex-direction:column;gap:10px;">
+                                <div>
+                                    <strong style="font-size:11.5px;color:#056e4f;display:block;margin-bottom:4px;">1. Format Ekspor Cetak Excel LIPA 1 SIPP (.xls)</strong>
+                                    <div style="overflow-x:auto;">
+                                        <table class="widefat striped" style="font-size:11px;">
+                                            <thead>
+                                                <tr><th>No.</th><th>Nomor Perkara</th><th>Kode Perkara</th><th>Tgl Penerimaan</th><th>Tgl Diputus</th><th>Jenis Putusan</th></tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr><td>1</td><td>412/Pdt.G/<?php echo esc_html((string) ((int) wp_date('Y') - 1)); ?>/PA.Cth</td><td>Cerai Gugat</td><td>12/12/<?php echo esc_html((string) ((int) wp_date('Y') - 1)); ?></td><td>14/01/<?php echo esc_html(wp_date('Y')); ?></td><td>Dikabulkan</td></tr>
+                                                <tr><td>2</td><td>10/Pdt.G/<?php echo esc_html(wp_date('Y')); ?>/PA.Cth</td><td>Cerai Gugat</td><td>05/01/<?php echo esc_html(wp_date('Y')); ?></td><td>28/01/<?php echo esc_html(wp_date('Y')); ?></td><td>Dikabulkan</td></tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                <div>
+                                    <strong style="font-size:11.5px;color:#043927;display:block;margin-bottom:4px;">2. Format Rekap Bulanan (.xlsx / .csv)</strong>
+                                    <div style="overflow-x:auto;">
+                                        <table class="widefat striped" style="font-size:11px;">
+                                            <thead>
+                                                <tr><th>Periode</th><th>Tahun</th><th>Sisa Lalu</th><th>Diterima</th><th>Diputus</th><th>Sisa</th><th>Keterangan</th></tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr><td>Januari <?php echo esc_html(wp_date('Y')); ?></td><td><?php echo esc_html(wp_date('Y')); ?></td><td>40</td><td>141</td><td>51</td><td>130</td><td>Rekap Januari</td></tr>
+                                                <tr><td>Februari <?php echo esc_html(wp_date('Y')); ?></td><td><?php echo esc_html(wp_date('Y')); ?></td><td>130</td><td>118</td><td>126</td><td>122</td><td>Rekap Februari</td></tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
                     </div>
                     <?php endif; ?>
 
@@ -7359,6 +7840,17 @@ function pa_sinova_render_admin_page(): void {
                                             $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:10.5px;font-weight:700;">SIPP Web</span>';
                                         } elseif ($srcKey === 'sipp_push') {
                                             $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#ecfdf5;color:#043927;font-size:10.5px;font-weight:700;">Push SIPP</span>';
+                                        } elseif ($srcKey === 'excel_import') {
+                                            $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:10.5px;font-weight:700;">Excel</span>';
+                                        } else {
+                                            $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:10.5px;font-weight:600;">Manual</span>';
+                                        }
+                                    } elseif (($rr['record_type'] ?? '') === 'statistik') {
+                                        $srcKey = is_array($rrMeta) ? (string) ($rrMeta['source'] ?? '') : '';
+                                        if ($srcKey === 'lipa_excel') {
+                                            $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#ecfdf5;color:#043927;font-size:10.5px;font-weight:700;">LIPA Excel</span>';
+                                        } elseif ($srcKey === 'excel_import') {
+                                            $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:10.5px;font-weight:700;">Excel</span>';
                                         } else {
                                             $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:10.5px;font-weight:600;">Manual</span>';
                                         }
@@ -7946,10 +8438,12 @@ function pa_sinova_render_admin_page(): void {
                 'home_hero_lead'     => (string) ($cfg['home_hero_lead'] ?? ''),
                 'hero_layout'        => function_exists('pa_sinova_normalize_hero_layout') ? pa_sinova_normalize_hero_layout((string) ($cfg['hero_layout'] ?? 'split')) : (string) ($cfg['hero_layout'] ?? 'split'),
                 'services_style'     => (string) ($cfg['services_style'] ?? 'cards'),
-                'hero_pattern'       => (string) ($cfg['hero_pattern'] ?? 'islamic'),
-                'hero_photo_url'     => (string) ($cfg['hero_photo_url'] ?? ''),
-                'hero_photo_caption' => (string) ($cfg['hero_photo_caption'] ?? 'Gedung Pelayanan Terpadu Satu Pintu (PTSP) & Ruang Sidang'),
-                'home_survey_period' => (string) ($cfg['home_survey_period'] ?? 'Triwulan III'),
+                'hero_pattern'         => (string) ($cfg['hero_pattern'] ?? 'islamic'),
+                'hero_photo_url'       => (string) ($cfg['hero_photo_url'] ?? ''),
+                'hero_photo_caption'   => (string) ($cfg['hero_photo_caption'] ?? 'Gedung Pelayanan Terpadu Satu Pintu (PTSP) & Ruang Sidang'),
+                'hero_overlay_color'   => function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color((string) ($cfg['hero_overlay_color'] ?? ''), '') : '',
+                'hero_overlay_opacity' => max(0, min(95, (int) ($cfg['hero_overlay_opacity'] ?? 72))),
+                'home_survey_period'   => (string) ($cfg['home_survey_period'] ?? 'Triwulan III'),
                 'home_survey_grade'  => (string) ($cfg['home_survey_grade'] ?? '★ Mutu A (Sangat Baik)'),
                 'home_survey_skm'    => (string) ($cfg['home_survey_skm'] ?? '4.00 / 4.00'),
                 'home_survey_spak'   => (string) ($cfg['home_survey_spak'] ?? '4.00 / 4.00'),
@@ -8274,6 +8768,8 @@ function pa_sinova_render_admin_page(): void {
                         <input type="hidden" name="hero_pattern" id="pa-gb-h-pattern" value="<?php echo esc_attr($homeGlobals['hero_pattern']); ?>">
                         <input type="hidden" name="hero_photo_url" id="pa-gb-h-photo" value="<?php echo esc_attr($homeGlobals['hero_photo_url']); ?>">
                         <input type="hidden" name="hero_photo_caption" id="pa-gb-h-pcap" value="<?php echo esc_attr($homeGlobals['hero_photo_caption']); ?>">
+                        <input type="hidden" name="hero_overlay_color" id="pa-gb-h-ov-color" value="<?php echo esc_attr($homeGlobals['hero_overlay_color']); ?>">
+                        <input type="hidden" name="hero_overlay_opacity" id="pa-gb-h-ov-opacity" value="<?php echo esc_attr((string) $homeGlobals['hero_overlay_opacity']); ?>">
                         <input type="hidden" name="home_survey_period" id="pa-gb-h-sper" value="<?php echo esc_attr($homeGlobals['home_survey_period']); ?>">
                         <input type="hidden" name="home_survey_grade" id="pa-gb-h-sgrd" value="<?php echo esc_attr($homeGlobals['home_survey_grade']); ?>">
                         <input type="hidden" name="home_survey_skm" id="pa-gb-h-skm" value="<?php echo esc_attr($homeGlobals['home_survey_skm']); ?>">
@@ -8351,6 +8847,23 @@ function pa_sinova_render_admin_page(): void {
                             </div>
                         </div>
                         <div class="pa-dlg-field"><label for="pa-ed-hpcap">Keterangan Foto Gedung</label><input type="text" id="pa-ed-hpcap"></div>
+                        <div style="margin:10px 0;padding:10px 12px;border:1px solid #d5e6dc;border-radius:10px;background:#f8fbf9;">
+                            <strong style="display:block;font-size:12px;color:#043927;margin-bottom:8px;">Transparansi &amp; Warna Lapisan Slider Utama</strong>
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;">
+                                <div class="pa-dlg-field" style="margin:0;">
+                                    <label for="pa-ed-ov-opacity">Kepekatan Lapisan: <strong id="pa-ed-ov-opacity-val">72%</strong></label>
+                                    <input type="range" id="pa-ed-ov-opacity" min="0" max="95" step="1" value="72" style="width:100%;">
+                                </div>
+                                <div class="pa-dlg-field" style="margin:0;">
+                                    <label for="pa-ed-ov-color">Warna Lapisan (<code id="pa-ed-ov-color-hex">Otomatis</code>)</label>
+                                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                        <input type="color" id="pa-ed-ov-color" value="#043927" style="width:44px;height:32px;padding:2px;">
+                                        <label style="font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px;margin:0;"><input type="checkbox" id="pa-ed-ov-auto" value="1" checked> Otomatis</label>
+                                        <button type="button" id="pa-ed-ov-reset" class="button button-small">Reset Bawaan (72%)</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         <div style="margin:10px 0;padding:10px 12px;border:1px solid #d5e6dc;border-radius:10px;background:#f8fbf9;">
                             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
                                 <strong style="font-size:12px;color:#043927;">
@@ -8867,6 +9380,20 @@ function pa_sinova_render_admin_page(): void {
                         document.getElementById('pa-ed-hpattern').value = globals.hero_pattern || 'islamic';
                         document.getElementById('pa-ed-hphoto').value = globals.hero_photo_url || '';
                         document.getElementById('pa-ed-hpcap').value = globals.hero_photo_caption || '';
+                        var ovOp = (typeof globals.hero_overlay_opacity === 'number') ? globals.hero_overlay_opacity : parseInt(globals.hero_overlay_opacity, 10);
+                        if (isNaN(ovOp)) ovOp = 72;
+                        ovOp = clamp(ovOp, 0, 95);
+                        var ovClr = (globals.hero_overlay_color || '').trim();
+                        var edOvOp = document.getElementById('pa-ed-ov-opacity');
+                        var edOvOpVal = document.getElementById('pa-ed-ov-opacity-val');
+                        var edOvClr = document.getElementById('pa-ed-ov-color');
+                        var edOvAuto = document.getElementById('pa-ed-ov-auto');
+                        var edOvHex = document.getElementById('pa-ed-ov-color-hex');
+                        if (edOvOp) edOvOp.value = String(ovOp);
+                        if (edOvOpVal) edOvOpVal.textContent = ovOp + '%';
+                        if (edOvAuto) edOvAuto.checked = (ovClr === '');
+                        if (edOvClr) edOvClr.value = ovClr || '#043927';
+                        if (edOvHex) edOvHex.textContent = ovClr || 'Otomatis';
                         document.getElementById('pa-ed-hero-sl-auto').value = (typeof b.config.autoplay_sec === 'number') ? b.config.autoplay_sec : 5;
                         renderHeroSlideEditorList(Array.isArray(b.config.slides) ? b.config.slides : []);
                         document.getElementById('pa-ed-kicker').value = globals.home_hero_kicker || '';
@@ -9137,6 +9664,37 @@ function pa_sinova_render_admin_page(): void {
                 }
                 var addHeroSlBtn = document.getElementById('pa-ed-hero-sl-add');
                 if (addHeroSlBtn) { addHeroSlBtn.addEventListener('click', function(){ addHeroSlideRow({}); }); }
+                var edOvOpInp = document.getElementById('pa-ed-ov-opacity');
+                var edOvOpLbl = document.getElementById('pa-ed-ov-opacity-val');
+                var edOvClrInp = document.getElementById('pa-ed-ov-color');
+                var edOvAutoInp = document.getElementById('pa-ed-ov-auto');
+                var edOvHexLbl = document.getElementById('pa-ed-ov-color-hex');
+                var edOvRstBtn = document.getElementById('pa-ed-ov-reset');
+                if (edOvOpInp && edOvOpLbl) {
+                    edOvOpInp.addEventListener('input', function(){ edOvOpLbl.textContent = edOvOpInp.value + '%'; });
+                }
+                if (edOvClrInp) {
+                    var onEdOvClrPick = function(){
+                        if (edOvAutoInp) edOvAutoInp.checked = false;
+                        if (edOvHexLbl) edOvHexLbl.textContent = edOvClrInp.value;
+                    };
+                    edOvClrInp.addEventListener('input', onEdOvClrPick);
+                    edOvClrInp.addEventListener('change', onEdOvClrPick);
+                }
+                if (edOvAutoInp) {
+                    edOvAutoInp.addEventListener('change', function(){
+                        if (edOvHexLbl) edOvHexLbl.textContent = edOvAutoInp.checked ? 'Otomatis' : (edOvClrInp ? edOvClrInp.value : '#043927');
+                    });
+                }
+                if (edOvRstBtn) {
+                    edOvRstBtn.addEventListener('click', function(){
+                        if (edOvOpInp) edOvOpInp.value = '72';
+                        if (edOvOpLbl) edOvOpLbl.textContent = '72%';
+                        if (edOvAutoInp) edOvAutoInp.checked = true;
+                        if (edOvClrInp) edOvClrInp.value = '#043927';
+                        if (edOvHexLbl) edOvHexLbl.textContent = 'Otomatis';
+                    });
+                }
 
                 var slListEl = document.getElementById('pa-ed-sl-list');
                 var slSrcEl = document.getElementById('pa-ed-sl-src');
@@ -9204,6 +9762,12 @@ function pa_sinova_render_admin_page(): void {
                         globals.hero_pattern       = document.getElementById('pa-ed-hpattern').value || 'islamic';
                         globals.hero_photo_url     = document.getElementById('pa-ed-hphoto').value.trim();
                         globals.hero_photo_caption = document.getElementById('pa-ed-hpcap').value.trim();
+                        var edOvOpSave = document.getElementById('pa-ed-ov-opacity');
+                        var edOvAutoSave = document.getElementById('pa-ed-ov-auto');
+                        var edOvClrSave = document.getElementById('pa-ed-ov-color');
+                        var parsedOvOp = edOvOpSave ? parseInt(edOvOpSave.value, 10) : 72;
+                        globals.hero_overlay_opacity = isNaN(parsedOvOp) ? 72 : clamp(parsedOvOp, 0, 95);
+                        globals.hero_overlay_color   = (edOvAutoSave && edOvAutoSave.checked) ? '' : (edOvClrSave ? edOvClrSave.value.trim() : '');
                         globals.home_hero_kicker = document.getElementById('pa-ed-kicker').value.trim();
                         globals.home_hero_title  = document.getElementById('pa-ed-htitle').value.trim();
                         globals.home_hero_lead   = document.getElementById('pa-ed-hlead').value.trim();
@@ -9598,6 +10162,13 @@ function pa_sinova_render_admin_page(): void {
                         document.getElementById('pa-gb-h-pattern').value = globals.hero_pattern || 'islamic';
                         document.getElementById('pa-gb-h-photo').value   = globals.hero_photo_url || '';
                         document.getElementById('pa-gb-h-pcap').value    = globals.hero_photo_caption || '';
+                        var hOvClrInp = document.getElementById('pa-gb-h-ov-color');
+                        var hOvOpInp  = document.getElementById('pa-gb-h-ov-opacity');
+                        if (hOvClrInp) hOvClrInp.value = globals.hero_overlay_color || '';
+                        if (hOvOpInp) {
+                            var opOut = (typeof globals.hero_overlay_opacity === 'number') ? globals.hero_overlay_opacity : parseInt(globals.hero_overlay_opacity, 10);
+                            hOvOpInp.value = String(isNaN(opOut) ? 72 : clamp(opOut, 0, 95));
+                        }
                         document.getElementById('pa-gb-h-sper').value   = globals.home_survey_period || '';
                         document.getElementById('pa-gb-h-sgrd').value   = globals.home_survey_grade || '';
                         document.getElementById('pa-gb-h-skm').value    = globals.home_survey_skm || '';
@@ -9691,11 +10262,65 @@ function pa_sinova_render_admin_page(): void {
                                     <tr><th>Email Resmi</th><td><input type="email" name="email" class="regular-text" value="<?php echo esc_attr($cfg['email']); ?>"></td></tr>
                                     <tr><th>Jam Sidang <?php echo pa_sinova_info_tip('Contoh: 09:00 WIB s/d Selesai. Tampil pada kartu info jadwal sidang Beranda.', 'Info Jam Sidang'); ?></th><td><input type="text" name="hearing_hours" class="regular-text" value="<?php echo esc_attr($cfg['hearing_hours'] ?? ''); ?>" placeholder="Contoh: 09:00 WIB s/d Selesai"></td></tr>
                                     <tr><th>Zona Waktu Satker <?php echo pa_sinova_info_tip('Mempengaruhi jam live topbar header, jam layanan PTSP, dan jadwal sidang.', 'Info Zona Waktu'); ?></th><td>
-                                        <select name="timezone_zone" class="regular-text" style="max-width:280px;">
+                                        <select name="timezone_zone" id="pa-set-tz-zone" class="regular-text" style="max-width:280px;">
                                             <option value="WIB" <?php selected($cfg['timezone_zone'] ?? 'WIB', 'WIB'); ?>>WIB — Waktu Indonesia Barat (UTC+7)</option>
                                             <option value="WITA" <?php selected($cfg['timezone_zone'] ?? 'WIB', 'WITA'); ?>>WITA — Waktu Indonesia Tengah (UTC+8)</option>
                                             <option value="WIT" <?php selected($cfg['timezone_zone'] ?? 'WIB', 'WIT'); ?>>WIT — Waktu Indonesia Timur (UTC+9)</option>
                                         </select>
+                                    </td></tr>
+                                    <?php
+                                    $ptspSchedNow = function_exists('pa_sinova_ptsp_schedule') ? pa_sinova_ptsp_schedule($cfg) : array();
+                                    $ptspMtOpen   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_mon_thu_open'] ?? '08:00'), '08:00') : '08:00';
+                                    $ptspMtClose  = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_mon_thu_close'] ?? '16:30'), '16:30') : '16:30';
+                                    $ptspMtBrkOn  = (($cfg['ptsp_mon_thu_break_on'] ?? '1') === '1');
+                                    $ptspMtBrkS   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_mon_thu_break_start'] ?? '12:00'), '12:00') : '12:00';
+                                    $ptspMtBrkE   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_mon_thu_break_end'] ?? '13:00'), '13:00') : '13:00';
+                                    $ptspFrOpen   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_fri_open'] ?? '08:00'), '08:00') : '08:00';
+                                    $ptspFrClose  = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_fri_close'] ?? '17:00'), '17:00') : '17:00';
+                                    $ptspFrBrkOn  = (($cfg['ptsp_fri_break_on'] ?? '1') === '1');
+                                    $ptspFrBrkS   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_fri_break_start'] ?? '11:30'), '11:30') : '11:30';
+                                    $ptspFrBrkE   = function_exists('pa_sinova_sanitize_hhmm') ? pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_fri_break_end'] ?? '13:30'), '13:30') : '13:30';
+                                    $ptspFrLabel  = trim((string) ($cfg['ptsp_fri_break_label'] ?? 'Istirahat / Shalat Jumat'));
+                                    if ($ptspFrLabel === '') {
+                                        $ptspFrLabel = 'Istirahat / Shalat Jumat';
+                                    }
+                                    $ptspSummaryTxt = (string) ($ptspSchedNow['tooltip_text'] ?? 'PTSP: Senin–Kamis 08.00 – 16.30 WIB · Jumat 08.00 – 17.00 WIB');
+                                    ?>
+                                    <tr><th>Jam Layanan PTSP, Istirahat &amp; Shalat Jumat <?php echo pa_sinova_info_tip('Menentukan status buka, istirahat, dan jeda Shalat Jumat pada indikator jam PTSP di header atas situs.', 'Info Jam PTSP'); ?></th><td>
+                                        <div style="display:flex;flex-direction:column;gap:10px;">
+                                            <div style="padding:10px 12px;border:1px solid #d5e6dc;border-radius:8px;background:#f8fbf9;">
+                                                <strong style="display:block;font-size:12.5px;color:#043927;margin-bottom:6px;">Senin – Kamis</strong>
+                                                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px;">
+                                                    <label style="font-size:12px;">Buka: <input type="time" id="pa-ptsp-mt-open" name="ptsp_mon_thu_open" value="<?php echo esc_attr($ptspMtOpen); ?>"></label>
+                                                    <label style="font-size:12px;">Tutup: <input type="time" id="pa-ptsp-mt-close" name="ptsp_mon_thu_close" value="<?php echo esc_attr($ptspMtClose); ?>"></label>
+                                                </div>
+                                                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                                                    <input type="hidden" name="ptsp_mon_thu_break_on" value="0">
+                                                    <label style="font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="pa-ptsp-mt-brkon" name="ptsp_mon_thu_break_on" value="1" <?php checked($ptspMtBrkOn); ?>> Istirahat:</label>
+                                                    <input type="time" id="pa-ptsp-mt-brks" name="ptsp_mon_thu_break_start" value="<?php echo esc_attr($ptspMtBrkS); ?>" aria-label="Mulai istirahat Senin-Kamis">
+                                                    <span>–</span>
+                                                    <input type="time" id="pa-ptsp-mt-brke" name="ptsp_mon_thu_break_end" value="<?php echo esc_attr($ptspMtBrkE); ?>" aria-label="Selesai istirahat Senin-Kamis">
+                                                </div>
+                                            </div>
+                                            <div style="padding:10px 12px;border:1px solid #d5e6dc;border-radius:8px;background:#f8fbf9;">
+                                                <strong style="display:block;font-size:12.5px;color:#043927;margin-bottom:6px;">Jumat</strong>
+                                                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px;">
+                                                    <label style="font-size:12px;">Buka: <input type="time" id="pa-ptsp-fr-open" name="ptsp_fri_open" value="<?php echo esc_attr($ptspFrOpen); ?>"></label>
+                                                    <label style="font-size:12px;">Tutup: <input type="time" id="pa-ptsp-fr-close" name="ptsp_fri_close" value="<?php echo esc_attr($ptspFrClose); ?>"></label>
+                                                </div>
+                                                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                                                    <input type="hidden" name="ptsp_fri_break_on" value="0">
+                                                    <label style="font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="pa-ptsp-fr-brkon" name="ptsp_fri_break_on" value="1" <?php checked($ptspFrBrkOn); ?>> Jeda Jumat:</label>
+                                                    <input type="time" id="pa-ptsp-fr-brks" name="ptsp_fri_break_start" value="<?php echo esc_attr($ptspFrBrkS); ?>" aria-label="Mulai jeda Jumat">
+                                                    <span>–</span>
+                                                    <input type="time" id="pa-ptsp-fr-brke" name="ptsp_fri_break_end" value="<?php echo esc_attr($ptspFrBrkE); ?>" aria-label="Selesai jeda Jumat">
+                                                    <input type="text" id="pa-ptsp-fr-lbl" name="ptsp_fri_break_label" value="<?php echo esc_attr($ptspFrLabel); ?>" placeholder="Istirahat / Shalat Jumat" maxlength="60" style="min-width:190px;" aria-label="Label jeda Jumat">
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <span id="pa-ptsp-live-pill" style="display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;background:#ecfdf5;border:1px solid #86efac;color:#043927;font-size:12px;font-weight:700;"><?php echo esc_html($ptspSummaryTxt); ?></span>
+                                            </div>
+                                        </div>
                                     </td></tr>
                                 </table>
                             </div>
@@ -9755,6 +10380,32 @@ function pa_sinova_render_admin_page(): void {
                                             <option value="badilag_orange" <?php selected($cfg['accent_palette'] ?? 'gold', 'badilag_orange'); ?>>Hijau Badilag &amp; Aksen Oranye (#056e4f / #ff9900)</option>
                                             <option value="emerald_silver" <?php selected($cfg['accent_palette'] ?? 'gold', 'emerald_silver'); ?>>Hijau Zamrud &amp; Aksen Perak Modern (#043927 / #cbd5e1)</option>
                                         </select>
+                                        <?php
+                                        $customClrMode = (($cfg['custom_color_mode'] ?? '0') === '1');
+                                        $customPrimVal = function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color((string) ($cfg['custom_primary_color'] ?? '#056e4f'), '#056e4f') : '#056e4f';
+                                        $customAccVal  = function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color((string) ($cfg['custom_accent_color'] ?? '#C9A227'), '#C9A227') : '#C9A227';
+                                        ?>
+                                        <div style="margin-top:10px;padding:10px 12px;border:1px solid #d5e6dc;border-radius:8px;background:#f8fbf9;">
+                                            <strong style="display:block;font-size:12.5px;color:#043927;margin-bottom:6px;">Warna Kustom Satker (Bawaan Tetap Standar Badilag)</strong>
+                                            <input type="hidden" name="custom_color_mode" value="0">
+                                            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;margin-bottom:8px;">
+                                                <input type="checkbox" id="pa-set-custom-clr-on" name="custom_color_mode" value="1" <?php checked($customClrMode); ?>>
+                                                Aktifkan warna kustom satker (menimpa palet standar di atas)
+                                            </label>
+                                            <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+                                                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;">
+                                                    Warna Utama:
+                                                    <input type="color" id="pa-set-custom-prim" name="custom_primary_color" value="<?php echo esc_attr($customPrimVal); ?>" style="width:40px;height:30px;padding:2px;">
+                                                    <code id="pa-set-custom-prim-hex"><?php echo esc_html($customPrimVal); ?></code>
+                                                </label>
+                                                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;">
+                                                    Warna Aksen:
+                                                    <input type="color" id="pa-set-custom-acc" name="custom_accent_color" value="<?php echo esc_attr($customAccVal); ?>" style="width:40px;height:30px;padding:2px;">
+                                                    <code id="pa-set-custom-acc-hex"><?php echo esc_html($customAccVal); ?></code>
+                                                </label>
+                                                <button type="button" id="pa-set-custom-clr-reset" class="button button-small">Reset Standar Badilag</button>
+                                            </div>
+                                        </div>
                                     </td></tr>
                                     <tr><th>Gaya Pintasan Layanan Utama <?php echo pa_sinova_info_tip('Pilih 6 gaya tampilan blok Pintasan Layanan Utama tanpa menghapus tautan layanan wajib. Termasuk The Judicial Registry (Grand Registry × The Chancery), Ledger 01–08, Band Zamrud Kontras (Canopus), Dock Strip, & Daftar Editorial.', 'Info Gaya Pintasan Layanan'); ?></th><td>
                                         <select name="services_style" class="regular-text" aria-label="Gaya Pintasan Layanan Utama">
@@ -9799,6 +10450,33 @@ function pa_sinova_render_admin_page(): void {
                                             <button type="button" class="button pa-media-pick-btn" data-target="pa-set-hero-photo" data-preview="pa-set-hero-preview">Pilih Foto Gedung</button>
                                         </div>
                                         <input type="text" name="hero_photo_caption" class="regular-text" value="<?php echo esc_attr($cfg['hero_photo_caption'] ?? 'Gedung Pelayanan Terpadu Satu Pintu (PTSP) & Ruang Sidang'); ?>" placeholder="Keterangan di bawah foto gedung">
+                                    </td></tr>
+                                    <?php
+                                    $heroOvOpNow   = max(0, min(95, (int) ($cfg['hero_overlay_opacity'] ?? 72)));
+                                    $heroOvClrNow  = function_exists('pa_sinova_sanitize_hex_color') ? pa_sinova_sanitize_hex_color((string) ($cfg['hero_overlay_color'] ?? ''), '') : '';
+                                    $heroOvAutoNow = ($heroOvClrNow === '');
+                                    $heroOvPickVal = $heroOvAutoNow ? '#043927' : $heroOvClrNow;
+                                    ?>
+                                    <tr><th>Transparansi &amp; Warna Lapisan Slider Utama <?php echo pa_sinova_info_tip('Mengatur kepekatan lapisan gelap di atas foto/motif Hero Beranda agar teks judul tetap jelas terbaca.', 'Info Lapisan Hero'); ?></th><td>
+                                        <div style="display:flex;flex-direction:column;gap:8px;max-width:520px;padding:10px 12px;border:1px solid #d5e6dc;border-radius:8px;background:#f8fbf9;">
+                                            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                                                <label for="pa-set-ov-opacity" style="font-size:12px;font-weight:600;">Kepekatan:</label>
+                                                <input type="range" id="pa-set-ov-opacity" name="hero_overlay_opacity" min="0" max="95" step="1" value="<?php echo esc_attr((string) $heroOvOpNow); ?>" style="flex:1;min-width:160px;">
+                                                <strong id="pa-set-ov-opacity-val" style="min-width:38px;"><?php echo esc_html((string) $heroOvOpNow); ?>%</strong>
+                                            </div>
+                                            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                                                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;">
+                                                    Warna Lapisan:
+                                                    <input type="color" id="pa-set-ov-color" name="hero_overlay_color" value="<?php echo esc_attr($heroOvPickVal); ?>" style="width:40px;height:30px;padding:2px;">
+                                                    <code id="pa-set-ov-color-hex"><?php echo $heroOvAutoNow ? 'Otomatis' : esc_html($heroOvClrNow); ?></code>
+                                                </label>
+                                                <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;">
+                                                    <input type="checkbox" id="pa-set-ov-auto" name="hero_overlay_color_auto" value="1" <?php checked($heroOvAutoNow); ?>>
+                                                    Otomatis ikuti tema
+                                                </label>
+                                                <button type="button" id="pa-set-ov-reset" class="button button-small">Reset Bawaan (72%)</button>
+                                            </div>
+                                        </div>
                                     </td></tr>
                                 </table>
                             </div>
@@ -10211,6 +10889,101 @@ function pa_sinova_render_admin_page(): void {
                                     var rowD = t.closest('.pa-footer-link-row');
                                     if (rowD && rowD.nextElementSibling) rowD.parentNode.insertBefore(rowD.nextElementSibling, rowD);
                                 }
+                            });
+                        }
+
+                        var tzSel = document.getElementById('pa-set-tz-zone');
+                        var ptspPill = document.getElementById('pa-ptsp-live-pill');
+                        var ptspEls = {
+                            mtOpen: document.getElementById('pa-ptsp-mt-open'),
+                            mtClose: document.getElementById('pa-ptsp-mt-close'),
+                            mtBrkOn: document.getElementById('pa-ptsp-mt-brkon'),
+                            mtBrkS: document.getElementById('pa-ptsp-mt-brks'),
+                            mtBrkE: document.getElementById('pa-ptsp-mt-brke'),
+                            frOpen: document.getElementById('pa-ptsp-fr-open'),
+                            frClose: document.getElementById('pa-ptsp-fr-close'),
+                            frBrkOn: document.getElementById('pa-ptsp-fr-brkon'),
+                            frBrkS: document.getElementById('pa-ptsp-fr-brks'),
+                            frBrkE: document.getElementById('pa-ptsp-fr-brke'),
+                            frLbl: document.getElementById('pa-ptsp-fr-lbl')
+                        };
+                        function fmtIdTime(v, fb){
+                            var s = (v || fb || '08:00').trim().replace(':', '.');
+                            return s || fb.replace(':', '.');
+                        }
+                        function syncPtspSummary(){
+                            if (!ptspPill || !ptspEls.mtOpen) return;
+                            var zone = tzSel ? (tzSel.value || 'WIB') : 'WIB';
+                            var mt = fmtIdTime(ptspEls.mtOpen.value, '08:00') + ' \u2013 ' + fmtIdTime(ptspEls.mtClose.value, '16:30') + ' ' + zone;
+                            if (ptspEls.mtBrkOn && ptspEls.mtBrkOn.checked) {
+                                mt += ' (Istirahat ' + fmtIdTime(ptspEls.mtBrkS.value, '12:00') + '\u2013' + fmtIdTime(ptspEls.mtBrkE.value, '13:00') + ')';
+                            }
+                            var fr = fmtIdTime(ptspEls.frOpen.value, '08:00') + ' \u2013 ' + fmtIdTime(ptspEls.frClose.value, '17:00') + ' ' + zone;
+                            if (ptspEls.frBrkOn && ptspEls.frBrkOn.checked) {
+                                var lbl = (ptspEls.frLbl && ptspEls.frLbl.value.trim()) ? ptspEls.frLbl.value.trim() : 'Istirahat / Shalat Jumat';
+                                fr += ' (' + lbl + ' ' + fmtIdTime(ptspEls.frBrkS.value, '11:30') + '\u2013' + fmtIdTime(ptspEls.frBrkE.value, '13:30') + ')';
+                            }
+                            ptspPill.textContent = 'PTSP: Senin\u2013Kamis ' + mt + ' \u00b7 Jumat ' + fr;
+                        }
+                        if (tzSel) tzSel.addEventListener('change', syncPtspSummary);
+                        Object.keys(ptspEls).forEach(function(k){
+                            if (ptspEls[k]) {
+                                ptspEls[k].addEventListener('input', syncPtspSummary);
+                                ptspEls[k].addEventListener('change', syncPtspSummary);
+                            }
+                        });
+
+                        var cMode = document.getElementById('pa-set-custom-clr-on');
+                        var cPrim = document.getElementById('pa-set-custom-prim');
+                        var cAcc  = document.getElementById('pa-set-custom-acc');
+                        var cPrimHex = document.getElementById('pa-set-custom-prim-hex');
+                        var cAccHex  = document.getElementById('pa-set-custom-acc-hex');
+                        var cReset   = document.getElementById('pa-set-custom-clr-reset');
+                        if (cPrim && cPrimHex) {
+                            cPrim.addEventListener('input', function(){ cPrimHex.textContent = cPrim.value; });
+                        }
+                        if (cAcc && cAccHex) {
+                            cAcc.addEventListener('input', function(){ cAccHex.textContent = cAcc.value; });
+                        }
+                        if (cReset) {
+                            cReset.addEventListener('click', function(){
+                                if (cMode) cMode.checked = false;
+                                if (cPrim) cPrim.value = '#056e4f';
+                                if (cAcc)  cAcc.value  = '#c9a227';
+                                if (cPrimHex) cPrimHex.textContent = '#056e4f';
+                                if (cAccHex)  cAccHex.textContent  = '#C9A227';
+                            });
+                        }
+
+                        var ovOp   = document.getElementById('pa-set-ov-opacity');
+                        var ovOpLb = document.getElementById('pa-set-ov-opacity-val');
+                        var ovClr  = document.getElementById('pa-set-ov-color');
+                        var ovAuto = document.getElementById('pa-set-ov-auto');
+                        var ovHex  = document.getElementById('pa-set-ov-color-hex');
+                        var ovRst  = document.getElementById('pa-set-ov-reset');
+                        if (ovOp && ovOpLb) {
+                            ovOp.addEventListener('input', function(){ ovOpLb.textContent = ovOp.value + '%'; });
+                        }
+                        if (ovClr) {
+                            var onSetOvPick = function(){
+                                if (ovAuto) ovAuto.checked = false;
+                                if (ovHex) ovHex.textContent = ovClr.value;
+                            };
+                            ovClr.addEventListener('input', onSetOvPick);
+                            ovClr.addEventListener('change', onSetOvPick);
+                        }
+                        if (ovAuto) {
+                            ovAuto.addEventListener('change', function(){
+                                if (ovHex) ovHex.textContent = ovAuto.checked ? 'Otomatis' : (ovClr ? ovClr.value : '#043927');
+                            });
+                        }
+                        if (ovRst) {
+                            ovRst.addEventListener('click', function(){
+                                if (ovOp) ovOp.value = '72';
+                                if (ovOpLb) ovOpLb.textContent = '72%';
+                                if (ovAuto) ovAuto.checked = true;
+                                if (ovClr) ovClr.value = '#043927';
+                                if (ovHex) ovHex.textContent = 'Otomatis';
                             });
                         }
                     })();

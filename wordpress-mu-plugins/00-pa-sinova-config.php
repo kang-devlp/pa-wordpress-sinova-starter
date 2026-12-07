@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.1.1
+ * Version: 3.1.2
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.1.1');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261204-3');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.1.2');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261208-1');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -20,7 +20,7 @@ defined('PA_SINOVA_RELEASE_PUBKEYS_B64') || define('PA_SINOVA_RELEASE_PUBKEYS_B6
  * Pemetaan nama generasi bintang berdasarkan nomor versi mayor (Altair / Baham / Canopus / Dubhe).
  */
 function pa_sinova_version_codename(?string $version = null): string {
-    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.1')));
+    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2')));
     if (preg_match('/^\D*(\d+)/', $ver, $m)) {
         $map = array(
             1 => 'Altair',
@@ -37,9 +37,9 @@ function pa_sinova_version_codename(?string $version = null): string {
  * Format label tampilan versi dengan codename generasi (contoh: "v3.1.1 — Canopus"), tanpa mengubah angka versi updater.
  */
 function pa_sinova_format_version_label(?string $version = null, bool $withPrefix = true): string {
-    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.1'))), 'vV');
+    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2'))), 'vV');
     if ($ver === '') {
-        $ver = '3.1.1';
+        $ver = '3.1.2';
     }
     $code = pa_sinova_version_codename($ver);
     $head = ($withPrefix ? 'v' : '') . $ver;
@@ -322,7 +322,7 @@ function pa_sinova_telemetry_should_show_banner(): bool {
     if (get_option('pa_sinova_telemetry_optout_forever', false)) {
         return false;
     }
-    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.1';
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.2';
     $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
     return $dismissedVer !== $curVer;
 }
@@ -380,7 +380,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.1',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.2',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -407,7 +407,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
     }
 
     update_option('pa_sinova_telemetry_last_ping', array(
-        'at'      => wp_date('d/m/Y H:i') . ' WIB',
+        'at'      => pa_sinova_format_now_local('d/m/Y H:i'),
         'ok'      => $ok,
         'version' => $payload['version'],
         'domain'  => $host,
@@ -428,7 +428,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.1'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -521,6 +521,22 @@ function pa_sinova_get_settings(): array {
         'turnstile_site_key'       => '',
         'turnstile_secret_key'     => '',
         'accent_palette'           => 'gold',
+        'custom_color_mode'        => '0',
+        'custom_primary_color'     => '#056e4f',
+        'custom_accent_color'      => '#C9A227',
+        'hero_overlay_color'       => '',
+        'hero_overlay_opacity'     => 72,
+        'ptsp_mon_thu_open'        => '08:00',
+        'ptsp_mon_thu_close'       => '16:30',
+        'ptsp_mon_thu_break_on'    => '1',
+        'ptsp_mon_thu_break_start' => '12:00',
+        'ptsp_mon_thu_break_end'   => '13:00',
+        'ptsp_fri_open'            => '08:00',
+        'ptsp_fri_close'           => '17:00',
+        'ptsp_fri_break_on'        => '1',
+        'ptsp_fri_break_start'     => '11:30',
+        'ptsp_fri_break_end'       => '13:30',
+        'ptsp_fri_break_label'     => 'Istirahat / Shalat Jumat',
         'navbar_style'             => 'classic',
         'csp_mode'                 => 'strict',
         'emergency_notice'         => '',
@@ -701,6 +717,221 @@ function pa_sinova_timezone_info(?string $zone = null): array {
                 'label'  => 'WIB (Waktu Indonesia Barat - UTC+7)',
             );
     }
+}
+
+/**
+ * Format waktu sekarang sesuai zona waktu satker (WIB / WITA / WIT).
+ */
+function pa_sinova_format_now_local(string $format = 'd/m/Y H:i', ?string $zone = null): string {
+    $info = pa_sinova_timezone_info($zone);
+    try {
+        $dt = new DateTimeImmutable('now', new DateTimeZone($info['tz']));
+        return $dt->format($format) . ' ' . $info['zone'];
+    } catch (\Throwable $e) {
+        return wp_date($format) . ' ' . $info['zone'];
+    }
+}
+
+/**
+ * Normalisasi kode warna hex (#RGB atau #RRGGBB) menjadi #rrggbb yang valid.
+ */
+function pa_sinova_sanitize_hex_color(string $raw, string $fallback = ''): string {
+    $v = trim($raw);
+    if ($v === '') {
+        return $fallback;
+    }
+    if ($v[0] !== '#') {
+        $v = '#' . $v;
+    }
+    if (preg_match('/^#([0-9a-fA-F]{3})$/', $v, $m)) {
+        $s = strtolower($m[1]);
+        return '#' . $s[0] . $s[0] . $s[1] . $s[1] . $s[2] . $s[2];
+    }
+    if (preg_match('/^#([0-9a-fA-F]{6})$/', $v, $m)) {
+        return '#' . strtolower($m[1]);
+    }
+    return $fallback;
+}
+
+/**
+ * Konversi hex #rrggbb ke triplet RGB ("r, g, b") untuk dipakai di rgba(...).
+ */
+function pa_sinova_hex_to_rgb_triplet(string $hex, string $fallback = '2, 44, 34'): string {
+    $norm = pa_sinova_sanitize_hex_color($hex, '');
+    if ($norm === '') {
+        return $fallback;
+    }
+    $r = hexdec(substr($norm, 1, 2));
+    $g = hexdec(substr($norm, 3, 2));
+    $b = hexdec(substr($norm, 5, 2));
+    return $r . ', ' . $g . ', ' . $b;
+}
+
+/**
+ * Gelapkan (< 1.0) atau cerahkan (> 1.0) warna hex secara proporsional.
+ */
+function pa_sinova_adjust_hex_brightness(string $hex, float $factor): string {
+    $norm = pa_sinova_sanitize_hex_color($hex, '#056e4f');
+    $r    = hexdec(substr($norm, 1, 2));
+    $g    = hexdec(substr($norm, 3, 2));
+    $b    = hexdec(substr($norm, 5, 2));
+    if ($factor <= 1.0) {
+        $f = max(0.0, $factor);
+        $r = (int) round($r * $f);
+        $g = (int) round($g * $f);
+        $b = (int) round($b * $f);
+    } else {
+        $t = min(1.0, $factor - 1.0);
+        $r = (int) round($r + ((255 - $r) * $t));
+        $g = (int) round($g + ((255 - $g) * $t));
+        $b = (int) round($b + ((255 - $b) * $t));
+    }
+    $r = max(0, min(255, $r));
+    $g = max(0, min(255, $g));
+    $b = max(0, min(255, $b));
+    return sprintf('#%02x%02x%02x', $r, $g, $b);
+}
+
+/**
+ * Validasi dan normalisasi format jam "HH:MM" (menerima "08.00", "8:00", "08:00").
+ */
+function pa_sinova_sanitize_hhmm(string $raw, string $fallback): string {
+    $s = trim(str_replace('.', ':', $raw));
+    if (preg_match('/^(\d{1,2}):(\d{2})$/', $s, $m)) {
+        $h = (int) $m[1];
+        $i = (int) $m[2];
+        if ($h >= 0 && $h <= 23 && $i >= 0 && $i <= 59) {
+            return sprintf('%02d:%02d', $h, $i);
+        }
+    }
+    return $fallback;
+}
+
+/**
+ * Konversi jam "HH:MM" menjadi menit sejak 00:00.
+ */
+function pa_sinova_hhmm_to_minutes(string $hhmm): int {
+    $norm = pa_sinova_sanitize_hhmm($hhmm, '00:00');
+    $parts = explode(':', $norm);
+    return ((int) $parts[0] * 60) + (int) ($parts[1] ?? 0);
+}
+
+/**
+ * Format jam "HH:MM" ke gaya Indonesia "HH.MM".
+ */
+function pa_sinova_format_hhmm_id(string $hhmm): string {
+    return str_replace(':', '.', pa_sinova_sanitize_hhmm($hhmm, '08:00'));
+}
+
+/**
+ * Kembalikan jadwal lengkap operasional PTSP (buka, tutup, istirahat, shalat Jumat, & zona waktu).
+ */
+function pa_sinova_ptsp_schedule(?array $cfg = null): array {
+    $cfg    = is_array($cfg) ? $cfg : pa_sinova_get_settings();
+    $tzInfo = pa_sinova_timezone_info((string) ($cfg['timezone_zone'] ?? ''));
+    $zone   = $tzInfo['zone'];
+
+    $mtOpen  = pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_mon_thu_open'] ?? '08:00'), '08:00');
+    $mtClose = pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_mon_thu_close'] ?? '16:30'), '16:30');
+    if (pa_sinova_hhmm_to_minutes($mtClose) <= pa_sinova_hhmm_to_minutes($mtOpen)) {
+        $mtOpen  = '08:00';
+        $mtClose = '16:30';
+    }
+    $mtBrkOn = (($cfg['ptsp_mon_thu_break_on'] ?? '1') === '1');
+    $mtBrkS  = pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_mon_thu_break_start'] ?? '12:00'), '12:00');
+    $mtBrkE  = pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_mon_thu_break_end'] ?? '13:00'), '13:00');
+    $mtBrkValid = $mtBrkOn
+        && pa_sinova_hhmm_to_minutes($mtBrkE) > pa_sinova_hhmm_to_minutes($mtBrkS)
+        && pa_sinova_hhmm_to_minutes($mtBrkS) >= pa_sinova_hhmm_to_minutes($mtOpen)
+        && pa_sinova_hhmm_to_minutes($mtBrkE) <= pa_sinova_hhmm_to_minutes($mtClose);
+
+    $frOpen  = pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_fri_open'] ?? '08:00'), '08:00');
+    $frClose = pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_fri_close'] ?? '17:00'), '17:00');
+    if (pa_sinova_hhmm_to_minutes($frClose) <= pa_sinova_hhmm_to_minutes($frOpen)) {
+        $frOpen  = '08:00';
+        $frClose = '17:00';
+    }
+    $frBrkOn = (($cfg['ptsp_fri_break_on'] ?? '1') === '1');
+    $frBrkS  = pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_fri_break_start'] ?? '11:30'), '11:30');
+    $frBrkE  = pa_sinova_sanitize_hhmm((string) ($cfg['ptsp_fri_break_end'] ?? '13:30'), '13:30');
+    $frBrkValid = $frBrkOn
+        && pa_sinova_hhmm_to_minutes($frBrkE) > pa_sinova_hhmm_to_minutes($frBrkS)
+        && pa_sinova_hhmm_to_minutes($frBrkS) >= pa_sinova_hhmm_to_minutes($frOpen)
+        && pa_sinova_hhmm_to_minutes($frBrkE) <= pa_sinova_hhmm_to_minutes($frClose);
+    $frBrkLabel = trim(sanitize_text_field((string) ($cfg['ptsp_fri_break_label'] ?? 'Istirahat / Shalat Jumat')));
+    if ($frBrkLabel === '') {
+        $frBrkLabel = 'Istirahat / Shalat Jumat';
+    }
+
+    $mtText = pa_sinova_format_hhmm_id($mtOpen) . ' – ' . pa_sinova_format_hhmm_id($mtClose) . ' ' . $zone;
+    if ($mtBrkValid) {
+        $mtText .= ' (Istirahat ' . pa_sinova_format_hhmm_id($mtBrkS) . '–' . pa_sinova_format_hhmm_id($mtBrkE) . ')';
+    }
+    $frText = pa_sinova_format_hhmm_id($frOpen) . ' – ' . pa_sinova_format_hhmm_id($frClose) . ' ' . $zone;
+    if ($frBrkValid) {
+        $frText .= ' (' . $frBrkLabel . ' ' . pa_sinova_format_hhmm_id($frBrkS) . '–' . pa_sinova_format_hhmm_id($frBrkE) . ')';
+    }
+
+    return array(
+        'zone'         => $zone,
+        'tz'           => $tzInfo['tz'],
+        'offset'       => (int) $tzInfo['offset'],
+        'mon_thu'      => array(
+            'open'            => $mtOpen,
+            'close'           => $mtClose,
+            'open_min'        => pa_sinova_hhmm_to_minutes($mtOpen),
+            'close_min'       => pa_sinova_hhmm_to_minutes($mtClose),
+            'break_on'        => $mtBrkValid,
+            'break_start'     => $mtBrkS,
+            'break_end'       => $mtBrkE,
+            'break_start_min' => pa_sinova_hhmm_to_minutes($mtBrkS),
+            'break_end_min'   => pa_sinova_hhmm_to_minutes($mtBrkE),
+        ),
+        'fri'          => array(
+            'open'            => $frOpen,
+            'close'           => $frClose,
+            'open_min'        => pa_sinova_hhmm_to_minutes($frOpen),
+            'close_min'       => pa_sinova_hhmm_to_minutes($frClose),
+            'break_on'        => $frBrkValid,
+            'break_start'     => $frBrkS,
+            'break_end'       => $frBrkE,
+            'break_start_min' => pa_sinova_hhmm_to_minutes($frBrkS),
+            'break_end_min'   => pa_sinova_hhmm_to_minutes($frBrkE),
+            'break_label'     => $frBrkLabel,
+        ),
+        'mon_thu_text' => $mtText,
+        'fri_text'     => $frText,
+        'tooltip_text' => 'PTSP: Senin–Kamis ' . $mtText . ' · Jumat ' . $frText,
+    );
+}
+
+/**
+ * Evaluasi status layanan PTSP pada hari ($dow: 0=Minggu..6=Sabtu) dan menit ($mins) tertentu.
+ */
+function pa_sinova_ptsp_status_at(array $sched, int $dow, int $mins): array {
+    if ($dow >= 1 && $dow <= 4) {
+        $mt = $sched['mon_thu'];
+        if ($mins >= (int) $mt['open_min'] && $mins < (int) $mt['close_min']) {
+            if (!empty($mt['break_on']) && $mins >= (int) $mt['break_start_min'] && $mins < (int) $mt['break_end_min']) {
+                return array('state' => 'break', 'label' => '● Istirahat PTSP');
+            }
+            return array('state' => 'open', 'label' => '● PTSP Buka');
+        }
+        return array('state' => 'closed', 'label' => '● PTSP Tutup');
+    }
+    if ($dow === 5) {
+        $fr = $sched['fri'];
+        if ($mins >= (int) $fr['open_min'] && $mins < (int) $fr['close_min']) {
+            if (!empty($fr['break_on']) && $mins >= (int) $fr['break_start_min'] && $mins < (int) $fr['break_end_min']) {
+                $rawLbl = trim((string) ($fr['break_label'] ?? 'Istirahat / Shalat Jumat'));
+                $short  = (stripos($rawLbl, 'jumat') !== false) ? 'Shalat Jumat' : mb_substr($rawLbl, 0, 24, 'UTF-8');
+                return array('state' => 'break', 'label' => '● ' . $short);
+            }
+            return array('state' => 'open', 'label' => '● PTSP Buka');
+        }
+        return array('state' => 'closed', 'label' => '● PTSP Tutup');
+    }
+    return array('state' => 'closed', 'label' => '● PTSP Tutup');
 }
 
 /**
@@ -1122,7 +1353,7 @@ function pa_sinova_resolve_google_maps_short_url(string $rawUrl): string {
         'google.co.id',
         'www.google.co.id',
     );
-    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.1';
+    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.2';
     for ($hop = 0; $hop < 3; $hop++) {
         $resp = wp_remote_head($cur, array(
             'timeout'     => 5,
@@ -1387,7 +1618,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.1'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -1540,7 +1771,7 @@ function pa_sinova_upgrade_raw_iframes_in_html($content): string {
         // Jangan timpa kartu HTML custom yang sudah punya class tersendiri atau sudah mencantumkan tautan luar
         $alreadyHasExternalLink = stripos($strippedOutside, $embed['url']) !== false
             || stripos($strippedOutside, esc_url($embed['url'])) !== false;
-        if ($customClass !== '' || $alreadyHasExternalLink) {
+        if ($customClass !== '' || $alreadyHasExternalLink || (function_exists('pa_sinova_is_adoption_mode') && pa_sinova_is_adoption_mode())) {
             return $updatedTag;
         }
 
@@ -2948,6 +3179,11 @@ function pa_sinova_theme_visual_keys(): array {
     return array(
         'navbar_style',
         'accent_palette',
+        'custom_color_mode',
+        'custom_primary_color',
+        'custom_accent_color',
+        'hero_overlay_color',
+        'hero_overlay_opacity',
         'hero_layout',
         'hero_pattern',
         'services_style',
@@ -2955,6 +3191,31 @@ function pa_sinova_theme_visual_keys(): array {
         'home_scroll_fx',
         'logo_bg_style',
     );
+}
+
+/**
+ * Sanitasi nilai pengaturan visual berdasarkan jenis kunci agar warna hex (#rrggbb) & opasitas integer tetap utuh.
+ */
+function pa_sinova_sanitize_visual_setting_value(string $key, $raw) {
+    if ($key === 'hero_layout') {
+        return pa_sinova_normalize_hero_layout((string) $raw);
+    }
+    if ($key === 'custom_color_mode') {
+        return ((string) $raw === '1') ? '1' : '0';
+    }
+    if ($key === 'custom_primary_color') {
+        return pa_sinova_sanitize_hex_color((string) $raw, '#056e4f');
+    }
+    if ($key === 'custom_accent_color') {
+        return pa_sinova_sanitize_hex_color((string) $raw, '#C9A227');
+    }
+    if ($key === 'hero_overlay_color') {
+        return pa_sinova_sanitize_hex_color((string) $raw, '');
+    }
+    if ($key === 'hero_overlay_opacity') {
+        return max(0, min(95, (int) $raw));
+    }
+    return sanitize_key((string) $raw);
 }
 
 /**
@@ -3010,6 +3271,7 @@ function pa_sinova_theme_presets_catalog(): array {
             'visual' => array(
                 'navbar_style'        => 'classic',
                 'accent_palette'      => 'gold',
+                'custom_color_mode'   => '0',
                 'hero_layout'         => 'classic',
                 'hero_pattern'        => 'islamic',
                 'services_style'      => 'cards',
@@ -3028,6 +3290,7 @@ function pa_sinova_theme_presets_catalog(): array {
             'visual' => array(
                 'navbar_style'        => 'classic',
                 'accent_palette'      => 'gold',
+                'custom_color_mode'   => '0',
                 'hero_layout'         => 'split',
                 'hero_pattern'        => 'mihrab_gold',
                 'services_style'      => 'judicial_registry',
@@ -3046,6 +3309,7 @@ function pa_sinova_theme_presets_catalog(): array {
             'visual' => array(
                 'navbar_style'        => 'ma_centered',
                 'accent_palette'      => 'badilag_orange',
+                'custom_color_mode'   => '0',
                 'hero_layout'         => 'editorial_slider',
                 'hero_pattern'        => 'emerald_silk',
                 'services_style'      => 'emerald_band',
@@ -3075,18 +3339,14 @@ function pa_sinova_capture_custom_theme_snapshot(string $label = 'Profil Kustom 
     $cfg       = pa_sinova_get_settings();
     $visualOut = array();
     foreach (pa_sinova_theme_visual_keys() as $vk) {
-        if ($vk === 'hero_layout') {
-            $visualOut[$vk] = pa_sinova_normalize_hero_layout((string) ($cfg[$vk] ?? 'split'));
-        } else {
-            $visualOut[$vk] = sanitize_key((string) ($cfg[$vk] ?? ''));
-        }
+        $visualOut[$vk] = pa_sinova_sanitize_visual_setting_value($vk, $cfg[$vk] ?? '');
     }
     $blocks = pa_sinova_sanitize_home_blocks(pa_sinova_get_home_blocks());
     $snap   = array(
         'schema_version' => 1,
         'label'          => sanitize_text_field($label) ?: 'Profil Kustom Satker',
-        'saved_at'       => wp_date('d/m/Y H:i') . ' WIB',
-        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.1',
+        'saved_at'       => pa_sinova_format_now_local('d/m/Y H:i'),
+        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2',
         'visual'         => $visualOut,
         'blocks'         => $blocks,
     );
@@ -3121,10 +3381,8 @@ function pa_sinova_apply_theme_preset(string $presetKey): array {
         }
         $snapVisual = isset($snap['visual']) && is_array($snap['visual']) ? $snap['visual'] : array();
         foreach (pa_sinova_theme_visual_keys() as $vk) {
-            if (isset($snapVisual[$vk]) && (string) $snapVisual[$vk] !== '') {
-                $visualToApply[$vk] = ($vk === 'hero_layout')
-                    ? pa_sinova_normalize_hero_layout((string) $snapVisual[$vk])
-                    : sanitize_key((string) $snapVisual[$vk]);
+            if (array_key_exists($vk, $snapVisual) && ($snapVisual[$vk] !== '' || $vk === 'hero_overlay_color' || $vk === 'hero_overlay_opacity')) {
+                $visualToApply[$vk] = pa_sinova_sanitize_visual_setting_value($vk, $snapVisual[$vk]);
             }
         }
         $blocksToApply = pa_sinova_sanitize_home_blocks($snap['blocks']);
@@ -3140,7 +3398,7 @@ function pa_sinova_apply_theme_preset(string $presetKey): array {
 
     if (!empty($curBlocks)) {
         update_option('pa_sinova_home_blocks_backup', array(
-            'saved_at' => wp_date('d/m/Y H:i') . ' WIB',
+            'saved_at' => pa_sinova_format_now_local('d/m/Y H:i'),
             'blocks'   => $curBlocks,
         ), false);
     }

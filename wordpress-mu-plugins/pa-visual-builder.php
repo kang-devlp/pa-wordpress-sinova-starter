@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA — Visual Builder (Edit with KangDevlp)
  * Description: Visual Page & Post Builder 2-panel layar penuh ala Elementor yang ringan untuk PA SINOVA: drag-and-drop widget dasar & Pro (Tab, Counter, Timeline, Notifikasi, Galeri Lightbox, Playlist YouTube), Template Siap Pakai 1-Klik, HTML Custom, Embed PDF/Maps, Tabel Responsif, serta widget dinamis SINOVA Hub, lalu dikompilasi ke HTML bersih tanpa beban JS berlebih.
- * Version: 3.1.1
+ * Version: 3.1.2
  */
 
 defined('ABSPATH') || exit;
