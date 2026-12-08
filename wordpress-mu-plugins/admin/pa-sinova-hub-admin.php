@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.1.4
+ * Version: 3.1.5
  */
 
 defined('ABSPATH') || exit;
@@ -101,6 +101,37 @@ add_action('admin_init', static function () {
         header('Content-Disposition: attachment; filename="contoh-lipa1-keadaan-perkara-sinova.xls"');
         header('Content-Length: ' . strlen($html));
         echo $html;
+        exit;
+    }
+
+    if ($fmt === 'tpl_simtepa_xlsx') {
+        $bytes = function_exists('pa_portal_build_simtepa_template_xlsx') ? pa_portal_build_simtepa_template_xlsx() : '';
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        nocache_headers();
+        if ($bytes !== '') {
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="template-pegawai-simtepa.xlsx"');
+            header('Content-Length: ' . strlen($bytes));
+            echo $bytes;
+            exit;
+        }
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="template-pegawai-simtepa.csv"');
+        $out = fopen('php://output', 'w');
+        if ($out !== false) {
+            fwrite($out, "\xEF\xBB\xBF");
+            $tplRows = array(
+                array('Nama', 'Jabatan', 'Kelompok', 'NIP', 'Pangkat_Golongan', 'Pendidikan', 'TMT', 'Foto_URL', 'Riwayat_Pendidikan', 'Riwayat_Jabatan'),
+                array('Dr. H. Ahmad Contoh, S.H., M.H.', 'Ketua Pengadilan Agama', 'Pimpinan', '19700101 199503 1 001', 'Pembina Utama Muda (IV/c)', 'S3 Ilmu Hukum', '01-04-2024', '', 'S1 Syariah; S2 Ilmu Hukum; S3 Ilmu Hukum', 'Ketua PA (2024)'),
+                array('Dra. Hj. Siti Amanah, M.H.', 'Wakil Ketua Pengadilan Agama', 'Pimpinan', '19720512 199803 2 002', 'Pembina Tk. I (IV/b)', 'S2 Hukum Islam', '01-04-2024', '', 'S1 Syariah; S2 Hukum Islam', 'Wakil Ketua PA (2024)'),
+            );
+            foreach ($tplRows as $tr) {
+                fputcsv($out, $tr);
+            }
+            fclose($out);
+        }
         exit;
     }
 
@@ -1246,34 +1277,76 @@ function pa_sinova_render_admin_page(): void {
                 $notice = 'Pengaturan Peta Wilayah Yurisdiksi berhasil diperbarui (kosong — otomatis memakai fallback Maps Identitas Satker bila tersedia).';
             }
         } elseif ($action === 'import_simtepa_csv' && in_array('data', $allowedTabs, true)) {
-            $activeTab = 'data';
-            if (empty($_FILES['simtepa_csv']['tmp_name']) || !is_uploaded_file((string) $_FILES['simtepa_csv']['tmp_name'])) {
-                $notice = 'Gagal: Pilih berkas CSV hasil ekspor SIMTEPA / SIKEP terlebih dahulu.';
-            } elseif ((int) ($_FILES['simtepa_csv']['size'] ?? 0) > 2097152) {
-                $notice = 'Gagal: Ukuran berkas CSV maksimal 2 MB.';
-            } else {
-                $origName = strtolower((string) ($_FILES['simtepa_csv']['name'] ?? ''));
-                if (substr($origName, -4) !== '.csv') {
-                    $notice = 'Gagal: Format berkas harus .csv (simpan ekspor Excel SIMTEPA sebagai CSV UTF-8).';
-                } elseif (function_exists('pa_portal_parse_simtepa_csv') && function_exists('pa_portal_upsert_simtepa_records')) {
-                    $rawCsv = (string) file_get_contents((string) $_FILES['simtepa_csv']['tmp_name']);
-                    $parsed = pa_portal_parse_simtepa_csv($rawCsv, 250);
-                    if (($parsed['status'] ?? '') === 'ok' && !empty($parsed['items'])) {
-                        $replaceOld = !empty($_POST['replace_old_simtepa']);
-                        $savedCnt   = pa_portal_upsert_simtepa_records($parsed['items'], 'simtepa_csv', $replaceOld);
-                        $nowLbl     = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' WIB');
-                        update_option('pa_simtepa_sync_status', array(
-                            'status'     => 'ok',
-                            'count'      => $savedCnt,
-                            'source_url' => 'Impor CSV SIMTEPA (' . sanitize_file_name($origName) . ')',
-                            'synced_at'  => $nowLbl,
-                            'timestamp'  => time(),
-                            'message'    => "Berhasil mengimpor {$savedCnt} profil pegawai dari berkas CSV SIMTEPA.",
-                        ), false);
-                        $notice = "Berhasil mengimpor {$savedCnt} profil pejabat & pegawai dari CSV SIMTEPA.";
-                    } else {
-                        $notice = 'Gagal: ' . (string) ($parsed['message'] ?? 'Berkas CSV tidak dapat diproses.');
+            $activeTab  = 'data';
+            $hasFile    = !empty($_FILES['simtepa_csv']['tmp_name']) && is_uploaded_file((string) $_FILES['simtepa_csv']['tmp_name']);
+            $jsonPaste  = isset($_POST['simtepa_json_paste']) ? trim(wp_unslash((string) $_POST['simtepa_json_paste'])) : '';
+            $replaceOld = !empty($_POST['replace_old_simtepa']);
+            $parsed     = null;
+            $srcLabel   = '';
+
+            if ($hasFile) {
+                $fSize    = (int) ($_FILES['simtepa_csv']['size'] ?? 0);
+                $tmpPath  = (string) $_FILES['simtepa_csv']['tmp_name'];
+                $origRaw  = (string) ($_FILES['simtepa_csv']['name'] ?? '');
+                $origName = strtolower($origRaw);
+                $ext      = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+                if ($fSize <= 0 || $fSize > 5 * 1024 * 1024) {
+                    $notice = 'Gagal: Ukuran berkas impor SIMTEPA maksimal 5 MB.';
+                } elseif (!in_array($ext, array('csv', 'xlsx', 'xls', 'json'), true)) {
+                    $notice = 'Gagal: Format berkas harus .csv, .xlsx, .xls, atau .json.';
+                } elseif ($ext === 'json') {
+                    if (function_exists('pa_portal_parse_simtepa_payload')) {
+                        $rawJson  = (string) file_get_contents($tmpPath);
+                        $parsed   = pa_portal_parse_simtepa_payload($rawJson, 'https://simtepa.mahkamahagung.go.id/', 250);
+                        $srcLabel = 'Impor JSON SIMTEPA (' . sanitize_file_name($origRaw) . ')';
                     }
+                } elseif ($ext === 'xlsx' || $ext === 'xls') {
+                    if (function_exists('pa_portal_read_spreadsheet_rows') && function_exists('pa_portal_parse_simtepa_spreadsheet')) {
+                        $readRes = pa_portal_read_spreadsheet_rows($tmpPath, $origRaw, array('Pegawai', 'SIMTEPA', 'Data'));
+                        if (empty($readRes['ok'])) {
+                            $notice = 'Gagal: ' . (string) ($readRes['message'] ?? 'Berkas Excel tidak dapat dibaca.');
+                        } else {
+                            $parsed   = pa_portal_parse_simtepa_spreadsheet((array) $readRes['rows'], 250);
+                            $srcLabel = 'Impor Excel SIMTEPA (' . sanitize_file_name($origRaw) . ')';
+                        }
+                    }
+                } else {
+                    if (function_exists('pa_portal_parse_simtepa_csv')) {
+                        $rawCsv   = (string) file_get_contents($tmpPath);
+                        $parsed   = pa_portal_parse_simtepa_csv($rawCsv, 250);
+                        if (($parsed['status'] ?? '') !== 'ok' && function_exists('pa_portal_read_spreadsheet_rows') && function_exists('pa_portal_parse_simtepa_spreadsheet')) {
+                            $readRes = pa_portal_read_spreadsheet_rows($tmpPath, $origRaw, array('Pegawai', 'SIMTEPA', 'Data'));
+                            if (!empty($readRes['ok']) && !empty($readRes['rows'])) {
+                                $parsed = pa_portal_parse_simtepa_spreadsheet((array) $readRes['rows'], 250);
+                            }
+                        }
+                        $srcLabel = 'Impor CSV SIMTEPA (' . sanitize_file_name($origRaw) . ')';
+                    }
+                }
+            } elseif ($jsonPaste !== '') {
+                if (function_exists('pa_portal_parse_simtepa_payload')) {
+                    $parsed   = pa_portal_parse_simtepa_payload($jsonPaste, 'https://simtepa.mahkamahagung.go.id/', 250);
+                    $srcLabel = 'Tempel JSON SIMTEPA';
+                }
+            } else {
+                $notice = 'Gagal: Pilih berkas (.csv / .xlsx / .xls / .json) hasil ekspor SIMTEPA atau tempel teks JSON SIMTEPA terlebih dahulu.';
+            }
+
+            if (is_array($parsed)) {
+                if (($parsed['status'] ?? '') === 'ok' && !empty($parsed['items']) && function_exists('pa_portal_upsert_simtepa_records')) {
+                    $savedCnt = pa_portal_upsert_simtepa_records($parsed['items'], 'simtepa_csv', $replaceOld);
+                    $nowLbl   = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d-m-Y H:i') : (wp_date('d-m-Y H:i') . ' WIB');
+                    update_option('pa_simtepa_sync_status', array(
+                        'status'     => 'ok',
+                        'count'      => $savedCnt,
+                        'source_url' => $srcLabel !== '' ? $srcLabel : 'Impor CSV SIMTEPA',
+                        'synced_at'  => $nowLbl,
+                        'timestamp'  => time(),
+                        'message'    => "Berhasil mengimpor {$savedCnt} profil pegawai melalui {$srcLabel}.",
+                    ), false);
+                    $notice = "Berhasil mengimpor {$savedCnt} profil pejabat & pegawai dari SIMTEPA ({$srcLabel}).";
+                } elseif (empty($notice)) {
+                    $notice = 'Gagal: ' . (string) ($parsed['message'] ?? 'Data impor SIMTEPA tidak dapat diproses.');
                 }
             }
         } elseif ($action === 'import_jadwal_excel' && in_array('data', $allowedTabs, true)) {
@@ -4937,6 +5010,10 @@ function pa_sinova_render_admin_page(): void {
                 $simBadgeBg  = '#ecfdf5';
                 $simBadgeClr = '#043927';
                 $simBadgeTxt = 'Sinkron: ' . (int) ($simtepaStatus['count'] ?? 0) . ' pegawai';
+            } elseif ($simStCode === 'ssl_error') {
+                $simBadgeBg  = '#fffbeb';
+                $simBadgeClr = '#92400e';
+                $simBadgeTxt = 'SSL Pusat Kedaluwarsa · Pakai Impor';
             } elseif ($simStCode === 'auth_required' || $simStCode === 'blocked' || $simStCode === 'error') {
                 $simBadgeBg  = '#fffbeb';
                 $simBadgeClr = '#92400e';
@@ -5023,19 +5100,26 @@ function pa_sinova_render_admin_page(): void {
                             </div>
                         </form>
 
+                        <?php $simtepaTplXlsxUrl = wp_nonce_url(admin_url('admin.php?page=pa-sinova-starter&pa_sinova_export=tpl_simtepa_xlsx'), 'pa_sinova_export_nonce'); ?>
                         <div style="border-top:1px dashed #cbd5e1;padding-top:12px;">
-                            <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:8px;">Impor Cepat CSV SIMTEPA / SIKEP <?php echo pa_sinova_info_tip('Ekspor daftar pegawai dari SIMTEPA/Excel ke format .csv lalu unggah di sini (otomatis mengelompokkan Pimpinan, Hakim, Kepaniteraan, Kesekretariatan, & PPNPN).', 'Info Impor CSV SIMTEPA'); ?></div>
+                            <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:8px;">Impor Cepat CSV / Excel / JSON SIMTEPA <?php echo pa_sinova_info_tip('Unggah berkas ekspor SIMTEPA/SIKEP berformat .csv, .xlsx, .xls, atau .json (atau tempel langsung teks JSON SIMTEPA) untuk menampilkan data pegawai dengan rapi (Pimpinan, Hakim, Kepaniteraan, Kesekretariatan, & PPNPN).', 'Info Impor CSV / Excel / JSON SIMTEPA'); ?></div>
                             <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" enctype="multipart/form-data">
                                 <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                                 <input type="hidden" name="pa_sinova_action" value="import_simtepa_csv">
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-                                    <input type="file" name="simtepa_csv" accept=".csv,text/csv" required style="max-width:260px;">
-                                    <button type="submit" class="button button-secondary">Impor CSV SIMTEPA</button>
+                                    <input type="file" name="simtepa_csv" accept=".csv,.xlsx,.xls,.json,text/csv,application/json" style="max-width:260px;">
+                                    <button type="submit" class="button button-secondary">Impor Data SIMTEPA</button>
                                     <button type="button" id="pa-dl-simtepa-tpl" class="button">Unduh Template CSV</button>
+                                    <a href="<?php echo esc_url($simtepaTplXlsxUrl); ?>" class="button">Unduh Template Excel (.xlsx)</a>
                                 </div>
+                                <details style="margin:6px 0 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+                                    <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#056e4f;">Atau tempel teks JSON SIMTEPA langsung (alternatif saat SSL pusat gangguan)</summary>
+                                    <p class="description" style="margin:6px 0;font-size:11.5px;color:#475569;">Buka tautan <code>/share/.../json/...</code> SIMTEPA di browser, salin seluruh teks JSON-nya (<code>[{"nama_gelar":...}]</code>), lalu tempel di bawah ini dan klik <strong>Impor Data SIMTEPA</strong>.</p>
+                                    <textarea name="simtepa_json_paste" rows="4" class="large-text" style="width:100%;font-family:monospace;font-size:11.5px;" placeholder='[{"nama_gelar":"Dr. H. Ahmad Contoh, S.H., M.H.","jabatan":"Ketua","nama_satker":"Pengadilan Agama Contoh","pangkat_ruang":"Pembina","golongan":"IV/a"}]'></textarea>
+                                </details>
                                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#475569;cursor:pointer;">
                                     <input type="checkbox" name="replace_old_simtepa" value="1" checked>
-                                    Perbarui seluruh hasil impor CSV SIMTEPA sebelumnya (entri manual tetap aman)
+                                    Perbarui seluruh hasil impor SIMTEPA sebelumnya (entri manual tetap aman)
                                 </label>
                             </form>
                             <script>

@@ -93,7 +93,7 @@ function pa_portal_ssrf_safe_get(string $url, array $allowedSuffixes = array('ma
             'timeout'             => $timeout,
             'redirection'         => 0,
             'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.4'),
+            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.5'),
         );
         if (!empty($headers)) {
             $reqArgs['headers'] = $headers;
@@ -2010,6 +2010,98 @@ function pa_portal_parse_simtepa_csv(string $csvContent, int $limit = 250): arra
     );
 }
 
+/**
+ * Mengurai baris tabel Excel (.xlsx/.xls) atau CSV multi-baris untuk data pegawai SIMTEPA/SIKEP.
+ */
+function pa_portal_parse_simtepa_spreadsheet(array $rows, int $limit = 250): array {
+    if (count($rows) < 2) {
+        return array('status' => 'error', 'items' => array(), 'message' => 'Berkas spreadsheet pegawai kosong atau tidak memiliki baris data.');
+    }
+
+    $headerIdx = -1;
+    $scanMax   = min(10, count($rows));
+    for ($i = 0; $i < $scanMax; $i++) {
+        if (!is_array($rows[$i])) {
+            continue;
+        }
+        $rowVals  = array_map(static fn ($v): string => trim((string) $v), $rows[$i]);
+        $nonEmpty = count(array_filter($rowVals, static fn (string $v): bool => $v !== ''));
+        if ($nonEmpty < 2) {
+            continue;
+        }
+        $joined = implode(' | ', $rowVals);
+        $hasNameCol = (bool) preg_match('/(?:^|\b)(?:nama(?:_?(?:gelar|lengkap|pegawai))?|name)(?:\b|$)/i', $joined);
+        $hasInfoCol = (bool) preg_match('/(?:^|\b)(?:jabatan|nip|pangkat|gol(?:ongan)?|kelompok|unit|pendidikan|tmt|foto)/i', $joined);
+        if ($hasNameCol && $hasInfoCol) {
+            $headerIdx = $i;
+            break;
+        }
+    }
+    if ($headerIdx < 0) {
+        for ($i = 0; $i < $scanMax; $i++) {
+            if (!is_array($rows[$i])) {
+                continue;
+            }
+            $nonEmpty = count(array_filter(array_map(static fn ($v): string => trim((string) $v), $rows[$i]), static fn (string $v): bool => $v !== ''));
+            if ($nonEmpty >= 2) {
+                $headerIdx = $i;
+                break;
+            }
+        }
+    }
+    if ($headerIdx < 0 || !is_array($rows[$headerIdx])) {
+        return array('status' => 'error', 'items' => array(), 'message' => 'Header kolom pegawai tidak ditemukan. Pastikan terdapat kolom Nama dan Jabatan.');
+    }
+
+    $headers = array_map(static fn ($v): string => trim((string) $v), $rows[$headerIdx]);
+    $items   = array();
+    $seen    = array();
+    $total   = count($rows);
+    for ($r = $headerIdx + 1; $r < $total; $r++) {
+        if (!is_array($rows[$r])) {
+            continue;
+        }
+        $assoc  = array();
+        $hasVal = false;
+        foreach ($headers as $cIdx => $hName) {
+            if ($hName === '') {
+                continue;
+            }
+            $val = array_key_exists($cIdx, $rows[$r]) ? trim((string) $rows[$r][$cIdx]) : '';
+            if ($val !== '') {
+                $hasVal = true;
+            }
+            $assoc[$hName] = $val;
+        }
+        if (!$hasVal) {
+            continue;
+        }
+        $norm = pa_portal_simtepa_normalize_row($assoc, '');
+        if ($norm === null) {
+            continue;
+        }
+        $dk = strtolower(($norm['meta']['nip'] !== '' ? $norm['meta']['nip'] : $norm['title']));
+        if (isset($seen[$dk])) {
+            continue;
+        }
+        $seen[$dk] = true;
+        $items[]   = $norm;
+        if (count($items) >= $limit) {
+            break;
+        }
+    }
+
+    if (empty($items)) {
+        return array('status' => 'error', 'items' => array(), 'message' => 'Tidak ada baris pegawai valid di berkas Excel/CSV SIMTEPA. Pastikan terdapat kolom "Nama" dan "Jabatan".');
+    }
+
+    return array(
+        'status'  => 'ok',
+        'items'   => $items,
+        'message' => 'Berhasil membaca ' . count($items) . ' data pegawai dari berkas Excel/CSV SIMTEPA.',
+    );
+}
+
 function pa_portal_upsert_simtepa_records(array $items, string $source = 'simtepa', bool $replaceOldSync = true): int {
     if (empty($items)) {
         return 0;
@@ -2165,11 +2257,18 @@ function pa_portal_sync_simtepa_remote(bool $manual = false): array {
     foreach ($urls as $targetUrl) {
         $res = pa_portal_ssrf_safe_get($targetUrl, array('mahkamahagung.go.id', 'badilag.net', 'go.id'), 12, $headers);
         if (empty($res['ok'])) {
-            $code = (int) ($res['code'] ?? 0);
-            if ($code === 401 || $code === 403) {
-                $lastStatus = 'auth_required';
+            $code   = (int) ($res['code'] ?? 0);
+            $rawErr = (string) ($res['error'] ?? 'Gagal menghubungi endpoint SIMTEPA.');
+            if (preg_match('/cURL error 60|SSL certificate|certificate has expired|unable to get local issuer/i', $rawErr)) {
+                $lastStatus  = 'ssl_error';
+                $errHost     = (string) parse_url($targetUrl, PHP_URL_HOST) ?: 'simtepa.mahkamahagung.go.id';
+                $urlErrors[] = 'Sertifikat SSL server pusat (' . $errHost . ') sedang kedaluwarsa atau belum diperbarui (cURL error 60) — bukan kendala dari website satker. Data pegawai tersimpan tetap aman; sementara waktu gunakan Impor CSV/Excel/JSON SIMTEPA atau Push API HMAC.';
+            } else {
+                if ($code === 401 || $code === 403) {
+                    $lastStatus = 'auth_required';
+                }
+                $urlErrors[] = $rawErr;
             }
-            $urlErrors[] = (string) ($res['error'] ?? 'Gagal menghubungi endpoint SIMTEPA.');
             continue;
         }
         $parsed = pa_portal_parse_simtepa_payload((string) $res['body'], $targetUrl, 200);
@@ -6870,4 +6969,24 @@ function pa_portal_build_lipa_dummy_xls(): string {
         . '<tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>8</td><td>9</td><td>10</td><td>11</td><td>12</td><td>13</td><td>14</td></tr>'
         . $body
         . '</table></body></html>';
+}
+
+/**
+ * Bangun berkas template Excel (.xlsx) untuk impor data Pejabat & Pegawai SIMTEPA/SIKEP.
+ */
+function pa_portal_build_simtepa_template_xlsx(): string {
+    $sheets = array(
+        'Pegawai' => array(
+            array('Nama', 'Jabatan', 'Kelompok', 'NIP', 'Pangkat_Golongan', 'Pendidikan', 'TMT', 'Foto_URL', 'Riwayat_Pendidikan', 'Riwayat_Jabatan'),
+            array('Dr. H. Ahmad Contoh, S.H., M.H.', 'Ketua Pengadilan Agama', 'Pimpinan', '19700101 199503 1 001', 'Pembina Utama Muda (IV/c)', 'S3 Ilmu Hukum', '01-04-2024', '', 'S1 Syariah; S2 Ilmu Hukum; S3 Ilmu Hukum', 'Ketua PA (2024)'),
+            array('Dra. Hj. Siti Amanah, M.H.', 'Wakil Ketua Pengadilan Agama', 'Pimpinan', '19720512 199803 2 002', 'Pembina Tk. I (IV/b)', 'S2 Hukum Islam', '01-04-2024', '', 'S1 Syariah; S2 Hukum Islam', 'Wakil Ketua PA (2024)'),
+        ),
+        'Petunjuk' => array(
+            array('Petunjuk Impor Data Pegawai / SIMTEPA PA SINOVA'),
+            array('1. Isi data pegawai pada sheet "Pegawai" mulai baris ke-2 tanpa menghapus baris header.'),
+            array('2. Kolom Kelompok boleh diisi Pimpinan, Hakim, Kepaniteraan, Kesekretariatan, atau PPNPN (atau dikosongkan agar dikelompokkan otomatis dari Jabatan).'),
+            array('3. Berkas .xlsx maupun .csv dapat langsung diunggah pada SINOVA Hub -> Data Operasional -> Impor Cepat CSV / Excel / JSON SIMTEPA.'),
+        ),
+    );
+    return pa_portal_build_simple_xlsx($sheets);
 }

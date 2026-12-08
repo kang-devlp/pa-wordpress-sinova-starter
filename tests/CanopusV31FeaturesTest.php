@@ -96,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.1.4', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.1.5', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.4'));
-        $this->assertSame('v3.1.4 — Canopus', pa_sinova_format_version_label('3.1.4'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.5'));
+        $this->assertSame('v3.1.5 — Canopus', pa_sinova_format_version_label('3.1.5'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261208-3', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261208-4', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -700,7 +700,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
             $this->assertTrue(pa_starter_is_blocked_ai_bot($botUa), "Expected bot block for {$botUa}");
         }
         $this->assertFalse(pa_starter_is_blocked_ai_bot('Googlebot/2.1'));
-        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.4'));
+        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.5'));
 
         // 4. Lazy ACO float image & conservative speculationrules
         $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
@@ -708,5 +708,54 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString('alt="ACO Access CCTV Online" width="56" height="50" loading="lazy" decoding="async"', $uiSrc);
         $this->assertStringContainsString('wp_speculation_rules_configuration', $uiSrc);
         $this->assertStringContainsString("'eagerness' => 'conservative'", $uiSrc);
+    }
+
+    public function testV315SimtepaImportAndCspConnectSrc(): void {
+        // 1. CSP connect-src must permit https://simtepa.mahkamahagung.go.id
+        update_option('pa_sinova_starter_settings', array('csp_mode' => 'strict'));
+        $hdr = pa_starter_security_headers_map(true);
+        $csp = (string) ($hdr['Content-Security-Policy'] ?? '');
+        $this->assertTrue((bool) preg_match('/connect-src[^;]*https:\/\/simtepa\.mahkamahagung\.go\.id/i', $csp));
+        update_option('pa_sinova_starter_settings', array());
+
+        // 2. SIMTEPA spreadsheet parser handles leading kop/title row & deduplicates
+        $rows = array(
+            array('DAFTAR PEGAWAI PENGADILAN AGAMA CONTOH'),
+            array('Nama', 'Jabatan', 'Kelompok', 'NIP', 'Pangkat_Golongan', 'Pendidikan', 'TMT', 'Foto_URL', 'Riwayat_Pendidikan', 'Riwayat_Jabatan'),
+            array('Dr. H. Ahmad Contoh, S.H., M.H.', 'Ketua Pengadilan Agama', 'Pimpinan', '19700101 199503 1 001', 'Pembina Utama Muda (IV/c)', 'S3 Ilmu Hukum', '01-04-2024', 'foto_ketua.jpg', 'S1 Syariah; S3 Ilmu Hukum', 'Ketua PA'),
+            array('Dr. H. Ahmad Contoh, S.H., M.H.', 'Ketua Pengadilan Agama', 'Pimpinan', '19700101 199503 1 001', 'Pembina Utama Muda (IV/c)', 'S3 Ilmu Hukum', '01-04-2024', 'foto_ketua.jpg', 'S1 Syariah; S3 Ilmu Hukum', 'Ketua PA'),
+            array('Dra. Hj. Siti Amanah, M.H.', 'Hakim Utama', '', '19720512 199803 2 002', 'Pembina Utama Madya (IV/d)', 'S2 Hukum Islam', '01-05-2024', 'https://example.test/hakim.jpg', 'S2 Hukum Islam', 'Hakim PA'),
+        );
+        $parsed = pa_portal_parse_simtepa_spreadsheet($rows, 250);
+        $this->assertSame('ok', $parsed['status']);
+        $this->assertCount(2, $parsed['items']);
+        $this->assertSame('Pimpinan', $parsed['items'][0]['category']);
+        $this->assertSame('Hakim', $parsed['items'][1]['category']);
+        $this->assertSame('https://img.badilag.net/cache/foto_formal/300/foto_ketua.jpg', $parsed['items'][0]['meta']['photo']);
+
+        // 3. SIMTEPA XLSX template builds & round-trips cleanly through spreadsheet reader
+        $xlsx = pa_portal_build_simtepa_template_xlsx();
+        $this->assertSame("PK\x03\x04", substr($xlsx, 0, 4));
+        $tmp = tempnam(sys_get_temp_dir(), 'pa_sim_');
+        $this->assertTrue(is_string($tmp) && $tmp !== '');
+        file_put_contents($tmp, $xlsx);
+        try {
+            $read = pa_portal_read_spreadsheet_rows($tmp, 'template-pegawai-simtepa.xlsx', array('Pegawai'));
+            $this->assertTrue(!empty($read['ok']));
+            $rt = pa_portal_parse_simtepa_spreadsheet((array) $read['rows'], 250);
+            $this->assertSame('ok', $rt['status']);
+            $this->assertCount(2, $rt['items']);
+        } finally {
+            @unlink($tmp);
+        }
+
+        // 4. SSL diagnostic & upgraded admin import hooks exist
+        $feedsSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');
+        $this->assertStringContainsString("lastStatus  = 'ssl_error'", $feedsSrc);
+        $this->assertStringContainsString('cURL error 60', $feedsSrc);
+
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringContainsString('tpl_simtepa_xlsx', $admSrc);
+        $this->assertStringContainsString('simtepa_json_paste', $admSrc);
     }
 }

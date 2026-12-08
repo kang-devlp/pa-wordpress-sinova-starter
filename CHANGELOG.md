@@ -8,8 +8,17 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.1.4`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Impor Excel Jadwal Sidang & LIPA 1/Statistik, Pengaturan Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
+| **`v3.0 – v3.1.5`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Impor SIMTEPA (CSV/Excel/JSON), Impor Excel Jadwal Sidang & LIPA 1/Statistik, Pengaturan Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.1.5] — Canopus (`build 20261208-4`) · CSP `connect-src` SIMTEPA, Diagnosa SSL Pusat & Impor SIMTEPA CSV/Excel/JSON
+
+### Ditambahkan & Disempurnakan
+- **Directive CSP `connect-src` untuk SIMTEPA (`00-pa-sinova-config.php`):** Menambahkan `https://simtepa.mahkamahagung.go.id` pada `connect-src` di `pa_starter_security_headers_map()` untuk mendukung skrip `fetch()` kustom yang mengakses endpoint JSON SIMTEPA.
+- **Diagnosa Ramah Kendala SSL Pusat (`pa-official-feeds-and-data.php` & `admin/pa-sinova-hub-admin.php`):** Mendeteksi galat `cURL error 60` / sertifikat SSL kedaluwarsa saat sinkronisasi SIMTEPA tanpa melonggarkan verifikasi TLS, dengan status `ssl_error` dan informasi jelas bagi admin satker bahwa data pegawai tersimpan tetap aman.
+- **Peningkatan Impor Cepat SIMTEPA CSV / Excel / JSON (`pa-official-feeds-and-data.php` & `admin/pa-sinova-hub-admin.php`):** Menambahkan `pa_portal_parse_simtepa_spreadsheet()` serta `pa_portal_build_simtepa_template_xlsx()` (`pa_sinova_export=tpl_simtepa_xlsx`); panel impor kini menerima unggah berkas `.csv`, `.xlsx`, `.xls`, maupun `.json` (hingga 5 MB), tempel teks JSON SIMTEPA langsung (`simtepa_json_paste`), serta unduhan template `.csv` dan `.xlsx`.
 
 ---
 
