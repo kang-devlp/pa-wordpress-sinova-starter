@@ -289,4 +289,116 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
             $this->assertFalse(stripos($src, $badLoc) !== false && basename($fp) !== '00-pa-sinova-config.php');
         }
     }
+
+    public function testV322SecurityAndIntegrityHardening(): void {
+        if (!function_exists('pa_kd_builder_sanitize_blocks')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-visual-builder.php';
+        }
+        if (!function_exists('pa_home_page_cache_is_eligible')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-home-page-cache.php';
+        }
+
+        // 1. Visual Builder server-side sanitization strips XSS, javascript: URLs, unknown block types & raw privilege escalation
+        $dirtyBlocks = array(
+            array('id' => 'b1"<script>', 'type' => 'heading', 'data' => array('tag' => 'script', 'text' => '<b>Judul</b><script>alert(1)</script>'), 'style' => array('bg' => 'red;position:fixed', 'padding' => 999)),
+            array('id' => 'b2', 'type' => 'html', 'data' => array('html' => '<p>Aman</p><img src=x onerror="alert(1)"><script>evil()</script>')),
+            array('id' => 'b3', 'type' => 'button', 'data' => array('label' => 'Klik', 'url' => 'javascript:alert(1)')),
+            array('id' => 'b4', 'type' => 'evil_custom_type', 'data' => array('html' => '<script>x</script>')),
+        );
+        $cleanBlocks = pa_kd_builder_sanitize_blocks($dirtyBlocks, false);
+        $this->assertCount(3, $cleanBlocks, 'Unknown block types must be dropped.');
+        $this->assertSame('b1script', $cleanBlocks[0]['id']);
+        $this->assertSame('h2', $cleanBlocks[0]['data']['tag']);
+        $this->assertSame('', $cleanBlocks[0]['style']['bg']);
+        $this->assertSame(120, $cleanBlocks[0]['style']['padding']);
+        $this->assertStringNotContainsString('<script', strtolower((string) $cleanBlocks[1]['data']['html']));
+        $this->assertStringNotContainsString('onerror', strtolower((string) $cleanBlocks[1]['data']['html']));
+        $this->assertSame('#', $cleanBlocks[2]['data']['url']);
+
+        $vbSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-visual-builder.php');
+        $this->assertStringContainsString("current_user_can('unfiltered_html')", $vbSrc);
+        $this->assertStringNotContainsString("current_user_can('unfiltered_html') || current_user_can('manage_options')", $vbSrc);
+        $this->assertStringContainsString("'read',", $vbSrc);
+        $this->assertStringContainsString("in_array((string) \$post->post_type, array('post', 'page'), true)", $vbSrc);
+        $this->assertStringContainsString("data-id=\"' + esc(b.id)", $vbSrc);
+
+        // 2. Page cache Strict CSP no-304/no-s-maxage + host/scheme/URI/nonce checks
+        $prevServer = $_SERVER;
+        try {
+            $_SERVER['REQUEST_URI']  = 'http:///invalid-uri';
+            $this->assertSame('', pa_home_page_cache_request_path());
+
+            $_SERVER['REQUEST_URI'] = '/';
+            $_SERVER['HTTP_HOST']   = 'evil-poisoner.test';
+            $_SERVER['HTTPS']       = 'on';
+            $this->assertFalse(pa_home_page_cache_request_host_and_scheme_ok());
+
+            $_SERVER['HTTP_HOST']   = (string) parse_url(home_url('/'), PHP_URL_HOST);
+            $_SERVER['HTTPS']     = 'off';
+            $_SERVER['SERVER_PORT'] = 80;
+            unset($_SERVER['HTTP_X_FORWARDED_PROTO'], $_SERVER['HTTP_X_FORWARDED_SSL'], $_SERVER['HTTP_CF_VISITOR']);
+            $this->assertFalse(pa_home_page_cache_request_host_and_scheme_ok());
+
+            $_SERVER['HTTPS'] = 'on';
+            $this->assertTrue(pa_home_page_cache_request_host_and_scheme_ok());
+        } finally {
+            $_SERVER = $prevServer;
+        }
+        $pcSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-home-page-cache.php');
+        $this->assertStringContainsString('Cache-Control: private, no-store, no-cache, must-revalidate', $pcSrc);
+        $this->assertStringContainsString('!$isStrictCsp && $ifNoneMatch', $pcSrc);
+        $this->assertStringContainsString('post_password_required()', $pcSrc);
+        $this->assertStringContainsString('name="_wpnonce"', $pcSrc);
+        $this->assertStringContainsString('post-password-form', $pcSrc);
+
+        // 3. Fail-closed release signature when public keys are empty, plus self-heal & wrapper updater enforcement
+        $failEmptyKeys = pa_sinova_verify_manifest_signature(array('version' => '3.2.2'), array());
+        $this->assertFalse($failEmptyKeys['ok']);
+        $this->assertFalse($failEmptyKeys['verified']);
+
+        $secSrc  = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-security-hardening.php');
+        $wrapSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-plugin-wrapper/pa-sinova-starter.php');
+        $this->assertStringContainsString("pa_starter_security_log('selfheal-aborted'", $secSrc);
+        $this->assertStringContainsString("empty(\$upd['sig_status']['ok'])", $wrapSrc);
+        $this->assertStringContainsString("empty(\$upd['sig_status']['verified'])", $wrapSrc);
+
+        // 4. Full-buffer PDF script scan (tail after byte 8192 must still be rejected) + collision-safe filename
+        $tailEvilPdf = "%PDF-1.4\n" . str_repeat("% comment line\n", 700) . "\n<?php system(\$_GET['c']); ?>\n%%EOF";
+        $errOut      = '';
+        $storedBad   = pa_sinova_store_verified_pdf_bytes($tailEvilPdf, 'dipa', 2026, 'TAHUNAN', $errOut);
+        $this->assertSame(null, $storedBad);
+        $this->assertNotEmpty($errOut);
+
+        $hubSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php');
+        $this->assertStringContainsString('set_transient($replayKey, 1, 300);', $hubSrc);
+        $this->assertStringContainsString("sinova_unknown_slug", $hubSrc);
+        $this->assertStringContainsString("preg_match('/(<\\?php|<\\?=|<script\\b)/i', \$bin)", $hubSrc);
+
+        // 5. FIM boot init does NOT overwrite baseline + covers plugin wrapper + rogue files
+        $cfgSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/00-pa-sinova-config.php');
+        $this->assertStringContainsString("pa_starter_security_log('fim-version-changed'", $cfgSrc);
+        $this->assertStringContainsString("'plugin:pa-sinova-starter.php'", $cfgSrc);
+        $this->assertStringContainsString("'mu_scan:'", $cfgSrc);
+        $hashes = pa_starter_fim_current_hashes();
+        $this->assertTrue(isset($hashes['mu:00-pa-sinova-config.php']));
+
+        // 6. Layer 2 WAF REST hook, MFA admin reset & password verify on disable, Flyer asset allowlist, SIPP sslverify=>true, Content Studio gate
+        $this->assertStringContainsString("'rest_pre_insert_post'", $secSrc);
+        $this->assertStringContainsString("'edit_user_profile'", $secSrc);
+        $this->assertStringContainsString('flyer-alur-berperkara.svg', $secSrc);
+        $this->assertStringContainsString("substr(pa_starter_client_ip_hash(), 0, 12)", $secSrc);
+
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringContainsString('mfa_disable_password', $admSrc);
+        $this->assertStringContainsString("wp_check_password(\$pwdCheck", $admSrc);
+
+        foreach (array('pa-content-studio.php', 'pa-visual-builder.php', 'pa-menu-manager.php', '00-pa-sinova-config.php', 'admin/pa-sinova-hub-admin.php') as $relMod) {
+            $modSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/' . $relMod);
+            $this->assertStringNotContainsString("current_user_can('unfiltered_html') || current_user_can('manage_options')", $modSrc, $relMod . ' must not bypass unfiltered_html');
+        }
+
+        $sippSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sipp-list-perkara.php');
+        $this->assertSame(0, preg_match("/sslverify['\"]?\s*=>\s*false/i", $sippSrc));
+        $this->assertStringContainsString("'sslverify'   => true", $sippSrc);
+    }
 }

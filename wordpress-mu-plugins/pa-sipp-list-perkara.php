@@ -721,12 +721,22 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
 
         $parts   = wp_parse_url($targetUrl);
         $baseUrl = ($parts['scheme'] ?? 'https') . '://' . ($parts['host'] ?? '');
-        $resp    = wp_remote_get($targetUrl, array(
+        $reqArgs = array(
             'timeout'     => 6,
             'redirection' => 3,
-            'sslverify'   => false,
-            'headers'     => array('User-Agent' => 'Mozilla/5.0 (compatible; PA-SINOVA-SIPP/3.1)'),
-        ));
+            'sslverify'   => true,
+            'headers'     => array('User-Agent' => 'Mozilla/5.0 (compatible; PA-SINOVA-SIPP/3.2)'),
+        );
+        $resp = wp_remote_get($targetUrl, $reqArgs);
+        if (is_wp_error($resp) && stripos($targetUrl, 'https://') === 0 && function_exists('pa_portal_find_system_ca_bundle')) {
+            $sysCa = pa_portal_find_system_ca_bundle();
+            if ($sysCa !== '') {
+                $retryArgs                    = $reqArgs;
+                $retryArgs['sslverify']       = true;
+                $retryArgs['sslcertificates'] = $sysCa;
+                $resp                         = wp_remote_get($targetUrl, $retryArgs);
+            }
+        }
         if (is_wp_error($resp)) {
             set_transient($errKey, 1, 5 * MINUTE_IN_SECONDS);
             if ($hasPersisted) {

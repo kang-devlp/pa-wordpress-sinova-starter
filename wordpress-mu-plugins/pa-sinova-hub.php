@@ -411,6 +411,23 @@ function pa_sinova_flush_caches_for_slug(string $slug): void {
 }
 
 function pa_sinova_verify_hmac(WP_REST_Request $req) {
+    $ipHash  = function_exists('pa_starter_client_ip_hash') ? pa_starter_client_ip_hash() : substr(hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? '')), 0, 24);
+    $failKey = 'pa_rl_hmac_fail_' . $ipHash;
+    $failRec = get_transient($failKey);
+    if (is_array($failRec) && !empty($failRec['e']) && (int) $failRec['e'] > time() && (int) ($failRec['c'] ?? 0) >= 20) {
+        return new WP_Error('sinova_rate_limited', 'Terlalu banyak kegagalan otentikasi HMAC. Coba kembali beberapa menit lagi.', array('status' => 429));
+    }
+
+    $failAuth = static function (string $code, string $msg, int $status, string $logDetail) {
+        if (function_exists('pa_starter_rate_limit')) {
+            pa_starter_rate_limit('hmac_fail', 20, 300);
+        }
+        if (function_exists('pa_starter_security_log')) {
+            pa_starter_security_log('hmac-auth-failed', $logDetail);
+        }
+        return new WP_Error($code, $msg, array('status' => $status));
+    };
+
     $key = function_exists('pa_sinova_get_secret_key') ? pa_sinova_get_secret_key() : '';
     if (strlen($key) < 32) {
         return new WP_Error('sinova_key_missing', 'Secret Key HMAC-SHA256 belum diatur pada Pengaturan SINOVA Hub.', array('status' => 503));
@@ -421,18 +438,18 @@ function pa_sinova_verify_hmac(WP_REST_Request $req) {
     $sig   = strtolower(trim((string) $req->get_header('X-PA-Sinova-Signature')));
 
     if (!ctype_digit($ts) || abs(time() - (int) $ts) > 120) {
-        return new WP_Error('sinova_ts_invalid', 'Timestamp permintaan tidak valid atau kedaluwarsa.', array('status' => 401));
+        return $failAuth('sinova_ts_invalid', 'Timestamp permintaan tidak valid atau kedaluwarsa.', 401, 'invalid/expired timestamp');
     }
     if (!preg_match('/^[A-Za-z0-9_-]{16,64}$/', $nonce)) {
-        return new WP_Error('sinova_nonce_invalid', 'Nonce permintaan tidak valid.', array('status' => 401));
+        return $failAuth('sinova_nonce_invalid', 'Nonce permintaan tidak valid.', 401, 'invalid nonce format');
     }
     if (!preg_match('/^[a-f0-9]{64}$/', $sig)) {
-        return new WP_Error('sinova_sig_invalid', 'Format tanda tangan HMAC tidak valid.', array('status' => 401));
+        return $failAuth('sinova_sig_invalid', 'Format tanda tangan HMAC tidak valid.', 401, 'invalid signature hex');
     }
 
     $replayKey = 'pa_sinova_nonce_' . hash('sha256', $nonce);
     if (get_transient($replayKey) !== false) {
-        return new WP_Error('sinova_nonce_replay', 'Nonce sudah pernah digunakan.', array('status' => 401));
+        return $failAuth('sinova_nonce_replay', 'Nonce sudah pernah digunakan.', 401, 'replay nonce rejected');
     }
 
     $method    = strtoupper((string) $req->get_method());
@@ -442,10 +459,15 @@ function pa_sinova_verify_hmac(WP_REST_Request $req) {
     $expected  = hash_hmac('sha256', $canonical, $key);
 
     if (!hash_equals($expected, $sig)) {
-        return new WP_Error('sinova_sig_mismatch', 'Tanda tangan HMAC tidak cocok.', array('status' => 403));
+        return $failAuth('sinova_sig_mismatch', 'Tanda tangan HMAC tidak cocok.', 403, 'signature mismatch on ' . $route);
     }
 
-    set_transient($replayKey, 1, 180);
+    if (function_exists('wp_cache_add') && function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache()) {
+        if (!wp_cache_add($replayKey, 1, 'pa_hmac_replay', 300)) {
+            return $failAuth('sinova_nonce_replay', 'Nonce sudah pernah digunakan.', 401, 'atomic replay nonce rejected');
+        }
+    }
+    set_transient($replayKey, 1, 300);
     return true;
 }
 
@@ -748,6 +770,10 @@ add_action('rest_api_init', static function () {
             if (!preg_match('/^[a-z0-9_-]{2,64}$/', $slug)) {
                 return new WP_Error('sinova_bad_slug', 'Slug modul tidak valid.', array('status' => 422));
             }
+            $catalogMods = pa_sinova_module_catalog();
+            if (!isset($catalogMods[$slug])) {
+                return new WP_Error('sinova_unknown_slug', 'Slug modul tidak terdaftar di katalog PA SINOVA.', array('status' => 400));
+            }
             if ($year < 2017 || $year > 2035) {
                 return new WP_Error('sinova_bad_year', 'Tahun harus di antara 2017–2035.', array('status' => 422));
             }
@@ -774,10 +800,16 @@ add_action('rest_api_init', static function () {
                 if ($len > 10 * 1024 * 1024) {
                     return new WP_Error('sinova_pdf_size', 'Ukuran PDF melebihi 10 MB.', array('status' => 422));
                 }
-                if (substr($bin, 0, 5) !== '%PDF-') {
+                $mimeOk = true;
+                if (class_exists('finfo')) {
+                    $fi     = new finfo(FILEINFO_MIME_TYPE);
+                    $mime   = strtolower((string) $fi->buffer($bin));
+                    $mimeOk = in_array($mime, array('application/pdf', 'application/x-pdf'), true);
+                }
+                if (substr($bin, 0, 5) !== '%PDF-' || !$mimeOk) {
                     return new WP_Error('sinova_pdf_magic', 'Berkas bukan PDF asli.', array('status' => 422));
                 }
-                if (preg_match('/(<\?php|<\?=|<script\b)/i', substr($bin, 0, 8192))) {
+                if (preg_match('/(<\?php|<\?=|<script\b)/i', $bin)) {
                     return new WP_Error('sinova_pdf_unsafe', 'Konten ditolak filter keamanan.', array('status' => 422));
                 }
 
@@ -786,9 +818,10 @@ add_action('rest_api_init', static function () {
                     return new WP_Error('sinova_mkdir_fail', 'Gagal membuat direktori unggahan.', array('status' => 500));
                 }
                 $safeSub  = preg_replace('/[^a-z0-9]+/', '-', strtolower($subGroup ?: 'dok')) ?: 'dok';
-                $safePer  = strtolower(preg_replace('/[^a-z0-9]+/i', '', $periodKey));
-                $hash     = substr(hash('sha256', $bin . microtime(true)), 0, 8);
-                $safeFile = "{$slug}-{$year}-{$safeSub}-{$safePer}-{$hash}.pdf";
+                $safePer  = strtolower(preg_replace('/[^a-z0-9]+/i', '', $periodKey)) ?: 'doc';
+                $randHex  = function_exists('random_bytes') ? bin2hex(random_bytes(4)) : substr(md5((string) wp_rand() . microtime(true)), 0, 8);
+                $hash     = substr(hash('sha256', $bin), 0, 8);
+                $safeFile = "{$slug}-{$year}-{$safeSub}-{$safePer}-{$hash}-{$randHex}.pdf";
                 $destPath = "{$destDir}/{$safeFile}";
 
                 if (file_put_contents($destPath, $bin, LOCK_EX) === false) {

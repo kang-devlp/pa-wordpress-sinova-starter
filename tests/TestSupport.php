@@ -279,9 +279,59 @@ if (!function_exists('is_ssl')) {
     function is_ssl() { return true; }
 }
 
+if (!function_exists('wp_kses_post')) {
+    function wp_kses_post($data) {
+        $s = preg_replace('/<script\b[^>]*>[\s\S]*?<\/script>/i', '', (string) $data);
+        $s = preg_replace('/\bon[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', (string) $s);
+        $s = preg_replace('/(?:javascript|vbscript)\s*:/i', '', (string) $s);
+        return (string) $s;
+    }
+}
+if (!function_exists('wp_slash')) {
+    function wp_slash($value) { return $value; }
+}
+if (!function_exists('get_post')) {
+    function get_post($post = null) {
+        $id = (int) $post;
+        if (!isset($GLOBALS['pa_test_posts'][$id])) {
+            return null;
+        }
+        $row = $GLOBALS['pa_test_posts'][$id];
+        if ($row instanceof WP_Post) {
+            return $row;
+        }
+        $p = new WP_Post();
+        $p->ID = $id;
+        $p->post_type = (string) ($row['post_type'] ?? 'page');
+        $p->post_title = (string) ($row['post_title'] ?? '');
+        $p->post_content = (string) ($row['post_content'] ?? '');
+        $p->post_status = (string) ($row['post_status'] ?? 'publish');
+        $p->post_name = (string) ($row['post_name'] ?? '');
+        return $p;
+    }
+}
+if (!class_exists('WP_Error')) {
+    class WP_Error {
+        public string $code;
+        public string $message;
+        public array $data;
+        public function __construct($code = '', $message = '', $data = array()) {
+            $this->code    = (string) $code;
+            $this->message = (string) $message;
+            $this->data    = is_array($data) ? $data : array();
+        }
+        public function get_error_code(): string { return $this->code; }
+        public function get_error_message(): string { return $this->message; }
+    }
+}
+if (!function_exists('is_wp_error')) {
+    function is_wp_error($thing) { return $thing instanceof WP_Error; }
+}
+
 if (!class_exists('WP_Post')) {
     class WP_Post {
         public int $ID = 0;
+        public string $post_type = 'page';
         public string $post_content = '';
         public string $post_status = 'publish';
         public string $post_title = '';

@@ -3,7 +3,7 @@
  * Plugin Name: PA SINOVA Starter Kit (Portal Resmi Pengadilan Agama)
  * Plugin URI: https://github.com/kang-devlp/pa-wordpress-sinova-starter
  * Description: Paket starter open source website resmi Pengadilan Agama (SK Dirjen Badilag 2722/2026): Editor Grid Beranda 12 Kolom Drag & Resize tanpa Elementor, Dashboard Jadwal Sidang & Live SIPP, API Push SIPP, 23 Modul Dokumen Publik, Audit 3 Pilar, MFA TOTP, dan Update 1-Klik + Rollback dari GitHub.
- * Version: 3.2.1
+ * Version: 3.2.2
  * Requires at least: 6.2
  * Requires PHP: 8.1
  * Author: kangdevlp
@@ -148,7 +148,14 @@ add_filter('pre_set_site_transient_update_plugins', static function ($transient)
         return $transient;
     }
     $upd = pa_sinova_github_check_update(false);
-    if (empty($upd['ok']) || empty($upd['has_update']) || empty($upd['download_url'])) {
+    $allowUnsigned = defined('PA_SINOVA_ALLOW_UNSIGNED_UPDATE') && PA_SINOVA_ALLOW_UNSIGNED_UPDATE === true;
+    if (
+        empty($upd['ok'])
+        || empty($upd['has_update'])
+        || empty($upd['download_url'])
+        || empty($upd['sig_status']['ok'])
+        || (empty($upd['sig_status']['verified']) && !$allowUnsigned)
+    ) {
         return $transient;
     }
     $pluginBasename = plugin_basename(__FILE__);
@@ -172,7 +179,7 @@ add_filter('plugins_api', static function ($result, $action, $args) {
     return (object) array(
         'name'          => 'PA SINOVA Starter Kit (Portal Resmi Pengadilan Agama)',
         'slug'          => 'pa-sinova-starter',
-        'version'       => (string) ($upd['latest'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.8')),
+        'version'       => (string) ($upd['latest'] ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.2')),
         'author'        => '<a href="https://github.com/kang-devlp">M. Agus Hayyudin</a>',
         'homepage'      => 'https://github.com/' . (defined('PA_SINOVA_GITHUB_REPO') ? PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter'),
         'requires'      => '6.2',
@@ -180,7 +187,7 @@ add_filter('plugins_api', static function ($result, $action, $args) {
         'last_updated'  => (string) ($upd['released_at'] ?? ''),
         'download_link' => (string) ($upd['download_url'] ?? ''),
         'sections'      => array(
-            'description' => '<p>Starter kit open source website resmi Pengadilan Agama sesuai standar SK Dirjen Badilag 2722/2026: Beranda Dinamis tanpa Elementor, Dashboard Jadwal Sidang &amp; Live SIPP, 23 modul arsip dokumen, Audit 3 Pilar, MFA TOTP, dan keamanan Chrome Modern Web.</p>',
+            'description' => '<p>Starter kit open source website resmi Pengadilan Agama sesuai standar SK Dirjen Badilag 2722/2026: Beranda Dinamis tanpa Elementor, Dashboard Jadwal Sidang &amp; Live SIPP, 30 modul arsip dokumen, Audit 3 Pilar, MFA TOTP, dan keamanan Chrome Modern Web.</p>',
             'changelog'   => '<p>' . esc_html((string) ($upd['changelog'] ?? 'Pembaruan terbaru dari repositori resmi GitHub.')) . '</p>',
         ),
     );

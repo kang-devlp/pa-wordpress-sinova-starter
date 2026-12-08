@@ -94,6 +94,8 @@
     var viewport = document.getElementById('hero-preview-viewport');
     var btnDesktop = document.getElementById('preview-btn-desktop');
     var btnMobile = document.getElementById('preview-btn-mobile');
+    var btnToneLight = document.getElementById('preview-tone-light');
+    var btnToneDark = document.getElementById('preview-tone-dark');
     if (!viewport || !btnDesktop || !btnMobile) return;
 
     function setMode(mode) {
@@ -104,8 +106,16 @@
       btnMobile.setAttribute('aria-pressed', isMobile ? 'true' : 'false');
     }
 
+    function setTone(dark) {
+      viewport.classList.toggle('is-preview-dark', !!dark);
+      if (btnToneLight) btnToneLight.setAttribute('aria-pressed', dark ? 'false' : 'true');
+      if (btnToneDark) btnToneDark.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    }
+
     btnDesktop.addEventListener('click', function () { setMode('desktop'); });
     btnMobile.addEventListener('click', function () { setMode('mobile'); });
+    if (btnToneLight) btnToneLight.addEventListener('click', function () { setTone(false); });
+    if (btnToneDark) btnToneDark.addEventListener('click', function () { setTone(true); });
 
     var presetBtns = document.querySelectorAll('[data-preset-pick]');
     var urlEl = document.getElementById('preview-preset-url');
@@ -113,7 +123,10 @@
     var kickerEl = document.getElementById('m-hero-kicker');
     var titleEl = document.getElementById('m-hero-title');
     var subEl = document.getElementById('m-hero-sub');
+    var z1TitleEl = document.getElementById('m-z1-title');
     var z1c1 = document.getElementById('m-z1-c1');
+    var z1c2 = document.getElementById('m-z1-c2');
+    var z2TitleEl = document.getElementById('m-z2-title');
     var badgeEl = document.getElementById('m-preset-badge');
 
     var PRESET_META = {
@@ -123,7 +136,10 @@
         kicker: 'Opsi A · Altair · Minimalis Publik',
         title: 'The Judicial Registry — Portal Formal',
         sub: 'Sambutan PTSP di Atas Berita · Pimpinan Kompak + YouTube',
+        z1Title: 'Layanan Cepat & The Judicial Registry',
         z1c1: 'The Judicial Registry',
+        z1c2: 'Live SIPP 5 Baris',
+        z2Title: 'Pimpinan & Kabar Satker',
         badge: 'Style: Altair →'
       },
       baham: {
@@ -132,7 +148,10 @@
         kicker: 'Opsi B · Baham · Bento Produktif',
         title: 'Ledger Layanan 01–08 & Live PTSP',
         sub: 'Kontras #056e4f + #ff9900 · Pimpinan & YouTube Sejajar',
+        z1Title: 'Civic Ledger Nomor 01–08',
         z1c1: 'Ledger Nomor 01–08',
+        z1c2: 'Statistik Perkara',
+        z2Title: 'Pimpinan & Kanal Berita',
         badge: 'Style: Baham →'
       },
       canopus: {
@@ -140,27 +159,325 @@
         pill: 'Logo Tengah · Khusus Canopus',
         kicker: 'Opsi C · Canopus · Editorial Slider',
         title: 'Slider Editorial & Band Zamrud Layanan',
-        sub: 'Sambutan PTSP di Atas Berita · Pimpinan Kompak + YouTube Playlist',
+        sub: 'Sambutan PTSP di Atas Berita · Coverflow 3D + YouTube Playlist',
+        z1Title: 'Layanan Cepat & Live PTSP',
         z1c1: 'Band Zamrud Canopus',
+        z1c2: 'Live SIPP 5 Baris',
+        z2Title: 'Coverflow Pimpinan + YouTube',
         badge: 'Style: Canopus →'
+      },
+      sirius: {
+        url: 'wp.pa-bintuhan.go.id · Opsi D Sirius',
+        pill: 'Header Putih (Hijau di Dark Mode)',
+        kicker: 'Opsi D · Sirius · Default Baru v3.2',
+        title: 'Bar Atas Putih Bersih, 8 Kartu Dwi-Warna & Feed Jadwal',
+        sub: 'Otomatis hijau zamrud saat Dark Mode · Termasuk EAC & SIWAS + Statistik Perkara Modern',
+        z1Title: '8 Kartu Clean Civic + Feed Jadwal',
+        z1c1: 'Clean Civic (EAC & SIWAS)',
+        z1c2: 'Feed Jadwal Beranimasi',
+        z2Title: 'Keadaan Perkara & Explore',
+        badge: 'Default: Sirius ✓'
+      },
+      custom: {
+        url: 'pa-satker.go.id · Opsi E Custom Satker',
+        pill: 'Warna & Susunan Bebas Diubah',
+        kicker: 'Opsi E · Custom Satker · Tahan Update',
+        title: 'Tata Letak & Palet Warna Pilihan Satuan Kerja',
+        sub: 'Tersimpan permanen sebagai snapshot JSON — tidak pernah tertimpa saat plugin diperbarui',
+        z1Title: 'Blok Grid 12-Kolom Pilihan Admin',
+        z1c1: 'Palet Warna Kustom',
+        z1c2: 'Transparansi Hero',
+        z2Title: 'Snapshot Tahan Update',
+        badge: 'Style: Custom ✓'
       }
     };
 
+    function applyPreset(key) {
+      var m = PRESET_META[key] || PRESET_META.sirius;
+      viewport.setAttribute('data-preset', key);
+      presetBtns.forEach(function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-preset-pick') === key ? 'true' : 'false');
+      });
+      if (urlEl) urlEl.textContent = m.url;
+      if (navPill) navPill.textContent = m.pill;
+      if (kickerEl) kickerEl.textContent = m.kicker;
+      if (titleEl) titleEl.textContent = m.title;
+      if (subEl) subEl.textContent = m.sub;
+      if (z1TitleEl) z1TitleEl.textContent = m.z1Title;
+      if (z1c1) z1c1.textContent = m.z1c1;
+      if (z1c2) z1c2.textContent = m.z1c2;
+      if (z2TitleEl) z2TitleEl.textContent = m.z2Title;
+      if (badgeEl) badgeEl.textContent = m.badge;
+    }
+
     presetBtns.forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var key = btn.getAttribute('data-preset-pick') || 'canopus';
-        var m = PRESET_META[key] || PRESET_META.canopus;
-        viewport.setAttribute('data-preset', key);
-        presetBtns.forEach(function (b) {
+        applyPreset(btn.getAttribute('data-preset-pick') || 'sirius');
+      });
+    });
+
+    // Custom Satker instant color swatch demo
+    var swatchBtns = document.querySelectorAll('[data-custom-swatch]');
+    swatchBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var accent = btn.getAttribute('data-custom-swatch') || 'emerald';
+        viewport.setAttribute('data-custom-accent', accent);
+        swatchBtns.forEach(function (b) {
           b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
         });
-        if (urlEl) urlEl.textContent = m.url;
-        if (navPill) navPill.textContent = m.pill;
-        if (kickerEl) kickerEl.textContent = m.kicker;
-        if (titleEl) titleEl.textContent = m.title;
-        if (subEl) subEl.textContent = m.sub;
-        if (z1c1) z1c1.textContent = m.z1c1;
-        if (badgeEl) badgeEl.textContent = m.badge;
+      });
+    });
+
+    // Sirius schedule feed interactive ticker & Pause toggle
+    var feedBtn = document.getElementById('m-feed-pause-btn');
+    var feedRows = document.getElementById('m-feed-rows');
+    var FEED_SETS = [
+      [
+        { no: '371/Pdt.P/2026', badge: 'Dispensasi', agenda: 'Sidang Pertama', room: 'Ruang 1' },
+        { no: '594/Pdt.G/2026', badge: 'Cerai Talak', agenda: 'Pembuktian', room: 'Ruang 2' },
+        { no: '612/Pdt.G/2026', badge: 'Cerai Gugat', agenda: 'Mediasi', room: 'Mediasi' }
+      ],
+      [
+        { no: '369/Pdt.P/2026', badge: 'Isbat Nikah', agenda: 'Pembacaan Penetapan', room: 'Ruang 1' },
+        { no: '601/Pdt.G/2026', badge: 'Kewarisan', agenda: 'Replik / Duplik', room: 'Ruang 1' },
+        { no: '618/Pdt.G/2026', badge: 'Hadhanah', agenda: 'Putusan Akhir', room: 'Ruang 2' }
+      ]
+    ];
+    var feedPaused = false;
+    var feedTickIdx = 0;
+    function renderFeedRows(items) {
+      if (!feedRows) return;
+      while (feedRows.firstChild) feedRows.removeChild(feedRows.firstChild);
+      items.forEach(function (it) {
+        var row = document.createElement('div');
+        row.className = 'm-feed-row';
+        var b = document.createElement('span');
+        b.className = 'm-feed-badge';
+        b.textContent = it.badge;
+        var txt = document.createElement('span');
+        txt.textContent = it.no + ' · ' + it.agenda;
+        var rm = document.createElement('span');
+        rm.className = 'm-feed-room';
+        rm.textContent = it.room;
+        row.appendChild(b);
+        row.appendChild(txt);
+        row.appendChild(rm);
+        feedRows.appendChild(row);
+      });
+    }
+    if (feedBtn && feedRows) {
+      renderFeedRows(FEED_SETS[0]);
+      feedBtn.addEventListener('click', function () {
+        feedPaused = !feedPaused;
+        feedBtn.setAttribute('aria-pressed', feedPaused ? 'true' : 'false');
+        feedBtn.textContent = feedPaused ? 'Lanjut ▶' : 'Jeda ❚❚';
+      });
+      var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!prefersReduced) {
+        window.setInterval(function () {
+          if (feedPaused || viewport.getAttribute('data-preset') !== 'sirius') return;
+          feedTickIdx = (feedTickIdx + 1) % FEED_SETS.length;
+          renderFeedRows(FEED_SETS[feedTickIdx]);
+        }, 3800);
+      }
+    }
+
+    applyPreset(viewport.getAttribute('data-preset') || 'sirius');
+  }
+
+  function initV32Showcase() {
+    // 1. Statistik Perkara interactive year toggle + SVG chart (pure createElementNS DOM)
+    var YEAR_DATA = {
+      '2026': {
+        sisaLalu: '57', masuk: '1.047', putus: '1.019', ecourt: '1.047', ecourtPct: '100,0%', sisa: '85', ratioPct: '92,3%',
+        months: ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov'],
+        mMasuk: [105, 62, 139, 98, 92, 102, 121, 118, 124, 96, 68],
+        mPutus: [54, 65, 95, 89, 89, 116, 117, 113, 114, 105, 98],
+        mSisa:  [108, 105, 68, 111, 120, 124, 107, 109, 114, 124, 85]
+      },
+      '2025': {
+        sisaLalu: '42', masuk: '1.180', putus: '1.165', ecourt: '1.124', ecourtPct: '95,3%', sisa: '57', ratioPct: '95,3%',
+        months: ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'],
+        mMasuk: [98, 88, 102, 110, 95, 104, 108, 99, 92, 101, 96, 87],
+        mPutus: [76, 84, 98, 104, 96, 101, 112, 102, 95, 98, 101, 102],
+        mSisa:  [64, 68, 72, 78, 77, 80, 76, 73, 70, 73, 68, 57]
+      }
+    };
+
+    function renderStatChart(d) {
+      var svg = document.getElementById('demo-stat-svg');
+      if (!svg) return;
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      var ns = 'http://www.w3.org/2000/svg';
+      var n = d.months.length;
+      var w = 680;
+      var h = 210;
+      var padL = 36;
+      var padR = 16;
+      var padT = 16;
+      var padB = 30;
+      var plotW = w - padL - padR;
+      var plotH = h - padT - padB;
+      var maxV = 150;
+      svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+
+      [0, 50, 100, 150].forEach(function (tick) {
+        var y = padT + plotH - (tick / maxV) * plotH;
+        var ln = document.createElementNS(ns, 'line');
+        ln.setAttribute('x1', String(padL));
+        ln.setAttribute('x2', String(w - padR));
+        ln.setAttribute('y1', String(y));
+        ln.setAttribute('y2', String(y));
+        ln.setAttribute('stroke', 'rgba(100,116,139,0.22)');
+        svg.appendChild(ln);
+        var tx = document.createElementNS(ns, 'text');
+        tx.setAttribute('x', String(padL - 6));
+        tx.setAttribute('y', String(y + 4));
+        tx.setAttribute('text-anchor', 'end');
+        tx.setAttribute('font-size', '10');
+        tx.setAttribute('fill', '#64748b');
+        tx.textContent = String(tick);
+        svg.appendChild(tx);
+      });
+
+      var pts = [];
+      var grpW = plotW / n;
+      var barW = Math.max(8, Math.min(14, grpW * 0.25));
+      d.months.forEach(function (lbl, i) {
+        var cx = padL + grpW * i + grpW * 0.5;
+        var yM = padT + plotH - (d.mMasuk[i] / maxV) * plotH;
+        var yP = padT + plotH - (d.mPutus[i] / maxV) * plotH;
+        var yS = padT + plotH - (d.mSisa[i] / maxV) * plotH;
+
+        var r1 = document.createElementNS(ns, 'rect');
+        r1.setAttribute('x', String(cx - barW - 2));
+        r1.setAttribute('y', String(yM));
+        r1.setAttribute('width', String(barW));
+        r1.setAttribute('height', String(padT + plotH - yM));
+        r1.setAttribute('rx', '3');
+        r1.setAttribute('fill', '#056e4f');
+        svg.appendChild(r1);
+
+        var r2 = document.createElementNS(ns, 'rect');
+        r2.setAttribute('x', String(cx + 2));
+        r2.setAttribute('y', String(yP));
+        r2.setAttribute('width', String(barW));
+        r2.setAttribute('height', String(padT + plotH - yP));
+        r2.setAttribute('rx', '3');
+        r2.setAttribute('fill', '#d97706');
+        svg.appendChild(r2);
+
+        pts.push(cx.toFixed(1) + ',' + yS.toFixed(1));
+
+        var mx = document.createElementNS(ns, 'text');
+        mx.setAttribute('x', String(cx));
+        mx.setAttribute('y', String(h - 8));
+        mx.setAttribute('text-anchor', 'middle');
+        mx.setAttribute('font-size', '10.5');
+        mx.setAttribute('fill', '#475569');
+        mx.textContent = lbl;
+        svg.appendChild(mx);
+      });
+
+      var pl = document.createElementNS(ns, 'polyline');
+      pl.setAttribute('fill', 'none');
+      pl.setAttribute('stroke', '#dc2626');
+      pl.setAttribute('stroke-width', '2.4');
+      pl.setAttribute('points', pts.join(' '));
+      svg.appendChild(pl);
+
+      pts.forEach(function (pt) {
+        var xy = pt.split(',');
+        var dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('cx', xy[0]);
+        dot.setAttribute('cy', xy[1]);
+        dot.setAttribute('r', '3.5');
+        dot.setAttribute('fill', '#ffffff');
+        dot.setAttribute('stroke', '#dc2626');
+        dot.setAttribute('stroke-width', '2');
+        svg.appendChild(dot);
+      });
+    }
+
+    var statBtns = document.querySelectorAll('[data-stat-year]');
+    function setStatYear(yr) {
+      var d = YEAR_DATA[yr] || YEAR_DATA['2026'];
+      statBtns.forEach(function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-stat-year') === yr ? 'true' : 'false');
+      });
+      var map = {
+        'stat-sisa-lalu': d.sisaLalu,
+        'stat-masuk': d.masuk,
+        'stat-putus': d.putus,
+        'stat-ecourt': d.ecourt,
+        'stat-ecourt-sub': d.ecourtPct + ' e-Court',
+        'stat-sisa': d.sisa,
+        'stat-ratio-txt': d.ratioPct,
+        'stat-ecourt-txt': d.ecourtPct
+      };
+      Object.keys(map).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = map[id];
+      });
+      var barRatio = document.getElementById('stat-ratio-bar');
+      var barEcourt = document.getElementById('stat-ecourt-bar');
+      if (barRatio) barRatio.style.width = d.ratioPct.replace(',', '.');
+      if (barEcourt) barEcourt.style.width = d.ecourtPct.replace(',', '.');
+      renderStatChart(d);
+    }
+    if (statBtns.length) {
+      statBtns.forEach(function (b) {
+        b.addEventListener('click', function () { setStatYear(b.getAttribute('data-stat-year') || '2026'); });
+      });
+      setStatYear('2026');
+    }
+
+    // 2. Folder Explorer search + area filter
+    var expSearch = document.getElementById('demo-exp-search');
+    var expAreaBtns = document.querySelectorAll('[data-exp-area]');
+    var expRows = document.querySelectorAll('.exp-row');
+    var activeArea = 'all';
+    function filterExplorer() {
+      var q = expSearch ? expSearch.value.trim().toLowerCase() : '';
+      expRows.forEach(function (row) {
+        var area = row.getAttribute('data-area') || '';
+        var txt = (row.textContent || '').toLowerCase();
+        var matchArea = activeArea === 'all' || area === activeArea;
+        var matchSearch = !q || txt.indexOf(q) !== -1;
+        if (matchArea && matchSearch) row.removeAttribute('hidden');
+        else row.setAttribute('hidden', '');
+      });
+    }
+    expAreaBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activeArea = btn.getAttribute('data-exp-area') || 'all';
+        expAreaBtns.forEach(function (b) {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        filterExplorer();
+      });
+    });
+    if (expSearch) expSearch.addEventListener('input', filterExplorer);
+
+    // 3. SIMTEPA Struktur vs Statistik toggle
+    var simModeBtns = document.querySelectorAll('[data-sim-mode]');
+    var simTreePanel = document.getElementById('sim-panel-tree');
+    var simStatPanel = document.getElementById('sim-panel-stats');
+    simModeBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var mode = btn.getAttribute('data-sim-mode') || 'tree';
+        simModeBtns.forEach(function (b) {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        if (simTreePanel && simStatPanel) {
+          if (mode === 'tree') {
+            simTreePanel.removeAttribute('hidden');
+            simStatPanel.setAttribute('hidden', '');
+          } else {
+            simStatPanel.removeAttribute('hidden');
+            simTreePanel.setAttribute('hidden', '');
+          }
+        }
       });
     });
   }
@@ -314,6 +631,7 @@
     initTheme();
     initDrawer();
     initPreviewSwitch();
+    initV32Showcase();
     initTabGroups();
     initCopyButtons();
     syncVersionMetadata();

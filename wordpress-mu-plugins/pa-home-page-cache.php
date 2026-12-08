@@ -20,8 +20,50 @@ add_action('init', static function () {
 
 function pa_home_page_cache_request_path(): string {
     $uri  = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '/';
-    $path = (string) parse_url($uri, PHP_URL_PATH);
-    return ($path === '' || $path === '/') ? '/' : $path;
+    $path = parse_url($uri, PHP_URL_PATH);
+    if (!is_string($path)) {
+        return '';
+    }
+    return $path === '' ? '/' : $path;
+}
+
+function pa_home_page_cache_request_host_and_scheme_ok(): bool {
+    if (!function_exists('home_url')) {
+        return true;
+    }
+    $homeRaw = (string) home_url('/');
+    $homeParts = parse_url($homeRaw);
+    if (!is_array($homeParts) || empty($homeParts['host'])) {
+        return true;
+    }
+    $expectedHost = strtolower((string) $homeParts['host']);
+    if (!empty($homeParts['port'])) {
+        $p = (int) $homeParts['port'];
+        if ($p !== 80 && $p !== 443) {
+            $expectedHost .= ':' . $p;
+        }
+    }
+    $reqHostRaw = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    if ($reqHostRaw === '') {
+        return false;
+    }
+    $reqHost = strtolower($reqHostRaw);
+    $reqHost = (string) preg_replace('/:80$|:443$/', '', $reqHost);
+    if (!hash_equals($expectedHost, $reqHost)) {
+        return false;
+    }
+
+    $expectedScheme = strtolower((string) ($homeParts['scheme'] ?? 'http'));
+    $cfVisitor      = strtolower((string) ($_SERVER['HTTP_CF_VISITOR'] ?? ''));
+    $isReqHttps     = (
+        (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+        || (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
+        || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+        || (isset($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_SSL']) === 'on')
+        || ($cfVisitor !== '' && strpos($cfVisitor, '"https"') !== false)
+    );
+    $reqScheme = $isReqHttps ? 'https' : 'http';
+    return $expectedScheme === $reqScheme;
 }
 
 function pa_home_page_cache_pages_dir(): string {
@@ -70,6 +112,9 @@ function pa_home_page_cache_is_early_eligible(): bool {
     }
 
     $path = pa_home_page_cache_request_path();
+    if ($path === '' || !pa_home_page_cache_request_host_and_scheme_ok()) {
+        return false;
+    }
     if (function_exists('pa_sinova_custom_login_slug')) {
         $customLoginSlug = pa_sinova_custom_login_slug();
         if ($customLoginSlug !== '' && preg_match('#/' . preg_quote($customLoginSlug, '#') . '(?:/|$)#i', $path)) {
@@ -113,6 +158,9 @@ function pa_home_page_cache_is_eligible(): bool {
         return false;
     }
     if ((function_exists('is_404') && is_404()) || (function_exists('is_search') && is_search()) || (function_exists('is_feed') && is_feed()) || (function_exists('is_preview') && is_preview())) {
+        return false;
+    }
+    if (function_exists('post_password_required') && post_password_required()) {
         return false;
     }
     return true;
@@ -282,25 +330,27 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
     $nonce  = function_exists('pa_starter_csp_nonce') ? pa_starter_csp_nonce() : null;
 
     if ($age <= PA_HOME_CACHE_FRESH_TTL) {
+        $isStrictCsp = function_exists('pa_starter_effective_csp_mode') && pa_starter_effective_csp_mode() === 'strict';
         $ifNoneMatch = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
-        $isNotMod    = ($ifNoneMatch !== '' && strpos($ifNoneMatch, $etag) !== false);
+        // Never reply 304 under Strict CSP so the browser never reuses HTML carrying an expired nonce.
+        $isNotMod    = (!$isStrictCsp && $ifNoneMatch !== '' && strpos($ifNoneMatch, $etag) !== false);
         $html        = (!$isHead && !$isNotMod) ? @file_get_contents($file) : false;
         if (is_string($html) && $html !== '') {
             $GLOBALS['pa_early_cache_html'] = $html;
         }
         if (!headers_sent()) {
-            $isStrictCsp = function_exists('pa_starter_effective_csp_mode') && pa_starter_effective_csp_mode() === 'strict';
             if (function_exists('pa_starter_emit_security_headers')) {
                 pa_starter_emit_security_headers(true, $nonce);
             }
             header('X-PA-Homepage-Cache: HIT-EARLY');
             header('X-PA-Cache-Age: ' . max(0, $age));
-            header('ETag: ' . $etag);
             header('Vary: Accept-Encoding');
-            header('Cache-Control: public, max-age=60, s-maxage=120, stale-while-revalidate=300');
             if ($isStrictCsp) {
+                header('Cache-Control: private, no-store, no-cache, must-revalidate');
                 header('X-LiteSpeed-Cache-Control: no-cache');
             } else {
+                header('ETag: ' . $etag);
+                header('Cache-Control: public, max-age=60, s-maxage=120, stale-while-revalidate=300');
                 header('X-LiteSpeed-Cache-Control: public,max-age=1800');
                 header('X-LiteSpeed-Tag: pa_sinova_page');
             }
@@ -350,12 +400,13 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             }
             header('X-PA-Homepage-Cache: ' . ($hasLock ? 'STALE-LOCKED' : 'STALE-REVALIDATE'));
             header('X-PA-Cache-Age: ' . max(0, $age));
-            header('ETag: ' . $etag);
             header('Vary: Accept-Encoding');
-            header('Cache-Control: public, max-age=30, s-maxage=60, stale-while-revalidate=120');
             if ($isStrictCsp) {
+                header('Cache-Control: private, no-store, no-cache, must-revalidate');
                 header('X-LiteSpeed-Cache-Control: no-cache');
             } else {
+                header('ETag: ' . $etag);
+                header('Cache-Control: public, max-age=30, s-maxage=60, stale-while-revalidate=120');
                 header('X-LiteSpeed-Cache-Control: public,max-age=1800');
                 header('X-LiteSpeed-Tag: pa_sinova_page');
             }
@@ -424,7 +475,12 @@ function pa_home_page_cache_store($html) {
     $hasSensitiveForm = (
         stripos($html, 'id="loginform"') !== false ||
         stripos($html, 'name="wp-submit"') !== false ||
-        stripos($html, 'cf-turnstile') !== false
+        stripos($html, 'cf-turnstile') !== false ||
+        stripos($html, 'post-password-form') !== false ||
+        stripos($html, 'name="post_password"') !== false ||
+        stripos($html, 'name="_wpnonce"') !== false ||
+        stripos($html, 'wpApiSettings') !== false ||
+        stripos($html, 'pa_sinova_nonce') !== false
     );
 
     $hasBrokenOutput = (bool) preg_match('/\[pa_[a-z0-9_]+(?:\s+[^\]]*)?\]|<b>(?:Fatal|Parse) error<\/b>:/i', $html);

@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.2.1
+ * Version: 3.2.2
  */
 
 defined('ABSPATH') || exit;
@@ -1978,12 +1978,21 @@ function pa_sinova_render_admin_page(): void {
             }
         } elseif ($action === 'mfa_disable' && in_array('security', $allowedTabs, true)) {
             $activeTab = 'security';
-            $uid = get_current_user_id();
-            delete_user_meta($uid, 'pa_totp_secret');
-            delete_user_meta($uid, 'pa_totp_enabled');
-            delete_user_meta($uid, 'pa_totp_recovery_hashes');
-            delete_user_meta($uid, 'pa_totp_pending_secret');
-            $notice = 'Autentikasi Dua Faktor (MFA TOTP) pada akun Anda telah dinonaktifkan.';
+            $uid       = get_current_user_id();
+            $curUser   = get_userdata($uid);
+            $pwdCheck  = (string) ($_POST['mfa_disable_password'] ?? '');
+            if (!$curUser || $pwdCheck === '' || !wp_check_password($pwdCheck, (string) $curUser->user_pass, $uid)) {
+                $notice = 'Gagal: Kata sandi akun saat ini wajib dimasukkan dengan benar sebelum menonaktifkan MFA TOTP.';
+            } else {
+                delete_user_meta($uid, 'pa_totp_secret');
+                delete_user_meta($uid, 'pa_totp_enabled');
+                delete_user_meta($uid, 'pa_totp_recovery_hashes');
+                delete_user_meta($uid, 'pa_totp_pending_secret');
+                if (function_exists('pa_starter_security_log')) {
+                    pa_starter_security_log('mfa-disabled', 'UID ' . $uid);
+                }
+                $notice = 'Autentikasi Dua Faktor (MFA TOTP) pada akun Anda telah dinonaktifkan.';
+            }
         } elseif ($action === 'mfa_policy' && $requireAdmin()) {
             $activeTab = 'security';
             $stored = get_option('pa_sinova_starter_settings', array());
@@ -2416,7 +2425,7 @@ function pa_sinova_render_admin_page(): void {
             if (!in_array($mode, array('image', 'simtepa', 'auto_pegawai', 'custom_html'), true)) {
                 $mode = 'image';
             }
-            $canRaw = current_user_can('unfiltered_html') || current_user_can('manage_options');
+            $canRaw = current_user_can('unfiltered_html');
             $rawHtml = isset($_POST['struktur_custom_html']) ? wp_unslash((string) $_POST['struktur_custom_html']) : '';
             $cleanHtml = trim((string) str_ireplace(array('<?php', '<?='), '', $rawHtml));
             if (!$canRaw) {
@@ -10222,9 +10231,10 @@ function pa_sinova_render_admin_page(): void {
                     <?php if ($mfaEnabled) : ?>
                         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
                             <span style="font-size:12.5px;color:#334155;">Sisa kode cadangan: <strong><?php echo (int) $recRemaining; ?></strong></span>
-                            <form method="post" onsubmit="return confirm('Nonaktifkan MFA TOTP untuk akun Anda?');">
+                            <form method="post" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;" onsubmit="return confirm('Nonaktifkan MFA TOTP untuk akun Anda?');">
                                 <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                                 <input type="hidden" name="pa_sinova_action" value="mfa_disable">
+                                <input type="password" name="mfa_disable_password" autocomplete="current-password" placeholder="Kata sandi akun" required style="width:155px;padding:3px 8px;font-size:12px;">
                                 <button type="submit" class="button button-small" style="color:#b91c1c;">Nonaktifkan MFA</button>
                             </form>
                         </div>

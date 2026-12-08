@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA — Visual Builder (Edit with KangDevlp)
  * Description: Visual Page & Post Builder 2-panel layar penuh ala Elementor yang ringan untuk PA SINOVA: drag-and-drop widget dasar & Pro (Tab, Counter, Timeline, Notifikasi, Galeri Lightbox, Playlist YouTube), Template Siap Pakai 1-Klik, HTML Custom, Embed PDF/Maps, Tabel Responsif, serta widget dinamis SINOVA Hub, lalu dikompilasi ke HTML bersih tanpa beban JS berlebih.
- * Version: 3.1.2
+ * Version: 3.2.2
  */
 
 defined('ABSPATH') || exit;
@@ -45,6 +45,238 @@ if (!function_exists('pa_kd_builder_sinova_widgets')) {
             'pa_ucapan_board'              => 'Papan Ucapan & Belasungkawa',
             'pa_visitor_stats'             => 'Statistik Kunjungan Website',
         );
+    }
+}
+
+if (!function_exists('pa_kd_builder_sanitize_blocks')) {
+    /**
+     * Sanitize and constrain Visual Builder blocks before saving or compiling.
+     */
+    function pa_kd_builder_sanitize_blocks(array $blocks, bool $allowRawHtml = false): array {
+        $allowedTypes = array(
+            'heading', 'text', 'html', 'image', 'button', 'card', 'columns',
+            'accordion', 'pdf', 'maps', 'iframe', 'table', 'spacer',
+            'sinova_docs', 'sinova_widget', 'tabs', 'counter', 'timeline',
+            'alert', 'gallery', 'youtube',
+        );
+        $cleanHtml = static function (string $raw) use ($allowRawHtml): string {
+            if ($allowRawHtml) {
+                return $raw;
+            }
+            $filtered = function_exists('wp_kses_post') ? wp_kses_post($raw) : strip_tags($raw, '<p><br><strong><em><b><i><u><ul><ol><li><a><h2><h3><h4><h5><blockquote><hr><span><div><table><thead><tbody><tr><th><td><img>');
+            $filtered = (string) preg_replace('/<script\b[^>]*>[\s\S]*?<\/script>/i', '', (string) $filtered);
+            $filtered = (string) preg_replace('/\bon[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $filtered);
+            $filtered = (string) preg_replace('/(?:javascript|vbscript)\s*:/i', '', $filtered);
+            return $filtered;
+        };
+        $cleanUrl = static function (string $raw, bool $allowRel = false): string {
+            $u = trim($raw);
+            if ($u === '') {
+                return '';
+            }
+            if ($allowRel && (strpos($u, '/') === 0 || strpos($u, '#') === 0)) {
+                return $u;
+            }
+            $checked = esc_url_raw($u, array('http', 'https', 'mailto', 'tel'));
+            return is_string($checked) ? $checked : '';
+        };
+
+        $out = array();
+        $idx = 0;
+        foreach ($blocks as $b) {
+            if (!is_array($b)) {
+                continue;
+            }
+            $idx++;
+            $type = sanitize_key((string) ($b['type'] ?? ''));
+            if (!in_array($type, $allowedTypes, true)) {
+                continue;
+            }
+            $id = (string) preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($b['id'] ?? ''));
+            if ($id === '') {
+                $id = 'blk_' . $idx;
+            }
+
+            $rawStyle = isset($b['style']) && is_array($b['style']) ? $b['style'] : array();
+            $bg       = trim((string) ($rawStyle['bg'] ?? ''));
+            $color    = trim((string) ($rawStyle['color'] ?? ''));
+            $align    = (string) ($rawStyle['align'] ?? '');
+            $styleOut = array(
+                'bg'           => ($bg !== '' && preg_match('/^#[0-9a-fA-F]{3,8}$/', $bg)) ? $bg : '',
+                'color'        => ($color !== '' && preg_match('/^#[0-9a-fA-F]{3,8}$/', $color)) ? $color : '',
+                'padding'      => max(0, min(120, (int) ($rawStyle['padding'] ?? 0))),
+                'marginBottom' => isset($rawStyle['marginBottom']) && $rawStyle['marginBottom'] !== '' ? max(0, min(160, (int) $rawStyle['marginBottom'])) : 18,
+                'radius'       => max(0, min(48, (int) ($rawStyle['radius'] ?? 0))),
+                'align'        => in_array($align, array('left', 'center', 'right', 'justify'), true) ? $align : '',
+                'cssClass'     => trim((string) preg_replace('/[^a-zA-Z0-9_\-\s]/', '', (string) ($rawStyle['cssClass'] ?? ''))),
+            );
+
+            $d   = isset($b['data']) && is_array($b['data']) ? $b['data'] : array();
+            $dOut = array();
+            switch ($type) {
+                case 'heading':
+                    $tagRaw = strtolower((string) ($d['tag'] ?? 'h2'));
+                    $dOut   = array(
+                        'tag'  => in_array($tagRaw, array('h1', 'h2', 'h3', 'h4'), true) ? $tagRaw : 'h2',
+                        'text' => sanitize_text_field((string) ($d['text'] ?? 'Judul Bagian')),
+                    );
+                    break;
+                case 'text':
+                    $dOut = array('content' => $cleanHtml((string) ($d['content'] ?? '')));
+                    break;
+                case 'html':
+                    $dOut = array('html' => $cleanHtml((string) ($d['html'] ?? '')));
+                    break;
+                case 'image':
+                    $dOut = array(
+                        'url'     => $cleanUrl((string) ($d['url'] ?? ''), false),
+                        'alt'     => sanitize_text_field((string) ($d['alt'] ?? '')),
+                        'caption' => sanitize_text_field((string) ($d['caption'] ?? '')),
+                        'width'   => max(10, min(100, (int) ($d['width'] ?? 100))),
+                    );
+                    break;
+                case 'button':
+                    $btnSt = (string) ($d['btnStyle'] ?? 'green');
+                    $dOut  = array(
+                        'label'    => sanitize_text_field((string) ($d['label'] ?? 'Selengkapnya')),
+                        'url'      => $cleanUrl((string) ($d['url'] ?? '#'), true) ?: '#',
+                        'btnStyle' => in_array($btnSt, array('green', 'gold', 'outline', 'dark'), true) ? $btnSt : 'green',
+                        'newTab'   => !empty($d['newTab']),
+                    );
+                    break;
+                case 'card':
+                    $acc  = (string) ($d['accent'] ?? 'green');
+                    $dOut = array(
+                        'icon'   => sanitize_text_field((string) ($d['icon'] ?? '📌')),
+                        'title'  => sanitize_text_field((string) ($d['title'] ?? 'Informasi Penting')),
+                        'body'   => $cleanHtml((string) ($d['body'] ?? '')),
+                        'accent' => in_array($acc, array('green', 'gold', 'blue', 'red'), true) ? $acc : 'green',
+                    );
+                    break;
+                case 'columns':
+                    $colsIn  = isset($d['cols']) && is_array($d['cols']) ? array_slice($d['cols'], 0, 3) : array();
+                    $colsOut = array();
+                    foreach ($colsIn as $col) {
+                        if (!is_array($col)) {
+                            continue;
+                        }
+                        $colsOut[] = array(
+                            'title' => sanitize_text_field((string) ($col['title'] ?? '')),
+                            'body'  => $cleanHtml((string) ($col['body'] ?? '')),
+                        );
+                    }
+                    $dOut = array('cols' => $colsOut);
+                    break;
+                case 'accordion':
+                    $dOut = array(
+                        'title' => sanitize_text_field((string) ($d['title'] ?? '')),
+                        'body'  => $cleanHtml((string) ($d['body'] ?? '')),
+                        'open'  => !empty($d['open']),
+                    );
+                    break;
+                case 'pdf':
+                    $dOut = array(
+                        'title'  => sanitize_text_field((string) ($d['title'] ?? 'Pratinjau Dokumen PDF')),
+                        'url'    => $cleanUrl((string) ($d['url'] ?? ''), false),
+                        'height' => max(280, min(1000, (int) ($d['height'] ?? 540))),
+                    );
+                    break;
+                case 'maps':
+                    $rawQ = trim((string) ($d['query'] ?? ''));
+                    $dOut = array(
+                        'query'  => (stripos($rawQ, 'http') === 0) ? $cleanUrl($rawQ, false) : sanitize_text_field($rawQ),
+                        'height' => max(220, min(700, (int) ($d['height'] ?? 380))),
+                    );
+                    break;
+                case 'iframe':
+                    $embed = function_exists('pa_sinova_sanitize_https_embed_url') ? pa_sinova_sanitize_https_embed_url((string) ($d['url'] ?? '')) : array('url' => $cleanUrl((string) ($d['url'] ?? ''), false));
+                    $dOut  = array(
+                        'title'  => sanitize_text_field((string) ($d['title'] ?? 'Konten sematan')),
+                        'url'    => (string) ($embed['url'] ?? ''),
+                        'height' => max(220, min(1000, (int) ($d['height'] ?? 480))),
+                    );
+                    break;
+                case 'table':
+                    $dOut = array('rows' => sanitize_textarea_field((string) ($d['rows'] ?? '')));
+                    break;
+                case 'spacer':
+                    $dOut = array(
+                        'height'  => max(8, min(160, (int) ($d['height'] ?? 24))),
+                        'divider' => !empty($d['divider']),
+                    );
+                    break;
+                case 'sinova_docs':
+                    $dOut = array('slug' => sanitize_key((string) ($d['slug'] ?? 'lra')));
+                    break;
+                case 'sinova_widget':
+                    $allowedSc = array_keys(pa_kd_builder_sinova_widgets());
+                    $sc        = sanitize_key((string) ($d['shortcode'] ?? 'pa_sinova_latest_posts'));
+                    $dOut      = array(
+                        'shortcode' => in_array($sc, $allowedSc, true) ? $sc : 'pa_sinova_latest_posts',
+                    );
+                    if (isset($d['category'])) {
+                        $dOut['category'] = sanitize_text_field((string) $d['category']);
+                    }
+                    if (isset($d['title'])) {
+                        $dOut['title'] = sanitize_text_field((string) $d['title']);
+                    }
+                    if (isset($d['count'])) {
+                        $dOut['count'] = max(1, min(12, (int) $d['count']));
+                    }
+                    if (isset($d['layout'])) {
+                        $lay = (string) $d['layout'];
+                        $dOut['layout'] = in_array($lay, array('grid', 'bento', 'magazine', 'list'), true) ? $lay : 'grid';
+                    }
+                    if (isset($d['size'])) {
+                        $sz = (string) $d['size'];
+                        $dOut['size'] = in_array($sz, array('auto', 'compact', 'normal', 'large'), true) ? $sz : 'auto';
+                    }
+                    if (isset($d['columns'])) {
+                        $colsRaw = (string) $d['columns'];
+                        $dOut['columns'] = in_array($colsRaw, array('auto', '2', '3', '4'), true) ? $colsRaw : 'auto';
+                    }
+                    if (isset($d['source'])) {
+                        $dOut['source'] = sanitize_text_field((string) $d['source']);
+                    }
+                    if (array_key_exists('show_badge', $d)) {
+                        $dOut['show_badge'] = !empty($d['show_badge']);
+                    }
+                    if (array_key_exists('show_excerpt', $d)) {
+                        $dOut['show_excerpt'] = !empty($d['show_excerpt']);
+                    }
+                    break;
+                case 'tabs':
+                case 'counter':
+                case 'timeline':
+                case 'gallery':
+                    $dOut = array('items' => sanitize_textarea_field((string) ($d['items'] ?? '')));
+                    break;
+                case 'alert':
+                    $varRaw = sanitize_key((string) ($d['variant'] ?? 'info'));
+                    $dOut   = array(
+                        'variant' => in_array($varRaw, array('info', 'success', 'warning', 'danger'), true) ? $varRaw : 'info',
+                        'title'   => sanitize_text_field((string) ($d['title'] ?? 'Pemberitahuan')),
+                        'body'    => sanitize_textarea_field((string) ($d['body'] ?? '')),
+                    );
+                    break;
+                case 'youtube':
+                    $dOut = array(
+                        'title'  => sanitize_text_field((string) ($d['title'] ?? '')),
+                        'source' => sanitize_text_field((string) ($d['source'] ?? '')),
+                        'manual' => sanitize_textarea_field((string) ($d['manual'] ?? '')),
+                        'limit'  => max(2, min(12, (int) ($d['limit'] ?? 6))),
+                    );
+                    break;
+            }
+
+            $out[] = array(
+                'id'    => $id,
+                'type'  => $type,
+                'data'  => $dOut,
+                'style' => $styleOut,
+            );
+        }
+        return $out;
     }
 }
 
@@ -549,7 +781,7 @@ add_action('admin_menu', static function () {
         null,
         'Edit with KangDevlp — PA SINOVA Visual Builder',
         'Edit with KangDevlp',
-        'edit_posts',
+        'read',
         'pa-kd-builder',
         'pa_kd_builder_render_page'
     );
@@ -565,8 +797,9 @@ add_action('admin_enqueue_scripts', static function () {
 add_action('wp_ajax_pa_kd_builder_save', static function () {
     check_ajax_referer('pa_kd_builder_nonce', 'nonce');
     $postId = isset($_POST['post_id']) ? (int) $_POST['post_id'] : 0;
-    if ($postId <= 0 || !current_user_can('edit_post', $postId)) {
-        wp_send_json_error(array('message' => 'Akses ditolak atau ID tidak valid.'), 403);
+    $post   = $postId > 0 ? get_post($postId) : null;
+    if (!$post || !in_array((string) $post->post_type, array('post', 'page'), true) || !current_user_can('edit_post', $postId)) {
+        wp_send_json_error(array('message' => 'Akses ditolak atau ID/tipe konten tidak valid.'), 403);
     }
 
     $rawJson = isset($_POST['blocks_json']) ? wp_unslash((string) $_POST['blocks_json']) : '[]';
@@ -575,7 +808,8 @@ add_action('wp_ajax_pa_kd_builder_save', static function () {
         wp_send_json_error(array('message' => 'Format data blok tidak valid.'), 400);
     }
 
-    $allowRaw = current_user_can('unfiltered_html') || current_user_can('manage_options');
+    $allowRaw = current_user_can('unfiltered_html');
+    $blocks   = pa_kd_builder_sanitize_blocks($blocks, $allowRaw);
     $compiled = pa_kd_builder_compile_html($blocks, $allowRaw);
 
     $updArgs = array(
@@ -619,7 +853,7 @@ if (!function_exists('pa_kd_builder_render_page')) {
     function pa_kd_builder_render_page(): void {
         $postId = isset($_GET['post']) ? (int) $_GET['post'] : 0;
         $post   = $postId > 0 ? get_post($postId) : null;
-        if (!$post || !current_user_can('edit_post', $post->ID)) {
+        if (!$post || !in_array((string) $post->post_type, array('post', 'page'), true) || !current_user_can('edit_post', $post->ID)) {
             echo '<div class="wrap"><h1>KangDevlp Visual Builder</h1><p>Post/Laman tidak ditemukan atau Anda tidak memiliki izin edit.</p></div>';
             return;
         }
@@ -904,26 +1138,42 @@ if (!function_exists('pa_kd_builder_render_page')) {
                 var d = b.data || {};
                 var s = b.style || {};
                 var st = [];
-                if (s.bg) st.push('background:' + s.bg);
-                if (s.color) st.push('color:' + s.color);
-                if (s.padding) st.push('padding:' + s.padding + 'px');
-                if (s.radius) st.push('border-radius:' + s.radius + 'px');
-                if (s.align) st.push('text-align:' + s.align);
+                if (s.bg && /^#[0-9a-f]{3,8}$/i.test(String(s.bg))) st.push('background:' + s.bg);
+                if (s.color && /^#[0-9a-f]{3,8}$/i.test(String(s.color))) st.push('color:' + s.color);
+                if (s.padding) {
+                    var padPx = Math.max(0, Math.min(120, parseInt(s.padding, 10) || 0));
+                    if (padPx > 0) st.push('padding:' + padPx + 'px');
+                }
+                if (s.radius) {
+                    var radPx = Math.max(0, Math.min(48, parseInt(s.radius, 10) || 0));
+                    if (radPx > 0) st.push('border-radius:' + radPx + 'px');
+                }
+                if (s.align && /^(left|center|right|justify)$/.test(String(s.align))) st.push('text-align:' + s.align);
                 var wrapOpen = '<div style="' + esc(st.join(';')) + '">';
+                var safeLines = function (val) {
+                    return esc(String(val || '')).replace(/\r?\n/g, '<br>');
+                };
                 var html = '';
                 switch (b.type) {
                     case 'heading':
-                        html = '<' + (d.tag || 'h2') + ' style="margin:0;color:#056e4f;">' + esc(d.text) + '</' + (d.tag || 'h2') + '>';
+                        var hTag = /^h[1-4]$/i.test(String(d.tag || '')) ? String(d.tag).toLowerCase() : 'h2';
+                        html = '<' + hTag + ' style="margin:0;color:#056e4f;">' + esc(d.text) + '</' + hTag + '>';
                         break;
                     case 'text':
-                        html = '<div style="line-height:1.7;">' + String(d.content || '').replace(/\n/g,'<br>') + '</div>';
+                        html = '<div style="line-height:1.7;">' + safeLines(d.content) + '</div>';
                         break;
                     case 'html':
-                        html = String(d.html || '<em style="color:#94a3b8;">(Blok HTML Custom kosong)</em>');
+                        var rawSnippet = String(d.html || '');
+                        html = rawSnippet.trim()
+                            ? '<pre style="margin:0;padding:8px 10px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:6px;font-size:11.5px;white-space:pre-wrap;word-break:break-word;color:#334155;">' + esc(rawSnippet) + '</pre>'
+                            : '<em style="color:#94a3b8;">(Blok HTML Custom kosong)</em>';
                         break;
                     case 'image':
-                        html = d.url
-                            ? '<img src="' + esc(d.url) + '" alt="' + esc(d.alt) + '" style="width:' + (d.width || 100) + '%;max-width:100%;border-radius:8px;">' + (d.caption ? '<div style="font-size:12px;color:#64748b;margin-top:4px;">' + esc(d.caption) + '</div>' : '')
+                        var imgUrl = String(d.url || '').trim();
+                        var validImg = /^(https?:\/\/|\/)/i.test(imgUrl) ? imgUrl : '';
+                        var imgWidth = Math.max(10, Math.min(100, parseInt(d.width, 10) || 100));
+                        html = validImg
+                            ? '<img src="' + esc(validImg) + '" alt="' + esc(d.alt) + '" style="width:' + imgWidth + '%;max-width:100%;border-radius:8px;">' + (d.caption ? '<div style="font-size:12px;color:#64748b;margin-top:4px;">' + esc(d.caption) + '</div>' : '')
                             : '<div class="kd-sinova-ph">🖼️ Klik untuk memilih Gambar dari Media Library</div>';
                         break;
                     case 'button':
@@ -932,16 +1182,17 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         break;
                     case 'card':
                         var cbor = d.accent === 'gold' ? '#C9A227' : (d.accent === 'blue' ? '#0284c7' : (d.accent === 'red' ? '#dc2626' : '#056e4f'));
-                        html = '<div style="padding:14px 16px;border-radius:9px;border:1px solid #cbd5e1;border-left:5px solid ' + cbor + ';background:#f8fafc;"><strong>' + esc(d.icon || '📌') + ' ' + esc(d.title) + '</strong><p style="margin:6px 0 0;">' + String(d.body || '').replace(/\n/g,'<br>') + '</p></div>';
+                        html = '<div style="padding:14px 16px;border-radius:9px;border:1px solid #cbd5e1;border-left:5px solid ' + cbor + ';background:#f8fafc;"><strong>' + esc(d.icon || '📌') + ' ' + esc(d.title) + '</strong><p style="margin:6px 0 0;">' + safeLines(d.body) + '</p></div>';
                         break;
                     case 'columns':
-                        var cols = d.cols || [];
-                        html = '<div style="display:grid;grid-template-columns:repeat(' + cols.length + ',minmax(0,1fr));gap:12px;">' + cols.map(function(c){
-                            return '<div style="padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;"><strong style="color:#056e4f;">' + esc(c.title) + '</strong><div style="margin-top:6px;font-size:13px;">' + String(c.body || '') + '</div></div>';
+                        var cols = Array.isArray(d.cols) ? d.cols.slice(0, 3) : [];
+                        var colCount = Math.max(1, cols.length);
+                        html = '<div style="display:grid;grid-template-columns:repeat(' + colCount + ',minmax(0,1fr));gap:12px;">' + cols.map(function(c){
+                            return '<div style="padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;"><strong style="color:#056e4f;">' + esc(c && c.title) + '</strong><div style="margin-top:6px;font-size:13px;">' + safeLines(c && c.body) + '</div></div>';
                         }).join('') + '</div>';
                         break;
                     case 'accordion':
-                        html = '<div style="padding:12px 14px;border:1px solid #cbd5e1;border-left:4px solid #056e4f;border-radius:8px;"><strong style="color:#056e4f;">▾ ' + esc(d.title) + '</strong><div style="margin-top:6px;font-size:13px;color:#475569;">' + String(d.body || '').replace(/\n/g,'<br>') + '</div></div>';
+                        html = '<div style="padding:12px 14px;border:1px solid #cbd5e1;border-left:4px solid #056e4f;border-radius:8px;"><strong style="color:#056e4f;">▾ ' + esc(d.title) + '</strong><div style="margin-top:6px;font-size:13px;color:#475569;">' + safeLines(d.body) + '</div></div>';
                         break;
                     case 'pdf':
                         html = '<div class="kd-sinova-ph">📄 Embed PDF / Google Drive: ' + esc(d.title) + ' (' + esc(d.url) + ')</div>';
@@ -961,7 +1212,8 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         }).join('') + '</table>';
                         break;
                     case 'spacer':
-                        html = d.divider ? '<hr style="border:0;border-top:1px solid #cbd5e1;margin:10px 0;">' : '<div style="height:' + (d.height || 24) + 'px;border:1px dashed #cbd5e1;border-radius:4px;"></div>';
+                        var spH = Math.max(8, Math.min(160, parseInt(d.height, 10) || 24));
+                        html = d.divider ? '<hr style="border:0;border-top:1px solid #cbd5e1;margin:10px 0;">' : '<div style="height:' + spH + 'px;border:1px dashed #cbd5e1;border-radius:4px;"></div>';
                         break;
                     case 'sinova_docs':
                         html = '<div class="kd-sinova-ph">📚 Modul Arsip Dokumen SINOVA Hub: <code>[pa_sinova_docs slug="' + esc(d.slug) + '"]</code></div>';
@@ -1031,7 +1283,7 @@ if (!function_exists('pa_kd_builder_render_page')) {
                 var list = document.getElementById('kd-canvas-list');
                 var itemsHtml = state.blocks.map(function(b, idx){
                     var sel = b.id === state.selectedId ? ' is-selected' : '';
-                    return '<div class="kd-item' + sel + '" draggable="true" data-id="' + b.id + '" data-idx="' + idx + '">'
+                    return '<div class="kd-item' + sel + '" draggable="true" data-id="' + esc(b.id) + '" data-idx="' + idx + '">'
                         + '<span class="kd-item-tag">' + esc(b.type.toUpperCase()) + '</span>'
                         + '<div class="kd-item-bar">'
                         + '<button type="button" data-act="up" title="Naik">↑</button>'

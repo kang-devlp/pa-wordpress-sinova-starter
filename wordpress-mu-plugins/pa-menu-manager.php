@@ -108,7 +108,7 @@ if (!function_exists('pa_sinova_mm_save_page_embed')) {
         $trimmed = trim($rawUrl);
 
         if ($mode === 'custom_html') {
-            $canRaw = current_user_can('unfiltered_html') || current_user_can('manage_options');
+            $canRaw = current_user_can('unfiltered_html');
             $clean  = trim((string) str_ireplace(array('<?php', '<?='), '', $rawHtml));
             if (!$canRaw) {
                 $clean = wp_kses_post($clean);

@@ -42,7 +42,7 @@ function pa_starter_security_log(string $event, string $detail = ''): void {
         'at'      => gmdate('Y-m-d H:i:s') . ' UTC',
         'event'   => sanitize_key($event),
         'detail'  => substr(preg_replace('/[\r\n]+/', ' ', $detail), 0, 140),
-        'ip_hash' => substr(hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? '')), 0, 12),
+        'ip_hash' => substr(pa_starter_client_ip_hash(), 0, 12),
     ));
     if (count($logs) > 40) {
         $logs = array_slice($logs, 0, 40);
@@ -322,6 +322,11 @@ add_action('wp_loaded', static function () {
             'dummy-berita-2.svg',
             'dummy-berita-3.svg',
             'dummy-struktur-organisasi.svg',
+            'flyer-alur-berperkara.svg',
+            'flyer-layanan-disabilitas.svg',
+            'flyer-panjar-biaya.svg',
+            'flyer-pengaduan-siwas.svg',
+            'flyer-prodeo-posbakum.svg',
         );
         if (in_array($reqAsset, $allowedAssets, true)) {
             $assetName = $reqAsset;
@@ -505,24 +510,55 @@ add_action('init', static function () {
 }, 1);
 
 // Layer 2: Database Content Guard (dinamis memakai domain site saat ini)
-add_filter('wp_insert_post_data', static function ($data) {
-    if (!is_array($data)) return $data;
-    // Izinkan proses impor resmi WordPress/Joomla (FG Joomla to WordPress / WXR Importer) berjalan lancar
-    if (defined('WP_IMPORTING') && WP_IMPORTING) return $data;
-    $combined = (string) ($data['post_title'] ?? '') . "\n" . (string) ($data['post_content'] ?? '');
+function pa_starter_content_guard_violation(string $title, string $content): ?array {
+    $combined = $title . "\n" . $content;
     // Hindari false-positive berita resmi PA (misal: "Perceraian Akibat Judi Online"); blokir hanya frasa promosi spam judol
     if (preg_match('/\b(slot\s+gacor|situs\s+judi\s+online|situs\s+toto|bandar\s+togel|rtp\s+live|daftar\s+slot|maxwin\s+hari\s+ini|link\s+slot\s+gacor|agen\s+slot\s+terpercaya)\b/i', $combined)) {
-        pa_starter_security_log('content-judol-blocked', (string) ($data['post_title'] ?? ''));
-        wp_die('Penyimpanan dibatalkan oleh Anti-Judol Guard.', 'Blokir Keamanan', array('response' => 403));
+        return array(
+            'event'   => 'content-judol-blocked',
+            'message' => 'Penyimpanan dibatalkan oleh Anti-Judol Guard.',
+        );
     }
     $host = preg_quote((string) parse_url(home_url('/'), PHP_URL_HOST), '/');
-    // Batasi deteksi cloaking hanya di dalam blok tersembunyi yang sama (tanpa melewati tag penutup) agar tidak memblokir konten lama/Joomla
-    if ($host !== '' && preg_match('/<(div|span|p|section)\b[^>]*style=["\'][^"\']*(?:display\s*:\s*none|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px)[^"\']*["\'][^>]*>(?:(?!<\/\1>).){0,400}<a\s+[^>]*href=["\']https?:\/\/(?!(?:[a-z0-9.-]*\.)?(?:' . $host . '|mahkamahagung\.go\.id|badilag\.net|go\.id)\b)/is', (string) ($data['post_content'] ?? ''))) {
-        pa_starter_security_log('content-cloaking-blocked', (string) ($data['post_title'] ?? ''));
-        wp_die('Penyimpanan dibatalkan oleh Cloaking Guard.', 'Blokir Keamanan', array('response' => 403));
+    // Batasi deteksi cloaking hanya di dalam blok tersembunyi yang sama sambil mengizinkan tautan resmi & layanan media tepercaya
+    if ($host !== '' && preg_match('/<(div|span|p|section)\b[^>]*style=["\'][^"\']*(?:display\s*:\s*none|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px)[^"\']*["\'][^>]*>(?:(?!<\/\1>).){0,400}<a\s+[^>]*href=["\']https?:\/\/(?!(?:[a-z0-9.-]*\.)?(?:' . $host . '|mahkamahagung\.go\.id|badilag\.net|go\.id|drive\.google\.com|docs\.google\.com|youtube\.com|youtu\.be|wa\.me)\b)/is', $content)) {
+        return array(
+            'event'   => 'content-cloaking-blocked',
+            'message' => 'Penyimpanan dibatalkan oleh Cloaking Guard.',
+        );
+    }
+    return null;
+}
+
+add_filter('wp_insert_post_data', static function ($data) {
+    if (!is_array($data)) return $data;
+    // Izinkan proses impor resmi WordPress/Joomla (FG Joomla to WordPress / WXR Importer) dan handler REST yang memiliki filter WP_Error sendiri
+    if ((defined('WP_IMPORTING') && WP_IMPORTING) || (defined('REST_REQUEST') && REST_REQUEST)) {
+        return $data;
+    }
+    $violation = pa_starter_content_guard_violation((string) ($data['post_title'] ?? ''), (string) ($data['post_content'] ?? ''));
+    if ($violation !== null) {
+        pa_starter_security_log($violation['event'], (string) ($data['post_title'] ?? ''));
+        wp_die(esc_html($violation['message']), 'Blokir Keamanan', array('response' => 403));
     }
     return $data;
 }, 10, 1);
+
+foreach (array('rest_pre_insert_post', 'rest_pre_insert_page') as $paRestHook) {
+    add_filter($paRestHook, static function ($preparedPost, $request) {
+        if (!is_object($preparedPost)) {
+            return $preparedPost;
+        }
+        $title     = (string) ($preparedPost->post_title ?? '');
+        $content   = (string) ($preparedPost->post_content ?? '');
+        $violation = pa_starter_content_guard_violation($title, $content);
+        if ($violation !== null) {
+            pa_starter_security_log($violation['event'], $title);
+            return new WP_Error('pa_security_guard', $violation['message'], array('status' => 403));
+        }
+        return $preparedPost;
+    }, 10, 2);
+}
 
 add_filter('wp_handle_upload_prefilter', static function ($file) {
     if (!is_array($file) || empty($file['name'])) return $file;
@@ -959,7 +995,11 @@ function pa_starter_handle_mfa_gate(): void {
         if (!wp_verify_nonce($nonce, 'pa_mfa_verify_action')) {
             pa_starter_render_mfa_screen('Sesi formulir tidak valid, silakan muat ulang.');
         }
-        $uid    = (int) $chal['user_id'];
+        $uid = (int) $chal['user_id'];
+        if (!pa_starter_rate_limit('mfa_verify_' . $uid, 10, 900)) {
+            pa_starter_security_log('mfa-rate-limited', 'UID ' . $uid);
+            pa_starter_render_mfa_screen('Terlalu banyak percobaan verifikasi MFA. Tunggu 15 menit lalu coba lagi.');
+        }
         $code   = sanitize_text_field(wp_unslash((string) $_POST['mfa_code']));
         $secret = (string) get_user_meta($uid, 'pa_totp_secret', true);
         $valid  = ($secret !== '' && pa_starter_totp_verify($secret, $code, 1, $uid)) || pa_starter_totp_consume_recovery($uid, $code);
@@ -1024,6 +1064,44 @@ add_action('admin_notices', static function () {
         $secUrl = admin_url('admin.php?page=pa-sinova-starter&tab=security');
         echo '<div class="notice notice-warning"><p><strong>Kebijakan Keamanan:</strong> Akun Anda belum mengaktifkan Autentikasi Dua Faktor (MFA TOTP). <a href="' . esc_url($secUrl) . '">Aktifkan MFA sekarang →</a></p></div>';
     }
+});
+
+// Admin-only per-user MFA reset section on WP User Edit screen
+add_action('edit_user_profile', static function ($user) {
+    if (!current_user_can('manage_options') || !($user instanceof WP_User)) {
+        return;
+    }
+    $enabled = (string) get_user_meta((int) $user->ID, 'pa_totp_enabled', true) === '1';
+    ?>
+    <h2>Keamanan MFA TOTP (PA SINOVA)</h2>
+    <table class="form-table" role="presentation">
+        <tr>
+            <th><label for="pa_reset_user_mfa">Reset MFA Pengguna</label></th>
+            <td>
+                <?php wp_nonce_field('pa_mfa_admin_reset_' . (int) $user->ID, 'pa_mfa_admin_reset_nonce'); ?>
+                <p style="margin:0 0 8px;">Status MFA saat ini: <strong><?php echo $enabled ? 'Aktif' : 'Nonaktif'; ?></strong></p>
+                <?php if ($enabled) : ?>
+                    <label><input type="checkbox" name="pa_reset_user_mfa" id="pa_reset_user_mfa" value="1"> Nonaktifkan &amp; reset MFA TOTP pengguna ini (misalnya bila perangkat autentikator hilang).</label>
+                <?php endif; ?>
+            </td>
+        </tr>
+    </table>
+    <?php
+});
+
+add_action('edit_user_profile_update', static function (int $userId) {
+    if (!current_user_can('manage_options') || empty($_POST['pa_reset_user_mfa'])) {
+        return;
+    }
+    $nonce = sanitize_text_field(wp_unslash((string) ($_POST['pa_mfa_admin_reset_nonce'] ?? '')));
+    if (!wp_verify_nonce($nonce, 'pa_mfa_admin_reset_' . $userId)) {
+        return;
+    }
+    delete_user_meta($userId, 'pa_totp_secret');
+    delete_user_meta($userId, 'pa_totp_enabled');
+    delete_user_meta($userId, 'pa_totp_recovery_hashes');
+    delete_user_meta($userId, 'pa_totp_pending_secret');
+    pa_starter_security_log('mfa-admin-reset', 'Target UID ' . $userId . ' by UID ' . get_current_user_id());
 });
 
 add_filter('login_message', static function ($msg) {
@@ -1194,18 +1272,26 @@ function pa_sinova_release_public_keys(?string $overrideCsv = null): array {
  * Verifikasi tanda tangan kriptografis Ed25519 pada manifes version.json.
  */
 function pa_sinova_verify_manifest_signature(array $manifest, ?array $pubKeys = null): array {
-    $keys = $pubKeys ?? pa_sinova_release_public_keys();
+    $allowUnsigned = defined('PA_SINOVA_ALLOW_UNSIGNED_UPDATE') && PA_SINOVA_ALLOW_UNSIGNED_UPDATE === true;
+    $keys          = $pubKeys ?? pa_sinova_release_public_keys();
     if (empty($keys)) {
+        if ($allowUnsigned) {
+            return array(
+                'ok'       => true,
+                'verified' => false,
+                'algo'     => '',
+                'reason'   => 'Public key rilis belum dikonfigurasi (diizinkan oleh konstanta override).',
+            );
+        }
         return array(
-            'ok'       => true,
+            'ok'       => false,
             'verified' => false,
-            'algo'     => '',
-            'reason'   => 'Public key rilis belum dikonfigurasi.',
+            'algo'     => 'ed25519',
+            'reason'   => 'Kunci publik Ed25519 rilis tidak tersedia atau tidak valid.',
         );
     }
 
-    $allowUnsigned = defined('PA_SINOVA_ALLOW_UNSIGNED_UPDATE') && PA_SINOVA_ALLOW_UNSIGNED_UPDATE === true;
-    $sigB64        = trim((string) ($manifest['signature_ed25519'] ?? ''));
+    $sigB64 = trim((string) ($manifest['signature_ed25519'] ?? ''));
     if ($sigB64 === '') {
         if ($allowUnsigned) {
             return array(
@@ -1894,15 +1980,28 @@ add_action('admin_init', static function () {
     $rawBase  = 'https://raw.githubusercontent.com/' . $repo . '/main/';
     $repaired = 0;
 
-    $manCheck  = function_exists('pa_sinova_github_check_update') ? pa_sinova_github_check_update(false) : array();
-    if (!empty($manCheck['ok']) && isset($manCheck['sig_status']['ok']) && empty($manCheck['sig_status']['ok'])) {
+    $allowUnsigned = defined('PA_SINOVA_ALLOW_UNSIGNED_UPDATE') && PA_SINOVA_ALLOW_UNSIGNED_UPDATE === true;
+    $manCheck      = function_exists('pa_sinova_github_check_update') ? pa_sinova_github_check_update(false) : array();
+    if (
+        empty($manCheck['ok'])
+        || empty($manCheck['sig_status']['ok'])
+        || (empty($manCheck['sig_status']['verified']) && !$allowUnsigned)
+        || (string) ($manCheck['version'] ?? '') !== PA_SINOVA_STARTER_VERSION
+    ) {
+        pa_starter_security_log('selfheal-aborted', 'Manifest signature/version mismatch on self-heal');
         return;
     }
-    $manFiles  = (!empty($manCheck['sig_status']['verified']) && !empty($manCheck['files_sha256']) && is_array($manCheck['files_sha256']))
+    $manFiles = (!empty($manCheck['files_sha256']) && is_array($manCheck['files_sha256']))
         ? $manCheck['files_sha256']
         : array();
+    if (empty($manFiles) && !$allowUnsigned) {
+        return;
+    }
 
     foreach ($needMap as $remoteRel => $destPath) {
+        if ($remoteRel !== 'version.json' && !isset($manFiles[$remoteRel])) {
+            continue;
+        }
         $resp = wp_remote_get($rawBase . $remoteRel, array(
             'timeout'    => 15,
             'user-agent' => 'PA-SINOVA-SelfHeal/' . PA_SINOVA_STARTER_VERSION,
@@ -1911,7 +2010,18 @@ add_action('admin_init', static function () {
             continue;
         }
         $rawSh = (string) wp_remote_retrieve_body($resp);
-        if (!empty($manFiles) && isset($manFiles[$remoteRel])) {
+        if ($remoteRel === 'version.json') {
+            $vjDecoded = json_decode($rawSh, true);
+            $vjSig     = is_array($vjDecoded) ? pa_sinova_verify_manifest_signature($vjDecoded) : array('ok' => false);
+            if (
+                !is_array($vjDecoded)
+                || (string) ($vjDecoded['version'] ?? '') !== PA_SINOVA_STARTER_VERSION
+                || empty($vjSig['ok'])
+                || (empty($vjSig['verified']) && !$allowUnsigned)
+            ) {
+                continue;
+            }
+        } else {
             $shaOk = pa_sinova_verify_asset_sha256($remoteRel, $rawSh, $manFiles);
             if (empty($shaOk['ok'])) {
                 continue;

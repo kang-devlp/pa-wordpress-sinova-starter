@@ -430,7 +430,7 @@ if (!function_exists('pa_sinova_cs_render_metabox')) {
         $htmlBot = (string) get_post_meta($post->ID, '_pa_cs_html_bottom', true);
         $css     = (string) get_post_meta($post->ID, '_pa_cs_custom_css', true);
         $noToc   = (string) get_post_meta($post->ID, '_pa_cs_disable_toc', true);
-        $canRaw  = current_user_can('unfiltered_html') || current_user_can('manage_options');
+        $canRaw  = current_user_can('unfiltered_html');
         ?>
         <p style="margin-top:0;color:#475569;font-size:12.5px;">
             Tambahkan HTML custom (seperti widget HTML Elementor) atau CSS khusus yang <strong>hanya dimuat di halaman/postingan ini</strong>.
@@ -506,7 +506,7 @@ add_action('save_post', static function (int $postId) {
     if (!current_user_can('edit_post', $postId)) {
         return;
     }
-    $canRaw = current_user_can('unfiltered_html') || current_user_can('manage_options');
+    $canRaw = current_user_can('unfiltered_html');
     $rawTop = isset($_POST['pa_cs_html_top']) ? wp_unslash((string) $_POST['pa_cs_html_top']) : '';
     $rawBot = isset($_POST['pa_cs_html_bottom']) ? wp_unslash((string) $_POST['pa_cs_html_bottom']) : '';
     $rawCss = isset($_POST['pa_cs_custom_css']) ? wp_unslash((string) $_POST['pa_cs_custom_css']) : '';
@@ -527,6 +527,9 @@ if (!function_exists('pa_sinova_handle_content_studio_action')) {
         if (!current_user_can('manage_options')) {
             return 'Gagal: Hanya Administrator yang dapat mengubah pengaturan Desain Postingan & HTML.';
         }
+        $canRawGlobal = current_user_can('unfiltered_html');
+        $rawGlobalTop = wp_unslash((string) ($_POST['cs_global_html_top'] ?? ''));
+        $rawGlobalBot = wp_unslash((string) ($_POST['cs_global_html_bottom'] ?? ''));
         $next = array(
             'enable_beautifier'  => !empty($_POST['cs_enable_beautifier']) ? '1' : '0',
             'responsive_tables'  => !empty($_POST['cs_responsive_tables']) ? '1' : '0',
@@ -536,8 +539,8 @@ if (!function_exists('pa_sinova_handle_content_studio_action')) {
             'share_and_related'  => !empty($_POST['cs_share_and_related']) ? '1' : '0',
             'image_lightbox'     => !empty($_POST['cs_image_lightbox']) ? '1' : '0',
             'global_custom_css'  => pa_sinova_cs_sanitize_css(wp_unslash((string) ($_POST['cs_global_custom_css'] ?? ''))),
-            'global_html_top'    => wp_unslash((string) ($_POST['cs_global_html_top'] ?? '')),
-            'global_html_bottom' => wp_unslash((string) ($_POST['cs_global_html_bottom'] ?? '')),
+            'global_html_top'    => $canRawGlobal ? $rawGlobalTop : wp_kses_post($rawGlobalTop),
+            'global_html_bottom' => $canRawGlobal ? $rawGlobalBot : wp_kses_post($rawGlobalBot),
         );
         update_option('pa_sinova_content_studio_settings', $next, false);
         if (function_exists('pa_sinova_purge_html_cache_files')) {

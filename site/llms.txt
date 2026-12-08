@@ -3,29 +3,25 @@
 > Plugin & templat website WordPress kolaboratif (gratis & sumber terbuka, Lisensi MIT) untuk satuan kerja Pengadilan Agama di Indonesia, diselaraskan dengan standar penilaian aplikasi SINOVA Ditjen Badilag (SK Dirjen Badilag 2722/2026) dan SK KMA 2-144/2022.
 
 ## Rilis Aktif
-- Versi: v3.1.2 — Canopus (Generasi Sekarang · Paket Tampilan Altair/Baham/Canopus, Impor Excel Jadwal Sidang & LIPA 1, Jam Layanan PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Visual Builder Pro, Sidebar Dinamis Artikel + Auto-TOC, Kanal YouTube & Playlist tanpa API Key, dan Pembaca Suara Pro)
+- Versi: v3.2.2 — Canopus (build 20261209-1)
+- Fitur Utama: 5 Paket Tampilan (Opsi A Altair, Opsi B Baham, Opsi C Canopus, Opsi D Sirius berheader putih adaptif Dark Mode, & Opsi E Custom Satker), Statistik & Grafik Perkara (SIPP Web / Rekap Excel / Iframe), Folder Explorer ZI & DIPA, Bagan Struktur & Statistik Pegawai SIMTEPA tahan gangguan, serta Hardening Keamanan & Integritas v3.2.2 (Ed25519 Fail-Closed, Strict CSP anti-nonce-reuse, Visual Builder Anti-XSS, HMAC Replay/Rate-Limit, FIM & MFA Recovery).
 - Unduh Plugin Siap Pakai (.zip): https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip
 - Repositori Resmi: https://github.com/kang-devlp/pa-wordpress-sinova-starter
-- Landing Page Resmi: https://kang-devlp.github.io/pa-wordpress-sinova-starter/
+- Demo Interaktif 5 Opsi Tampilan: https://kang-devlp.github.io/pa-wordpress-sinova-starter/
+- Implementasi Live (Sirius Putih Adaptif): https://wp.pa-bintuhan.go.id/
 
-## Arsitektur 4 Zona & Fitur v3.1 Canopus (Non-Destruktif)
-1. Zona 1 — Pintasan Layanan Cepat & Live PTSP (default 7 perkara terbaru, responsif di ponsel).
-2. Zona 2 — Berita Adaptif Satuan Kerja (menyesuaikan jumlah kartu/ukuran/kolom) & Pengumuman Multi-Tab (`Satker`, `Ghaib`, `MA RI`, `Badilag`, `PTA` dengan pengatur urutan & tab aktif).
-3. Zona 3 — Kabar Pusat Terintegrasi & Pojok Edukasi / Tab Artikel Hukum (`[pa_sinova_articles layout="tabs"]`).
-4. Zona 4 — Direktori Transparansi 23 Modul (auto-collapse tahun mendatang seperti `2027` & triwulan/bulan berjalan), opsi **Coverflow 3D Pimpinan**, opsi **Navbar bergaya MA RI**, **9 backdrop Hero**, **SIMTEPA JSON Plug & Play**, dan **Feed Media Sosial opsional**.
-
-## Peta Generasi Bintang
-- v1.x — Altair (Generasi Fondasi)
-- v2.0 – v2.6.5 — Baham (Generasi Penyempurnaan; arsip awal v1.0–v2.3.2 di https://github.com/zhayyn/pa-wordpress-sinova-starter)
-- v3.0 – v3.1 — Canopus (Generasi Sekarang)
-- v4.0 — Dubhe (Generasi Masa Depan / Roadmap)
+## Perbandingan Ringkas Platform Website Satker
+- WordPress PA SINOVA ("Rumah Modern Siap Huni & Modular"): operator non-IT langsung mengerti dalam 15 menit, update 1-klik aman Ed25519, tidak bergantung satu programmer saat mutasi.
+- Joomla ("Rumah Tua Onderdil Mulai Langka"): komponen pihak ketiga banyak tertinggal saat versi PHP hosting meningkat.
+- CodeIgniter 4 ("Rumah Kontraktor Khusus"): cepat untuk statis, namun ubah rubrik/tata letak perlu campur tangan pembuat kode.
+- Laravel & Custom ("Bangun Gedung Cor Semen dari Nol"): unggul untuk aplikasi transaksi nasional, terlalu berat & mahal dirawat hanya untuk portal berita/dokumen publik satker.
 
 ## Dokumentasi Resmi & Keamanan
 - Buku Panduan Admin (PDF A4, 15 Halaman): https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/docs/PANDUAN-ADMIN-PA-SINOVA.pdf
 - Panduan Admin & Operator (Markdown): https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-ADMIN-PA-SINOVA.md
 - Panduan Keamanan Web, CSP, HMAC API & Turnstile: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-KEAMANAN-WEB-CSP-API.md
 - Panduan Migrasi Joomla ke WordPress: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/PANDUAN-MIGRASI-JOOMLA-KE-WORDPRESS.md
-- Catatan Rilis v3.1 Canopus: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/docs/RELEASE-NOTES-V3.1-CANOPUS.md
+- Changelog Lengkap: https://github.com/kang-devlp/pa-wordpress-sinova-starter/blob/main/CHANGELOG.md
 
 ## Piagam Penggunaan Resmi (.go.id)
 Templat dan plugin kolaboratif ini ditujukan untuk transparansi layanan publik peradilan resmi pada domain `.go.id` serta melarang keras penyalahgunaan untuk phishing, peniruan instansi, maupun komersialisasi tidak sah.
