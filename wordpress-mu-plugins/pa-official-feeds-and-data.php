@@ -110,7 +110,7 @@ function pa_portal_ssrf_safe_get(string $url, array $allowedSuffixes = array('ma
             'redirection'         => 0,
             'sslverify'           => true,
             'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.7'),
+            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.8'),
         );
         if (!empty($headers)) {
             $reqArgs['headers'] = $headers;
@@ -4651,6 +4651,17 @@ function pa_portal_parse_social_manual_items(string $raw): array {
     return $items;
 }
 
+function pa_portal_normalize_social_feed_url(string $raw): string {
+    $u = trim($raw);
+    if ($u === '') {
+        return '';
+    }
+    if (!preg_match('#^[a-z][a-z0-9+.-]*://#i', $u) && preg_match('#^[a-z0-9.-]+\.[a-z]{2,}(?:/|\?|$)#i', $u)) {
+        $u = 'https://' . $u;
+    }
+    return esc_url_raw($u, array('https'));
+}
+
 function pa_portal_parse_social_feed_payload(string $body, string $platform = 'Instagram', int $limit = 8): array {
     $raw = trim($body);
     if ($raw === '') {
@@ -4826,7 +4837,7 @@ function pa_portal_refresh_social_feeds(bool $force = false): array {
     $cfg     = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $sources = array();
 
-    $igUrl = trim((string) ($cfg['social_feed_ig_rss'] ?? ''));
+    $igUrl = pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_ig_rss'] ?? ''));
     if ($igUrl !== '') {
         $sources[] = array('platform' => 'Instagram', 'url' => $igUrl);
     }
@@ -4834,15 +4845,15 @@ function pa_portal_refresh_social_feeds(bool $force = false): array {
     if ($ytUrl !== '') {
         $sources[] = array('platform' => 'YouTube', 'url' => $ytUrl);
     }
-    $ttUrl = trim((string) ($cfg['social_feed_tt_rss'] ?? ''));
+    $ttUrl = pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_tt_rss'] ?? ''));
     if ($ttUrl !== '') {
         $sources[] = array('platform' => 'TikTok', 'url' => $ttUrl);
     }
-    $fbUrl = trim((string) ($cfg['social_feed_fb_rss'] ?? ''));
+    $fbUrl = pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_fb_rss'] ?? ''));
     if ($fbUrl !== '') {
         $sources[] = array('platform' => 'Facebook', 'url' => $fbUrl);
     }
-    $xUrl = trim((string) ($cfg['social_feed_x_rss'] ?? ''));
+    $xUrl = pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_x_rss'] ?? ''));
     if ($xUrl !== '') {
         $sources[] = array('platform' => 'X', 'url' => $xUrl);
     }
@@ -4852,7 +4863,12 @@ function pa_portal_refresh_social_feeds(bool $force = false): array {
     $errors      = array();
 
     foreach ($sources as $src) {
-        $res = pa_portal_ssrf_safe_get($src['url'], array(), 6, array('Accept' => 'application/json, application/xml, text/xml;q=0.9'));
+        $res = pa_portal_ssrf_safe_get(
+            $src['url'],
+            array(),
+            8,
+            array('Accept' => 'application/rss+xml, application/atom+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.8')
+        );
         if (empty($res['ok'])) {
             $errors[] = $src['platform'] . ': ' . (string) ($res['error'] ?? 'gagal');
             continue;
@@ -4860,6 +4876,8 @@ function pa_portal_refresh_social_feeds(bool $force = false): array {
         $parsed = pa_portal_parse_social_feed_payload((string) $res['body'], $src['platform'], 8);
         if (!empty($parsed)) {
             $remoteItems = array_merge($remoteItems, $parsed);
+        } else {
+            $errors[] = $src['platform'] . ': feed terbaca tetapi belum memuat postingan bergambar.';
         }
     }
 
@@ -4880,15 +4898,33 @@ function pa_portal_refresh_social_feeds(bool $force = false): array {
     );
     update_option('pa_sinova_social_feed_cache_v1', $cachePayload, false);
     set_transient('pa_sinova_social_feed_fresh', 1, empty($remoteItems) && !empty($errors) ? 900 : 3600);
+    if ($combined !== $prevItems && function_exists('pa_sinova_purge_html_cache_files')) {
+        pa_sinova_purge_html_cache_files();
+    }
     return $cachePayload;
 }
 add_action('pa_portal_cron_social_refresh', 'pa_portal_refresh_social_feeds');
 
 function pa_portal_maybe_schedule_social_feed(): void {
-    $cfg = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
-    $on  = (($cfg['social_feed_enabled'] ?? '0') === '1');
+    $cfg     = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $enabled = (($cfg['social_feed_enabled'] ?? '0') === '1');
+    if (!$enabled && function_exists('pa_sinova_get_home_blocks')) {
+        foreach (pa_sinova_get_home_blocks() as $hb) {
+            if (!empty($hb['enabled']) && (string) ($hb['type'] ?? '') === 'social_feed') {
+                $enabled = true;
+                break;
+            }
+        }
+    }
+    $hasRemote = (
+        pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_ig_rss'] ?? '')) !== ''
+        || pa_portal_normalize_youtube_feed_url((string) ($cfg['social_feed_yt_channel'] ?? '')) !== ''
+        || pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_tt_rss'] ?? '')) !== ''
+        || pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_fb_rss'] ?? '')) !== ''
+        || pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_x_rss'] ?? '')) !== ''
+    );
     $nxt = wp_next_scheduled('pa_portal_cron_social_refresh');
-    if (!$on) {
+    if (!$enabled || !$hasRemote) {
         if ($nxt) {
             wp_unschedule_event($nxt, 'pa_portal_cron_social_refresh');
         }
@@ -4915,6 +4951,19 @@ add_shortcode('pa_social_feed', static function ($atts = array()) {
     $title = trim((string) $cfgAtts['title']) ?: 'Sorotan Media Sosial';
     $cache = get_option('pa_sinova_social_feed_cache_v1', array());
     $items = is_array($cache['items'] ?? null) ? $cache['items'] : array();
+    if (empty($items) && !get_transient('pa_sinova_social_feed_fresh')) {
+        $hasRemoteSrc = (
+            pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_ig_rss'] ?? '')) !== ''
+            || pa_portal_normalize_youtube_feed_url((string) ($cfg['social_feed_yt_channel'] ?? '')) !== ''
+            || pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_tt_rss'] ?? '')) !== ''
+            || pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_fb_rss'] ?? '')) !== ''
+            || pa_portal_normalize_social_feed_url((string) ($cfg['social_feed_x_rss'] ?? '')) !== ''
+        );
+        if ($hasRemoteSrc) {
+            $fresh = pa_portal_refresh_social_feeds(false);
+            $items = is_array($fresh['items'] ?? null) ? $fresh['items'] : array();
+        }
+    }
     if (empty($items)) {
         $items = pa_portal_parse_social_manual_items((string) ($cfg['social_feed_manual_items'] ?? ''));
     }

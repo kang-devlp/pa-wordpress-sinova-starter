@@ -8,8 +8,16 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.1.7`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Editor Tulisan & Foto Latar Slide Hero, Daftar Perkara `cetak_form.xls` & LIPA 1, Profil Pegawai (`Fungsional`, `Pelaksana`, Label `Outsourcing`) & Sinkronisasi SIMTEPA 6 Endpoint, Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
+| **`v3.0 – v3.1.8`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Editor Tulisan & Foto Latar Slide Hero, Daftar Perkara `cetak_form.xls` & LIPA 1, Profil Pegawai (`Fungsional`, `Pelaksana`, Label `Outsourcing`) & Sinkronisasi SIMTEPA 6 Endpoint, Auto-Sync Feed Medsos RSS/JSON + Panel Pengaturan Ringkas Berbasis `(i)`, Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.1.8] — Canopus (`build 20261208-7`) · Auto-Sync Feed Medsos & Penyederhanaan Panel Pengaturan
+
+### Ditambahkan & Diperbaiki
+- **Auto-Sync Feed Media Sosial RSS/JSON (`pa-official-feeds-and-data.php`, `admin/pa-sinova-hub-admin.php`):** Menambahkan pembantu `pa_portal_normalize_social_feed_url()` agar domain polos otomatis berawalan `https://`; memperbarui header `Accept` RSS/Atom/XML/JSON (`application/rss+xml`) serta pelaporan jelas jika feed terbaca tanpa gambar; memicu aktivasi perdana, sinkronisasi otomatis, penjadwalan WP-Cron cerdas, dan pembersihan cache HTML Beranda setiap kali admin menyimpan pengaturan maupun menekan `↻ Segarkan`; serta menambahkan fallback penarikan awal aman (berpenjaga transient) di shortcode `[pa_social_feed]` saat cache masih kosong.
+- **Penyederhanaan Antarmuka Pengaturan SINOVA Hub (`admin/pa-sinova-hub-admin.php`):** Merapikan **Pengaturan Satker** menjadi 4 tab bernomor runtut (`1. Identitas & Pimpinan` hingga `4. Footer & Hak Cipta`) dengan memori sub-tab per sesi, membuang tombol ganda & tombol aksi minor yang ramai lewat gaya ringkas `.pa-btn-lite`, menyisakan 1 tombol simpan utama (**Simpan Pengaturan**), menambahkan atribut `novalidate` agar validasi URL di tab tersembunyi tidak menggagalkan penyimpanan, melengkapi input tersembunyi `home_show_ticker`, dan memusatkan seluruh teks deskripsi/petunjuk ke tombol ikon info `(i)` saat disorot atau diklik.
 
 ---
 

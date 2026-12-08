@@ -96,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.1.7', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.1.8', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.7'));
-        $this->assertSame('v3.1.7 — Canopus', pa_sinova_format_version_label('3.1.7'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.8'));
+        $this->assertSame('v3.1.8 — Canopus', pa_sinova_format_version_label('3.1.8'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261208-6', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261208-7', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -704,7 +704,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
             $this->assertTrue(pa_starter_is_blocked_ai_bot($botUa), "Expected bot block for {$botUa}");
         }
         $this->assertFalse(pa_starter_is_blocked_ai_bot('Googlebot/2.1'));
-        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.7'));
+        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.8'));
 
         // 4. Lazy ACO float image & conservative speculationrules
         $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
@@ -969,5 +969,58 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString('pegawai_ppnpn_label', $admSrc);
         $this->assertStringContainsString('pa-simtepa-autofill-btn', $admSrc);
         $this->assertStringContainsString('mask_pihak', $admSrc);
+    }
+
+    public function testV318SocialFeedAutoSyncAndCleanSettingsUi(): void {
+        // 1. URL normalizer enforces HTTPS, auto-prefixes bare domains, and rejects http:// & javascript:
+        $this->assertSame(
+            'https://feedframer.com/api/v1/rss?api_key=demo123',
+            pa_portal_normalize_social_feed_url('feedframer.com/api/v1/rss?api_key=demo123')
+        );
+        $this->assertSame(
+            'https://feedframer.com/api/v1/rss?api_key=demo123',
+            pa_portal_normalize_social_feed_url('  https://feedframer.com/api/v1/rss?api_key=demo123  ')
+        );
+        $this->assertSame('', pa_portal_normalize_social_feed_url('http://feedframer.com/api/v1/rss?api_key=demo123'));
+        $this->assertSame('', pa_portal_normalize_social_feed_url('javascript:alert(1)'));
+
+        // 2. FeedFramer RSS 2.0 XML payload parses image_url, caption, link_url, and date_label cleanly
+        $ffXml = '<?xml version="1.0" encoding="UTF-8"?>'
+            . '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">'
+            . '<channel><title>@pacontoh - Instagram Feed</title>'
+            . '<item>'
+            . '<title>Pelayanan Terpadu Satu Pintu</title>'
+            . '<link>https://www.instagram.com/p/DemoPost1/</link>'
+            . '<pubDate>Tue, 08 Dec 2026 04:01:15 +0000</pubDate>'
+            . '<description><![CDATA[<img src="https://cdn.feedframer.com/pacontoh/demo1_media.jpg" alt="PTSP"/><p>Pelayanan prima untuk masyarakat pencari keadilan.</p>]]></description>'
+            . '</item>'
+            . '</channel></rss>';
+        $parsed = pa_portal_parse_social_feed_payload($ffXml, 'Instagram', 8);
+        $this->assertCount(1, $parsed);
+        $this->assertSame('Instagram', $parsed[0]['platform']);
+        $this->assertSame('https://cdn.feedframer.com/pacontoh/demo1_media.jpg', $parsed[0]['image_url']);
+        $this->assertSame('https://www.instagram.com/p/DemoPost1/', $parsed[0]['link_url']);
+        $this->assertSame('08 Des 2026', $parsed[0]['date_label']);
+        $this->assertStringContainsString('Pelayanan prima', $parsed[0]['caption']);
+
+        // 3. Backend social feed source includes RSS Accept header, cron HTML cache purge, & shortcode fallback
+        $feedsSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');
+        $this->assertStringContainsString('application/rss+xml', $feedsSrc);
+        $this->assertStringContainsString("if (\$combined !== \$prevItems && function_exists('pa_sinova_purge_html_cache_files'))", $feedsSrc);
+        $this->assertStringContainsString("if (empty(\$items) && !get_transient('pa_sinova_social_feed_fresh'))", $feedsSrc);
+
+        // 4. Clean Settings & Advanced UI: novalidate, auto-sync, purge cache, hidden ticker flag, .pa-btn-lite, no visible <p class="description">
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringContainsString('<form method="post" id="pa-settings-main-form" novalidate>', $admSrc);
+        $this->assertStringContainsString('<input type="hidden" name="home_show_ticker" value="0">', $admSrc);
+        $this->assertStringContainsString('pa_portal_refresh_social_feeds(true);', $admSrc);
+        $this->assertStringContainsString("pa_sinova_purge_html_cache_files();\n                \$notice = sprintf('Sinkronisasi Feed Media Sosial", $admSrc);
+        $this->assertStringContainsString('.pa-btn-lite', $admSrc);
+
+        $settingsStart = strpos($admSrc, "<?php elseif (\$activeTab === 'settings') :");
+        $advEnd        = strpos($admSrc, "<?php else :\n            \$secLogs");
+        $this->assertTrue($settingsStart !== false && $advEnd !== false && $advEnd > $settingsStart);
+        $settingsAndAdvChunk = substr($admSrc, (int) $settingsStart, (int) ($advEnd - $settingsStart));
+        $this->assertStringNotContainsString('class="description"', $settingsAndAdvChunk);
     }
 }
