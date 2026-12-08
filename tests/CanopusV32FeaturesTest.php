@@ -127,6 +127,84 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $hubSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php');
         $this->assertStringContainsString('pa_sinova_render_year_explorer', $hubSrc);
         $this->assertStringNotContainsString('href="#"', $hubSrc);
+
+        // Explorer preview helper & live execution on synthetic populated rows (fixes HTTP 500)
+        $this->assertTrue(function_exists('pa_sinova_build_preview_url'));
+        $this->assertSame('https://example.test/berkas.pdf', pa_sinova_build_preview_url('https://example.test/berkas.pdf'));
+        $this->assertSame('https://drive.google.com/file/d/DEMO123ABC/preview', pa_sinova_build_preview_url('https://drive.google.com/file/d/DEMO123ABC/view'));
+        $this->assertSame('https://drive.google.com/file/d/DEMO456XYZ/preview', pa_sinova_build_preview_url('https://drive.google.com/open?id=DEMO456XYZ'));
+
+        $renderedExp = pa_sinova_render_year_explorer(
+            2026,
+            array('DOKUMEN DIPA'),
+            array(
+                2026 => array(
+                    'DOKUMEN DIPA' => array(
+                        'TAHUNAN' => array(
+                            'doc_url'     => 'https://drive.google.com/file/d/DEMO123ABC/view',
+                            'title'       => 'DIPA Tahun 2026',
+                            'source_type' => 'external',
+                            'updated_at'  => '2026-12-08 09:00:00',
+                        ),
+                        'REV1' => array(
+                            'doc_url'     => 'https://example.test/dipa-rev1.pdf',
+                            'title'       => 'DIPA Revisi 1',
+                            'source_type' => 'wp_pdf',
+                            'updated_at'  => '2026-12-08 10:00:00',
+                        ),
+                    ),
+                ),
+            ),
+            'DIPA',
+            array('TAHUNAN' => array('label' => 'Dokumen Tahunan')),
+            true
+        );
+        $this->assertStringContainsString('DIPA Tahun 2026', $renderedExp);
+        $this->assertStringContainsString('DIPA Revisi 1', $renderedExp);
+        $this->assertStringContainsString('https://drive.google.com/file/d/DEMO123ABC/preview', $renderedExp);
+    }
+
+    public function testV321HotfixSecurityStrictCspAndBlockSanitization(): void {
+        if (!function_exists('pa_sinova_cs_sanitize_css')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-content-studio.php';
+        }
+        $dirtyCss = 'a{color:red}</sty</style>le><scr<script>ipt>alert(1)</script>expression(alert(1))@import url(x);';
+        $cleanCss = pa_sinova_cs_sanitize_css($dirtyCss);
+        $this->assertStringNotContainsString('<', $cleanCss);
+        $this->assertStringNotContainsString('>', $cleanCss);
+        $this->assertStringNotContainsString('@import', strtolower($cleanCss));
+
+        // Strict CSP Trusted Types: [pa_statistik_perkara] script must not use raw .innerHTML
+        $feedsSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');
+        $statStart = strpos($feedsSrc, "add_shortcode('pa_statistik_perkara'");
+        $statEnd   = strpos($feedsSrc, '// Strip Ringkasan Kinerja (KPI Bar)', (int) $statStart);
+        $statChunk = ($statStart !== false && $statEnd !== false) ? substr($feedsSrc, $statStart, $statEnd - $statStart) : '';
+        $this->assertNotEmpty($statChunk);
+        $this->assertStringNotContainsString('.innerHTML', $statChunk);
+        $this->assertStringContainsString("createElementNS('http://www.w3.org/2000/svg'", $statChunk);
+
+        // Schedule block config preserves schedule_style + fit_mode, visual keys include docs_display_style
+        $this->assertTrue(in_array('docs_display_style', pa_sinova_theme_visual_keys(), true));
+        $sanBlk = pa_sinova_sanitize_home_blocks(array(
+            array('type' => 'schedule', 'config' => array('schedule_style' => 'clean_feed', 'fit_mode' => '75')),
+        ));
+        $this->assertSame('clean_feed', $sanBlk[0]['config']['schedule_style'] ?? '');
+        $this->assertSame('75', $sanBlk[0]['config']['fit_mode'] ?? '');
+
+        // Seeded page code separation & zona-integritas RBAC parity
+        $seeds = pa_sinova_static_seed_pages();
+        $this->assertSame('W3.1B', $seeds['statistik-pegawai']['code'] ?? '');
+        $this->assertSame('ZI', $seeds['zona-integritas']['code'] ?? '');
+        $this->assertTrue(strpos((string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/00-pa-sinova-config.php'), "'zona-integritas'") !== false);
+
+        // Security hardening checks (MFA send_auth_cookies, authenticate rejection, WAF path parsing, snapshot redaction)
+        $secSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-security-hardening.php');
+        $this->assertStringContainsString("add_filter('send_auth_cookies'", $secSrc);
+        $this->assertStringContainsString('WP_Session_Tokens::get_instance', $secSrc);
+        $this->assertStringContainsString("remove_filter('authenticate', 'wp_authenticate_username_password', 20)", $secSrc);
+        $this->assertStringContainsString('wp_safe_redirect(home_url(', $secSrc);
+        $this->assertStringContainsString("parse_url(\$rawUri, PHP_URL_PATH)", $secSrc);
+        $this->assertStringContainsString("'[REDACTED]'", $secSrc);
     }
 
     public function testV32SimtepaStrukturStatistikParsersAndOutageGuards(): void {

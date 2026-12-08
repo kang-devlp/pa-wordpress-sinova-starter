@@ -432,6 +432,8 @@ add_action('admin_init', static function () {
         return;
     }
     $rawUri  = (string) ($_SERVER['REQUEST_URI'] ?? '');
+    $reqPath = (string) parse_url($rawUri, PHP_URL_PATH);
+    $isAdminPath = ($reqPath !== '' && preg_match('#^/(?:[^/]+/)?wp-admin(?:/|$)#i', $reqPath));
     $rawQs   = (string) ($_SERVER['QUERY_STRING'] ?? '');
     $ua      = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
     $decoded = strtolower(rawurldecode($rawUri . ' ' . $rawQs));
@@ -454,7 +456,7 @@ add_action('admin_init', static function () {
     ) {
         $block('webshell-probe');
     }
-    if (strpos($rawUri, '/wp-admin/') === false) {
+    if (!$isAdminPath) {
         if (preg_match('#(\bunion\b[\s+/%]+(?:all[\s+/%]+)?\bselect\b|information_schema|\.\./\.\./etc/passwd|<script\b|javascript\s*:)#i', $decoded)) {
             $block('sqli-lfi-xss');
         }
@@ -466,7 +468,7 @@ add_action('admin_init', static function () {
         $block('scanner-ua');
     }
     if ($ua !== '' && !(defined('DOING_CRON') && DOING_CRON)
-        && strpos($rawUri, '/wp-admin/') === false
+        && !$isAdminPath
         && function_exists('pa_starter_ai_bot_enabled') && pa_starter_ai_bot_enabled()
         && function_exists('pa_starter_is_blocked_ai_bot') && pa_starter_is_blocked_ai_bot($ua)
     ) {
@@ -559,7 +561,7 @@ add_action('login_form', static function () {
     $b = wp_rand(1, 9);
     $exp = (string) (time() + 900);
     $nonce = wp_generate_password(12, false, false);
-    $sig = hash_hmac('sha256', ($a + $b) . '|' . $exp . '|' . $nonce, wp_salt('auth'));
+    $sig = hash_hmac('sha256', ($a + $b) . '|' . $exp . '|' . $nonce . '|' . pa_starter_client_ip_hash(), wp_salt('auth'));
     $token = base64_encode($exp . '|' . $nonce . '|' . $sig);
     echo '<div class="pa-captcha-box"><label for="pa_captcha_ans">Verifikasi Keamanan: Berapa hasil <strong>' . esc_html("{$a} + {$b}") . '</strong>?</label><input type="text" id="pa_captcha_ans" name="pa_captcha_ans" inputmode="numeric" pattern="[0-9]*" autocomplete="off" required><input type="hidden" name="pa_captcha_token" value="' . esc_attr($token) . '"></div>';
 });
@@ -568,26 +570,32 @@ add_filter('authenticate', static function ($user) {
     if ((defined('WP_CLI') && WP_CLI) || (defined('REST_REQUEST') && REST_REQUEST) || (defined('XMLRPC_REQUEST') && XMLRPC_REQUEST) || wp_doing_cron()) return $user;
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !isset($_POST['log'], $_POST['pwd'])) return $user;
 
+    $reject = static function (string $code, string $msg): WP_Error {
+        remove_filter('authenticate', 'wp_authenticate_username_password', 20);
+        remove_filter('authenticate', 'wp_authenticate_email_password', 20);
+        return new WP_Error($code, $msg);
+    };
+
     $ipHash = pa_starter_client_ip_hash();
     if (get_transient('pa_bf_lock_' . $ipHash)) {
-        return new WP_Error('pa_rate_limited', '<strong>Keamanan:</strong> Terlalu banyak percobaan login gagal. Silakan tunggu 15 menit.');
+        return $reject('pa_rate_limited', '<strong>Keamanan:</strong> Terlalu banyak percobaan login gagal. Silakan tunggu 15 menit.');
     }
     if (!empty($_POST['pa_hp_website'])) {
         pa_starter_security_log('login-honeypot', sanitize_user((string) $_POST['log']));
-        return new WP_Error('pa_captcha_failed', '<strong>Keamanan:</strong> Verifikasi anti-bot gagal.');
+        return $reject('pa_captcha_failed', '<strong>Keamanan:</strong> Verifikasi anti-bot gagal.');
     }
 
     $ts = pa_starter_login_turnstile();
     if ($ts !== null) {
         $resp = sanitize_text_field(wp_unslash((string) ($_POST['cf-turnstile-response'] ?? '')));
-        if ($resp === '') return new WP_Error('pa_turnstile_missing', '<strong>Keamanan:</strong> Harap selesaikan verifikasi Turnstile.');
+        if ($resp === '') return $reject('pa_turnstile_missing', '<strong>Keamanan:</strong> Harap selesaikan verifikasi Turnstile.');
         $res = wp_remote_post('https://challenges.cloudflare.com/turnstile/v0/siteverify', array(
             'timeout' => 8,
             'body'    => array('secret' => $ts['secret_key'], 'response' => $resp),
         ));
         if (is_wp_error($res) || empty(json_decode((string) wp_remote_retrieve_body($res), true)['success'])) {
             pa_starter_security_log('login-turnstile-fail', sanitize_user((string) $_POST['log']));
-            return new WP_Error('pa_turnstile_failed', '<strong>Keamanan:</strong> Token Turnstile tidak valid.');
+            return $reject('pa_turnstile_failed', '<strong>Keamanan:</strong> Token Turnstile tidak valid.');
         }
         return $user;
     }
@@ -595,14 +603,19 @@ add_filter('authenticate', static function ($user) {
     $ans   = trim((string) ($_POST['pa_captcha_ans'] ?? ''));
     $raw   = base64_decode((string) ($_POST['pa_captcha_token'] ?? ''), true);
     $parts = is_string($raw) ? explode('|', $raw) : array();
-    if (count($parts) !== 3 || !ctype_digit($parts[0]) || (int) $parts[0] < time()) {
-        return new WP_Error('pa_captcha_expired', '<strong>Keamanan:</strong> Sesi CAPTCHA kedaluwarsa, muat ulang halaman.');
+    if (count($parts) !== 3 || !ctype_digit($parts[0]) || (int) $parts[0] < time() || !preg_match('/^[a-zA-Z0-9_-]{6,64}$/', $parts[1])) {
+        return $reject('pa_captcha_expired', '<strong>Keamanan:</strong> Sesi CAPTCHA kedaluwarsa, muat ulang halaman.');
     }
-    $expected = hash_hmac('sha256', $ans . '|' . $parts[0] . '|' . $parts[1], wp_salt('auth'));
+    $expected = hash_hmac('sha256', $ans . '|' . $parts[0] . '|' . $parts[1] . '|' . $ipHash, wp_salt('auth'));
     if (!hash_equals($expected, $parts[2])) {
         pa_starter_security_log('login-captcha-wrong', sanitize_user((string) $_POST['log']));
-        return new WP_Error('pa_captcha_wrong', '<strong>Keamanan:</strong> Jawaban verifikasi salah.');
+        return $reject('pa_captcha_wrong', '<strong>Keamanan:</strong> Jawaban verifikasi salah.');
     }
+    $usedKey = 'pa_cap_used_' . md5($parts[1] . '|' . $ipHash);
+    if (get_transient($usedKey)) {
+        return $reject('pa_captcha_expired', '<strong>Keamanan:</strong> Sesi CAPTCHA sudah digunakan, muat ulang halaman.');
+    }
+    set_transient($usedKey, 1, 900);
     return $user;
 }, 15);
 
@@ -615,6 +628,26 @@ add_action('wp_login_failed', static function ($username) {
         pa_starter_security_log('login-ratelimit-lock', (string) $username . " ({$fails}x gagal)");
     }
 });
+
+add_filter('send_auth_cookies', static function ($send, $expire = 0, $expiration = 0, $userId = 0, $scheme = '', $token = '') {
+    if (!$send || PHP_SAPI === 'cli' || defined('PA_MFA_COMPLETING')) {
+        return $send;
+    }
+    if ((defined('REST_REQUEST') && REST_REQUEST) || (defined('XMLRPC_REQUEST') && XMLRPC_REQUEST) || wp_doing_ajax() || wp_doing_cron()) {
+        return $send;
+    }
+    $uid = (int) $userId;
+    if ($uid > 0 && !pa_starter_mfa_disabled() && get_user_meta($uid, 'pa_totp_enabled', true) === '1') {
+        $secret = (string) get_user_meta($uid, 'pa_totp_secret', true);
+        if ($secret !== '') {
+            if (class_exists('WP_Session_Tokens') && is_string($token) && $token !== '') {
+                WP_Session_Tokens::get_instance($uid)->destroy($token);
+            }
+            return false;
+        }
+    }
+    return $send;
+}, 10, 6);
 
 add_action('wp_login', static function ($userLogin = '', $user = null) {
     $ipHash = pa_starter_client_ip_hash();
@@ -917,7 +950,7 @@ function pa_starter_handle_mfa_gate(): void {
     $chal  = ($token !== '' && preg_match('/^[a-f0-9]{48}$/', $token)) ? get_transient('pa_mfa_chal_' . $token) : false;
     if (!is_array($chal) || empty($chal['user_id'])) {
         pa_starter_clear_mfa_cookie();
-        wp_safe_redirect(wp_login_url());
+        wp_safe_redirect(home_url('/'));
         exit;
     }
 
@@ -1566,15 +1599,25 @@ function pa_sinova_github_apply_update(): array {
                 'files'        => $backupMap,
             ), false);
         }
+        $rawSettings = get_option('pa_sinova_starter_settings', array());
         $optSnapshot = array(
             'snapshot_at' => gmdate('Y-m-d H:i:s') . ' UTC',
             'from_ver'    => PA_SINOVA_STARTER_VERSION,
             'to_ver'      => (string) $check['latest'],
-            'settings'    => get_option('pa_sinova_starter_settings', array()),
+            'settings'    => $rawSettings,
             'home_blocks' => get_option('pa_sinova_home_blocks', array()),
             'menu_ovr'    => get_option('pa_sinova_menu_overrides', array()),
         );
-        @file_put_contents($backupDir . '/satker-options-snapshot.json', wp_json_encode($optSnapshot, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+        update_option('pa_sinova_last_update_options_snapshot', $optSnapshot, false);
+        $redactedSettings = is_array($rawSettings) ? $rawSettings : array();
+        foreach (array('hmac_secret', 'custom_login_slug', 'turnstile_secret_key', 'simtepa_token') as $secK) {
+            if (!empty($redactedSettings[$secK])) {
+                $redactedSettings[$secK] = '[REDACTED]';
+            }
+        }
+        $optSnapshotSafe = $optSnapshot;
+        $optSnapshotSafe['settings'] = $redactedSettings;
+        @file_put_contents($backupDir . '/satker-options-snapshot.json', wp_json_encode($optSnapshotSafe, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
     }
 
     $written = 0;

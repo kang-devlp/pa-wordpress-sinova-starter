@@ -2271,7 +2271,7 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
 
     if ($type === 'youtube_channel') {
         $ytSrc    = trim((string) ($bCfg['yt_source'] ?? ''));
-        $ytLimit  = max(2, min(12, (int) ($bCfg['limit'] ?? ($bCfg['count'] ?? 6))));
+        $ytLimit  = max(2, min(12, (int) ($bCfg['yt_limit'] ?? ($bCfg['limit'] ?? ($bCfg['count'] ?? 6)))));
         $ytManual = trim((string) ($bCfg['yt_manual'] ?? ''));
         $ytTitle  = $title ?: (string) ($cfg['youtube_section_title'] ?? 'Kanal YouTube & Playlist Satker');
         return pa_ui_safe_shortcode('pa_youtube_playlist', '[pa_youtube_playlist source="' . esc_attr($ytSrc) . '" limit="' . $ytLimit . '" manual="' . esc_attr($ytManual) . '" title="' . esc_attr($ytTitle) . '"]');
@@ -9401,6 +9401,11 @@ html[data-pa-theme="dark"] .pa-stat-src-pill { background: #122a20; border-color
 html[data-pa-theme="dark"] .pa-st-kpi { background: #182c22; border-color: #2f4e3d; }
 html[data-pa-theme="dark"] .pa-st-kpi-lbl,html[data-pa-theme="dark"] .pa-st-hbar-lbl,html[data-pa-theme="dark"] .pa-st-ratio-note,html[data-pa-theme="dark"] .pa-st-legend,html[data-pa-theme="dark"] .pa-spg-dleg div,html[data-pa-theme="dark"] .pa-spg-blbl,html[data-pa-theme="dark"] .pa-st-filter-group label { color: #cbd5e1; }
 html[data-pa-theme="dark"] .pa-st-kpi-val,html[data-pa-theme="dark"] .pa-st-hbar-num,html[data-pa-theme="dark"] .pa-spg-dleg strong,html[data-pa-theme="dark"] .pa-spg-bnum { color: #f8fafc; }
+.pa-spg-title { margin: 0; font-size: 1.2rem; color: #043927; }
+.pa-spg-sub { margin: 3px 0 0; font-size: 12.5px; color: #64748b; }
+html[data-pa-theme="dark"] .pa-spg-title { color: #E5C158; }
+html[data-pa-theme="dark"] .pa-spg-sub { color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-st-kpi.is-slate .pa-st-kpi-val { color: #e2e8f0; }
 html[data-pa-theme="dark"] .pa-st-kpi.is-emerald .pa-st-kpi-val { color: #34d399; }
 html[data-pa-theme="dark"] .pa-st-kpi.is-amber .pa-st-kpi-val { color: #fbbf24; }
 html[data-pa-theme="dark"] .pa-st-kpi.is-teal .pa-st-kpi-val { color: #38bdf8; }
@@ -10549,6 +10554,9 @@ html[data-pa-theme="dark"] .pa-sf-datebadge strong { color: #E5C158; }
 html[data-pa-theme="dark"] .pa-sf-datebadge span { color: #6ee7b7; }
 html[data-pa-theme="dark"] .pa-sf-room,
 html[data-pa-theme="dark"] .pa-sf-pause { background: #1c3126; border-color: #355241; color: #e2e8f0; }
+html[data-pa-theme="dark"] .pa-sf-all,
+html[data-pa-theme="dark"] .pa-sf-live-link { color: #6ee7b7 !important; }
+html[data-pa-theme="dark"] .pa-sf-dot { background: #34d399; }
 
 /* Popup Pengumuman Beranda (Opsional) */
 #pa-promo-popup {
@@ -10570,13 +10578,15 @@ html[data-pa-theme="dark"] .pa-sf-pause { background: #1c3126; border-color: #35
 .pa-promo-body p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; color: #334155; }
 .pa-promo-foot { display: flex; justify-content: flex-end; gap: 10px; }
 .pa-promo-cta { display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 9px; background: #056e4f; color: #ffffff !important; font-size: 13px; font-weight: 700; text-decoration: none !important; }
+html[data-pa-theme="dark"] #pa-promo-popup { background: #14241c; color: #e6f4ee; border-color: rgba(229, 193, 88, 0.55); }
+html[data-pa-theme="dark"] .pa-promo-body p { color: #cbd5e1; }
 <?php
     $cssRaw = (string) ob_get_clean();
     $cssMin = (string) preg_replace('/\/\*[\s\S]*?\*\//', '', $cssRaw);
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.0') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.1') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -12241,7 +12251,7 @@ if ($rvKeyOpt !== '') :
         var nodes = Array.prototype.slice.call(container.querySelectorAll('h1, h2, h3, p, li'));
         var queue = [], startIdx = 0;
         nodes.forEach(function(nd){
-            if(nd.closest('nav, .pa-breadcrumb, #pa-tts-bar, #pa-a11y-wrap')) return;
+            if(nd.closest('nav, .pa-breadcrumb, #pa-tts-bar, #pa-a11y-dock, #pa-a11y-wrap')) return;
             var t = (nd.innerText || nd.textContent || '').replace(/\s+/g, ' ').trim();
             if(t.length < 4) return;
             if(startEl && (nd === startEl || nd.contains(startEl))) startIdx = queue.length;
@@ -12269,7 +12279,7 @@ if ($rvKeyOpt !== '') :
     document.addEventListener('click', function(e){
         if(!ttsState.pickMode) return;
         var tgt = e.target.closest('p, h1, h2, h3, li');
-        if(!tgt || tgt.closest('#pa-a11y-wrap, #pa-tts-bar')) return;
+        if(!tgt || tgt.closest('#pa-a11y-dock, #pa-a11y-wrap, #pa-tts-bar')) return;
         e.preventDefault();
         ttsState.pickMode = false;
         if(btnSpeakPick) btnSpeakPick.setAttribute('aria-pressed', 'false');
@@ -13638,6 +13648,7 @@ if ($rvKeyOpt !== '') :
         }
         var cBtn = document.getElementById('pa-promo-close');
         if(cBtn) cBtn.addEventListener('click', markSeen);
+        pop.addEventListener('close', markSeen);
         pop.addEventListener('click', function(e){ if(e.target === pop) markSeen(); });
     });
 
@@ -13657,7 +13668,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.0') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.1') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';

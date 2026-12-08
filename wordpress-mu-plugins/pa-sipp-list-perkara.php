@@ -932,6 +932,7 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                 [data-pa-theme="dark"] .pa-slp-limit{color:#a7f3d0}
                 [data-pa-theme="dark"] .pa-slp-tbl td{color:#e2e8f0;border-color:#1f3a31}
                 [data-pa-theme="dark"] .pa-slp-tbl tbody tr:nth-child(even){background:#132822}
+                [data-pa-theme="dark"] .pa-slp-tbl tbody tr:hover{background:#1a352c}
                 @media(max-width:680px){[data-pa-theme="dark"] .pa-slp-tbl tbody tr{background:#132822 !important;border-color:#264639}}
             </style>
         <?php endif; ?>

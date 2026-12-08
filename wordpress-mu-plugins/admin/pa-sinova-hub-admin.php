@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.2.0
+ * Version: 3.2.1
  */
 
 defined('ABSPATH') || exit;
@@ -11,7 +11,8 @@ defined('ABSPATH') || exit;
  * Ekspor Bukti Kepatuhan SINOVA (CSV UTF-8 & JSON Audit 3 Pilar).
  */
 add_action('admin_init', static function () {
-    if (empty($_GET['pa_sinova_export']) || !current_user_can('pa_access_sinova_hub')) {
+    $expFmt = isset($_GET['pa_sinova_export']) ? strtolower(sanitize_key((string) $_GET['pa_sinova_export'])) : '';
+    if ($expFmt === '' || $expFmt === 'joomla_snapshot' || !current_user_can('pa_access_sinova_hub')) {
         return;
     }
     $nonce = sanitize_text_field(wp_unslash((string) ($_GET['_wpnonce'] ?? '')));
@@ -1892,11 +1893,25 @@ function pa_sinova_render_admin_page(): void {
                 global $wpdb;
                 $rTable = pa_portal_records_table();
                 $built = pa_sinova_build_record_payload($_POST);
-                if ($editing && ($rid === 0 || !$wpdb->get_var($wpdb->prepare("SELECT id FROM `{$rTable}` WHERE id = %d", $rid)))) {
+                $existingRow = $editing && $rid > 0
+                    ? $wpdb->get_row($wpdb->prepare("SELECT id, record_type, meta_json FROM `{$rTable}` WHERE id = %d", $rid), ARRAY_A)
+                    : null;
+                if ($editing && (empty($existingRow) || empty($existingRow['id']))) {
                     $notice = 'Gagal: Entri data operasional yang ingin diubah tidak ditemukan.';
                 } elseif ($built['error'] !== '') {
                     $notice = $built['error'];
                 } else {
+                    if ($editing && is_array($existingRow)) {
+                        $oldMeta = json_decode((string) ($existingRow['meta_json'] ?? ''), true);
+                        $newMeta = json_decode((string) ($built['data']['meta_json'] ?? ''), true);
+                        if (is_array($oldMeta) && is_array($newMeta)) {
+                            $mergedMeta = array_merge($oldMeta, $newMeta);
+                            if (($built['data']['record_type'] ?? '') === 'statistik' && isset($oldMeta['sisa_lalu'])) {
+                                $mergedMeta['beban'] = max(0, (int) $oldMeta['sisa_lalu']) + max(0, (int) ($newMeta['diterima'] ?? 0));
+                            }
+                            $built['data']['meta_json'] = wp_json_encode($mergedMeta) ?: $built['data']['meta_json'];
+                        }
+                    }
                     $saved = $editing ? $wpdb->update($rTable, $built['data'], array('id' => $rid)) : $wpdb->insert($rTable, $built['data']);
                     if ($saved === false) {
                         $notice = 'Gagal: Data belum tersimpan di database. Coba lagi. Jika berulang, hubungi administrator.';

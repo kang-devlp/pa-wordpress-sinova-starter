@@ -921,6 +921,21 @@ function pa_sinova_split_archive_years(array $allYears, array $yearDocCounts, in
     );
 }
 
+function pa_sinova_build_preview_url(string $url, bool $isPdf = false): string {
+    $clean = trim($url);
+    if ($clean === '') {
+        return '';
+    }
+    if ($isPdf || preg_match('/\.pdf(?:$|\?)/i', $clean)) {
+        return $clean;
+    }
+    if (preg_match('#drive\.google\.com/file/d/([A-Za-z0-9_-]+)#i', $clean, $dm)
+        || preg_match('#drive\.google\.com/open\?id=([A-Za-z0-9_-]+)#i', $clean, $dm)) {
+        return 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
+    }
+    return '';
+}
+
 /**
  * Helper internal merender satu kartu slot periode arsip.
  */
@@ -930,12 +945,7 @@ function pa_sinova_render_doc_slot_item(int $year, string $pKey, array $pInfo, ?
         $isPdf        = (($doc['source_type'] ?? '') === 'wp_pdf');
         $badge        = $isPdf ? 'PDF Resmi' : (stripos($url, 'drive.google.com') !== false ? 'Drive' : 'Tautan');
         $displayTitle = !empty($doc['title']) && !$isMonthly ? (string) $doc['title'] : (string) ($pInfo['label'] ?? $pKey);
-        $previewUrl   = '';
-        if (preg_match('/\.pdf(?:$|\?)/i', $url) || $isPdf) {
-            $previewUrl = $url;
-        } elseif (preg_match('#drive\.google\.com/file/d/([A-Za-z0-9_-]+)#i', $url, $dm) || preg_match('#drive\.google\.com/open\?id=([A-Za-z0-9_-]+)#i', $url, $dm)) {
-            $previewUrl = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
-        }
+        $previewUrl   = pa_sinova_build_preview_url($url, $isPdf);
         $html  = '<div class="pa-sinova-slot-wrap' . ($previewUrl !== '' ? ' has-preview' : '') . '">';
         $html .= '<a href="' . esc_url($url) . '" target="_blank" rel="noopener noreferrer" class="pa-sinova-btn is-filled">';
         $html .= '<span class="pa-sinova-btn-month">' . esc_html($isMonthly ? (string) ($pInfo['label'] ?? $pKey) : $displayTitle) . '</span>';
@@ -1222,9 +1232,15 @@ function pa_sinova_render_year_explorer(int $year, array $subGroups, array $grid
     $sections    = array();
 
     foreach ($subGroups as $sg) {
-        $rowsHtml = '';
-        $sgFilled = 0;
-        foreach ($periods as $pKey => $pInfo) {
+        $rowsHtml    = '';
+        $sgFilled    = 0;
+        $iterPeriods = $periods;
+        foreach ((array) ($grid[$year][$sg] ?? array()) as $pkExtra => $_docEx) {
+            if (!isset($iterPeriods[$pkExtra])) {
+                $iterPeriods[$pkExtra] = array('label' => (string) $pkExtra);
+            }
+        }
+        foreach ($iterPeriods as $pKey => $pInfo) {
             $totalSlots++;
             $doc = $grid[$year][$sg][$pKey] ?? null;
             if (!empty($doc['doc_url'])) {
@@ -1233,12 +1249,17 @@ function pa_sinova_render_year_explorer(int $year, array $subGroups, array $grid
                 $url      = (string) $doc['doc_url'];
                 $docTitle = trim((string) ($doc['title'] ?? '')) ?: ((string) ($pInfo['label'] ?? $pKey));
                 $isFolder = (stripos($url, 'drive.google.com/drive/folders') !== false || stripos($url, '/folders/') !== false);
-                $prevUrl  = pa_sinova_build_preview_url($url);
+                $isPdfDoc = (($doc['source_type'] ?? '') === 'wp_pdf');
+                $prevUrl  = pa_sinova_build_preview_url($url, $isPdfDoc);
                 $dateStr  = '';
                 if (!empty($doc['updated_at'])) {
-                    $ts = strtotime((string) $doc['updated_at']);
-                    if ($ts) {
-                        $dateStr = gmdate('j/n/y', $ts + 7 * 3600);
+                    if (function_exists('mysql2date')) {
+                        $dateStr = (string) mysql2date('j/n/y', (string) $doc['updated_at'], false);
+                    } else {
+                        $ts = strtotime((string) $doc['updated_at']);
+                        if ($ts) {
+                            $dateStr = date('j/n/y', $ts);
+                        }
                     }
                 }
                 $searchText = strtolower($docTitle . ' ' . $sg . ' ' . (string) ($pInfo['label'] ?? ''));
@@ -1694,29 +1715,43 @@ function pa_sinova_hub_emit_assets(): string {
                 root.dataset.paBound = '1';
                 var tabs = root.querySelectorAll('[data-zi-tab]');
                 var panes = root.querySelectorAll('[data-zi-pane]');
+                function activateTab(idx){
+                    var targetIdx = String(idx || '1');
+                    var found = false;
+                    tabs.forEach(function(x){
+                        if (x.getAttribute('data-zi-tab') === targetIdx) found = true;
+                    });
+                    if (!found && tabs.length) targetIdx = tabs[0].getAttribute('data-zi-tab');
+                    tabs.forEach(function(x){
+                        var on = (x.getAttribute('data-zi-tab') === targetIdx);
+                        x.classList.toggle('is-active', on);
+                        x.setAttribute('aria-selected', on ? 'true' : 'false');
+                    });
+                    panes.forEach(function(p){
+                        if(p.getAttribute('data-zi-pane') === targetIdx) p.removeAttribute('hidden');
+                        else p.setAttribute('hidden', 'hidden');
+                    });
+                }
                 tabs.forEach(function(t){
                     t.addEventListener('click', function(){
-                        var idx = t.getAttribute('data-zi-tab');
-                        tabs.forEach(function(x){
-                            var on = (x === t);
-                            x.classList.toggle('is-active', on);
-                            x.setAttribute('aria-selected', on ? 'true' : 'false');
-                        });
-                        panes.forEach(function(p){
-                            if(p.getAttribute('data-zi-pane') === idx) p.removeAttribute('hidden');
-                            else p.setAttribute('hidden', 'hidden');
-                        });
+                        activateTab(t.getAttribute('data-zi-tab'));
                     });
                 });
+                var hm = (window.location.hash || '').match(/^#area-([1-6])$/i);
+                if (hm && hm[1]) activateTab(hm[1]);
                 var yrSel = root.querySelector('[data-zi-year-sel]');
-                if(yrSel){
-                    yrSel.addEventListener('change', function(){
-                        var y = yrSel.value;
-                        root.querySelectorAll('[data-zi-yr-lbl]').forEach(function(el){ el.textContent = y; });
-                        root.querySelectorAll('.pa-exp-row[data-exp-year]').forEach(function(r){
-                            r.style.display = (y === 'all' || r.getAttribute('data-exp-year') === y) ? '' : 'none';
-                        });
+                function applyYr(){
+                    if (!yrSel) return;
+                    var y = yrSel.value;
+                    var yrLbl = (y === 'all') ? 'Semua Tahun' : y;
+                    root.querySelectorAll('[data-zi-yr-lbl]').forEach(function(el){ el.textContent = yrLbl; });
+                    root.querySelectorAll('.pa-exp-row[data-exp-year]').forEach(function(r){
+                        r.style.display = (y === 'all' || r.getAttribute('data-exp-year') === y) ? '' : 'none';
                     });
+                }
+                if(yrSel){
+                    yrSel.addEventListener('change', applyYr);
+                    applyYr();
                 }
             });
             var dlg = document.getElementById('pa-doc-preview-modal');
@@ -1960,9 +1995,18 @@ add_shortcode('pa_sinova_zi_grid', static function ($atts = array()) {
                             $title    = trim((string) ($doc['title'] ?? '')) ?: 'Dokumen Zona Integritas';
                             $yr       = (int) ($doc['year'] ?? 0);
                             $isFolder = (stripos($url, 'drive.google.com/drive/folders') !== false || stripos($url, '/folders/') !== false);
-                            $prevUrl  = function_exists('pa_sinova_build_preview_url') ? pa_sinova_build_preview_url($url) : '';
-                            $ts       = !empty($doc['updated_at']) ? strtotime((string) $doc['updated_at']) : 0;
-                            $dateStr  = $ts ? gmdate('j/n/y', $ts + 7 * 3600) : '';
+                            $prevUrl  = pa_sinova_build_preview_url($url, (($doc['source_type'] ?? '') === 'wp_pdf'));
+                            $dateStr  = '';
+                            if (!empty($doc['updated_at'])) {
+                                if (function_exists('mysql2date')) {
+                                    $dateStr = (string) mysql2date('j/n/y', (string) $doc['updated_at'], false);
+                                } else {
+                                    $ts = strtotime((string) $doc['updated_at']);
+                                    if ($ts) {
+                                        $dateStr = date('j/n/y', $ts);
+                                    }
+                                }
+                            }
                             $out     .= '<div class="pa-exp-row" data-exp-year="' . $yr . '" data-exp-text="' . esc_attr(strtolower($title)) . '">'
                                 . '<a class="pa-exp-link" href="' . esc_url($url) . '" target="_blank" rel="noopener noreferrer">'
                                 . '<span class="pa-exp-ico">' . pa_sinova_explorer_svg_icon($isFolder ? 'folder' : 'file') . '</span>'
@@ -2322,14 +2366,20 @@ function pa_sinova_wp_compliance_report(): array {
                     $strMode = sanitize_key((string) ($cfg['struktur_mode'] ?? 'image'));
                     $strImg  = trim((string) ($cfg['struktur_image_url'] ?? ''));
                     $strHtml = trim((string) ($cfg['struktur_custom_html'] ?? ''));
+                    $strSim  = get_option('pa_sinova_simtepa_struktur_v1', array());
+                    $strSimUrl = trim((string) ($cfg['struktur_simtepa_url'] ?? ''));
+                    $strSimOk = ($strMode === 'simtepa') && ((!empty($strSim['tree']) && is_array($strSim['tree'])) || $strSimUrl !== '');
                     $strOk   = ($strMode === 'image' && $strImg !== '')
                         || ($strMode === 'custom_html' && $strHtml !== '')
-                        || ($strMode === 'auto_pegawai' && (int) ($recStats['pegawai'] ?? 0) > 0);
+                        || ($strMode === 'auto_pegawai' && (int) ($recStats['pegawai'] ?? 0) > 0)
+                        || $strSimOk;
                     $editUrl = admin_url('admin.php?page=pa-sinova-starter&tab=struktur');
                     if ($strOk) {
                         $status = 'lengkap';
                         $pts    = 10;
-                        $note   = 'Bagan struktur organisasi resmi aktif.';
+                        $note   = $strSimOk
+                            ? 'Bagan struktur organisasi tersinkron SIMTEPA aktif.'
+                            : 'Bagan struktur organisasi resmi aktif.';
                     } else {
                         $status = 'perhatian';
                         $pts    = 5;
@@ -2341,7 +2391,14 @@ function pa_sinova_wp_compliance_report(): array {
                         trim((string) ($cfg['yurisdiksi_map_url'] ?? '')) !== ''
                         || trim((string) ($cfg['yurisdiksi_map_image_url'] ?? '')) !== ''
                     );
-                    if ($recCnt > 0 || $hasYurMap) {
+                    $statResolved = ($recType === 'statistik' && function_exists('pa_portal_resolve_statistik_data'))
+                        ? pa_portal_resolve_statistik_data()
+                        : array();
+                    $hasStatAlt = ($recType === 'statistik') && (
+                        (!empty($statResolved['rows']) && is_array($statResolved['rows']))
+                        || (($statResolved['mode'] ?? '') === 'iframe' && !empty($statResolved['iframe_url']))
+                    );
+                    if ($recCnt > 0 || $hasYurMap || $hasStatAlt) {
                         $status   = 'lengkap';
                         $pts      = 10;
                         $sippPush    = ($recType === 'jadwal') ? (string) get_option('pa_sipp_last_push_at', '') : '';
@@ -2355,6 +2412,12 @@ function pa_sinova_wp_compliance_report(): array {
                             $note = "Dikirim otomatis dari SIPP ({$recCnt} entri · terakhir {$sippPush}).";
                         } elseif ($simtepaOk) {
                             $note = "Tersinkron SIMTEPA/SIKEP ({$recCnt} pegawai · terakhir {$simtepaStat['synced_at']}).";
+                        } elseif ($hasStatAlt && $recCnt === 0) {
+                            $srcModeLbl = (($statResolved['mode'] ?? '') === 'iframe') ? 'Embed Iframe' : 'Auto-Sync SIPP Web';
+                            $statCntAlt = is_array($statResolved['rows'] ?? null) ? count($statResolved['rows']) : 0;
+                            $note = $statCntAlt > 0
+                                ? "Statistik perkara aktif lewat {$srcModeLbl} ({$statCntAlt} bulan)."
+                                : "Statistik perkara aktif lewat {$srcModeLbl}.";
                         } elseif ($recType === 'yurisdiksi') {
                             $note = $recCnt > 0
                                 ? "Wilayah yurisdiksi aktif ({$recCnt} wilayah terpublikasi" . ($hasYurMap ? ' + peta' : '') . ').'
@@ -2539,9 +2602,23 @@ function pa_sinova_full_audit_report(): array {
     $frontNoDead = ($frontPost instanceof WP_Post)
         ? (stripos((string) $frontPost->post_content, '#ganti-link-area-') === false)
         : true;
+    $ziHubAreas  = array();
+    $ziCatalog   = function_exists('pa_sinova_zi_structure_catalog') ? pa_sinova_zi_structure_catalog() : array();
+    pa_sinova_ensure_table();
+    global $wpdb;
+    $zDocTable   = pa_sinova_table_name();
+    $ziHubGroups = $wpdb->get_col("SELECT DISTINCT UPPER(sub_group) FROM `{$zDocTable}` WHERE page_slug = 'zona-integritas' AND status = 'published'");
+    if (is_array($ziHubGroups)) {
+        foreach ($ziHubGroups as $zg) {
+            $ziHubAreas[strtoupper(trim((string) $zg))] = true;
+        }
+    }
     $hasZiLinks  = true;
     for ($zi = 1; $zi <= 6; $zi++) {
-        if (trim((string) ($cfg['zi_area_' . $zi . '_url'] ?? '')) === '') {
+        $hasExtZi = trim((string) ($cfg['zi_area_' . $zi . '_url'] ?? '')) !== '';
+        $sgKeyZi  = strtoupper((string) ($ziCatalog[$zi]['sub_group'] ?? ''));
+        $hasHubZi = ($sgKeyZi !== '' && isset($ziHubAreas[$sgKeyZi]));
+        if (!$hasExtZi && !$hasHubZi) {
             $hasZiLinks = false;
             break;
         }

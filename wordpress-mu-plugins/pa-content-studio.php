@@ -36,7 +36,9 @@ if (!function_exists('pa_sinova_cs_get_settings')) {
 
 if (!function_exists('pa_sinova_cs_sanitize_css')) {
     function pa_sinova_cs_sanitize_css(string $css): string {
-        $css = str_ireplace(array('</style', '<script', '</script', '<?php', '<?='), '', $css);
+        $css = (string) preg_replace('/[<>]/', '', $css);
+        $css = (string) preg_replace('/\b(?:expression|javascript|vbscript)\s*(?:\(|:)/i', '', $css);
+        $css = (string) preg_replace('/@import\b/i', '', $css);
         return trim($css);
     }
 }
