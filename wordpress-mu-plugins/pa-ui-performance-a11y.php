@@ -279,7 +279,7 @@ function pa_sinova_optimize_local_image_url(string $url, int $maxW = 760, int $q
  *
  * @param bool $allowFetch Hanya lakukan pengunduhan saat true (misal saat refresh cron), false pada render publik (cache-hit saja).
  */
-function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 640, int $quality = 78, bool $allowFetch = false): string {
+function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 640, int $quality = 78, bool $allowFetch = false, int $maxPerRun = 18): string {
     $url = trim($url);
     if ($url === '' || !preg_match('#^https?://#i', $url)) {
         return $url;
@@ -316,28 +316,34 @@ function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 6
     $imgDir  = rtrim(WP_CONTENT_DIR, '/\\') . '/cache/pa-img';
     $dest    = $imgDir . '/' . $hash;
 
+    $cachedLocalUrl = '';
     if (is_file($dest)) {
         $cachedSz = (int) @filesize($dest);
         $mtime    = (int) @filemtime($dest);
-        if ($cachedSz > 0 && ($mtime <= 0 || (time() - $mtime) < 30 * 86400)) {
-            $sch      = pa_sinova_preferred_url_scheme();
-            $localUrl = content_url('/cache/pa-img/' . $hash);
-            return function_exists('set_url_scheme') ? set_url_scheme($localUrl, $sch) : $localUrl;
+        if ($cachedSz > 0) {
+            $sch            = pa_sinova_preferred_url_scheme();
+            $localUrl       = content_url('/cache/pa-img/' . $hash);
+            $cachedLocalUrl = function_exists('set_url_scheme') ? set_url_scheme($localUrl, $sch) : $localUrl;
+            // Saat tampilan publik atau usia cache < 30 hari, utamakan salinan WebP lokal agar tahan gangguan sumber luar.
+            if (!$allowFetch || $mtime <= 0 || (time() - $mtime) < 30 * 86400) {
+                return $cachedLocalUrl;
+            }
         }
     }
 
     if (!$allowFetch || !function_exists('imagewebp') || !function_exists('imagecreatefromstring') || !function_exists('pa_portal_ssrf_safe_get')) {
-        return $url;
+        return $cachedLocalUrl !== '' ? $cachedLocalUrl : $url;
     }
 
     $failKey = 'pa_extimg_fail_' . md5($cleanUrl);
     if (function_exists('get_transient') && get_transient($failKey)) {
-        return $url;
+        return $cachedLocalUrl !== '' ? $cachedLocalUrl : $url;
     }
 
     static $remoteCount = 0;
-    if ($remoteCount >= 18) {
-        return $url;
+    $maxLimit = max(1, min(200, $maxPerRun));
+    if ($remoteCount >= $maxLimit) {
+        return $cachedLocalUrl !== '' ? $cachedLocalUrl : $url;
     }
 
     $resp = pa_portal_ssrf_safe_get(
@@ -351,7 +357,7 @@ function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 6
         if (function_exists('set_transient')) {
             set_transient($failKey, 1, 6 * 3600);
         }
-        return $url;
+        return $cachedLocalUrl !== '' ? $cachedLocalUrl : $url;
     }
 
     $body = $resp['body'];
@@ -360,7 +366,7 @@ function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 6
         if (function_exists('set_transient')) {
             set_transient($failKey, 1, 6 * 3600);
         }
-        return $url;
+        return $cachedLocalUrl !== '' ? $cachedLocalUrl : $url;
     }
 
     $isMagicImage = (
@@ -374,7 +380,7 @@ function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 6
         if (function_exists('set_transient')) {
             set_transient($failKey, 1, 6 * 3600);
         }
-        return $url;
+        return $cachedLocalUrl !== '' ? $cachedLocalUrl : $url;
     }
 
     $remoteCount++;
@@ -491,6 +497,10 @@ add_filter('body_class', static function ($classes) {
     $classes[] = 'pa-nav-style-' . $navStyle;
     if ((string) ($cfg['custom_color_mode'] ?? '0') === '1') {
         $classes[] = 'pa-custom-colors';
+    }
+    $hdrTopStyle = sanitize_key((string) ($cfg['header_top_style'] ?? 'emerald'));
+    if ($hdrTopStyle === 'white_auto_dark') {
+        $classes[] = 'pa-hdr-top-white';
     }
     return $classes;
 });
@@ -983,6 +993,7 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
         'default_tab' => (string) ($cfg['home_schedule_default_tab'] ?? 'auto'),
         'position'    => (string) ($cfg['home_schedule_position'] ?? 'after_hero'),
         'fit_mode'    => 'auto',
+        'style'       => (string) ($cfg['schedule_style'] ?? 'classic'),
     ), $atts, 'pa_sinova_schedule_dashboard');
 
     $rawUrl   = trim((string) $cfgAtts['url']);
@@ -1052,6 +1063,108 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
     $showAgendaTab = (!$hasSipp || $defTabReq === 'agenda');
     $uid           = 'pa-sched-' . substr(md5($embedUrl . $displayHeading . (string) $totalH), 0, 6);
     $isBelowFold   = in_array((string) $cfgAtts['position'], array('after_services', 'after_welcome'), true);
+    $schedStyle    = sanitize_key((string) ($cfgAtts['style'] ?? 'classic'));
+    if ($schedStyle === 'clean_feed') {
+        $monShort = array(1 => 'JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES');
+        try {
+            $nowDt = new DateTimeImmutable('now', new DateTimeZone($tzIdSched));
+            $dayN  = $nowDt->format('d');
+            $monS  = $monShort[(int) $nowDt->format('n')] ?? strtoupper($nowDt->format('M'));
+        } catch (\Throwable $e) {
+            $dayN = wp_date('d');
+            $monS = strtoupper(wp_date('M'));
+        }
+        $rowsList   = array_slice($hearings, 0, 24);
+        $shouldLoop = count($rowsList) >= 4;
+        $loopDur    = max(14, min(48, count($rowsList) * 4));
+        ob_start();
+        ?>
+        <section class="pa-section-block pa-sched-feed-card<?php echo $isBelowFold ? ' pa-sched-below-fold' : ''; ?>" data-pa-sched-feed aria-label="Jadwal Sidang Hari Ini">
+            <header class="pa-sf-head">
+                <div class="pa-sf-head-l">
+                    <span class="pa-sf-ico" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M8 14h4M8 18h7"/></svg>
+                    </span>
+                    <h2 class="pa-sf-title"><?php echo esc_html($displayHeading !== 'Jadwal Sidang' ? $displayHeading : 'Jadwal Sidang Hari Ini'); ?></h2>
+                    <span class="pa-sf-count"><?php echo (int) $totalH; ?></span>
+                </div>
+                <div class="pa-sf-head-r">
+                    <span class="pa-sf-date-lbl"><?php echo esc_html($todayLabel); ?></span>
+                    <?php if ($hasSipp) : ?>
+                        <a class="pa-sf-live-link" href="<?php echo esc_url($embedUrl); ?>" target="_blank" rel="noopener noreferrer">Layar Live ↗</a>
+                    <?php endif; ?>
+                </div>
+            </header>
+
+            <?php if (!empty($rowsList)) : ?>
+                <div class="pa-sf-viewport" style="--pa-sf-dur:<?php echo (int) $loopDur; ?>s;">
+                    <div class="pa-sf-track<?php echo $shouldLoop ? ' is-animated' : ''; ?>">
+                        <?php
+                        $passes = $shouldLoop ? 2 : 1;
+                        for ($pass = 0; $pass < $passes; $pass++) :
+                            foreach ($rowsList as $hr) :
+                                $meta    = isset($hr['meta_json']) ? json_decode((string) $hr['meta_json'], true) : array();
+                                $meta    = is_array($meta) ? $meta : array();
+                                $nomor   = trim((string) ($hr['title'] ?? '-')) ?: '-';
+                                $agendaT = trim((string) ($hr['subtitle'] ?? 'Persidangan')) ?: 'Persidangan';
+                                $ruang   = trim((string) ($hr['category'] ?? 'Ruang Sidang')) ?: 'Ruang Sidang';
+                                $jenis   = trim((string) ($meta['jenis'] ?? ($meta['klasifikasi'] ?? '')));
+                                if ($jenis === '') {
+                                    if (stripos($nomor, 'Pdt.P') !== false) {
+                                        $jenis = 'Perkara Permohonan';
+                                    } elseif (stripos($nomor, 'Pdt.G') !== false) {
+                                        $jenis = 'Perkara Gugatan';
+                                    } elseif (!empty($meta['jam'])) {
+                                        $jenis = (string) $meta['jam'];
+                                    } else {
+                                        $jenis = 'Sidang Terjadwal';
+                                    }
+                                }
+                                $evD = $dayN;
+                                $evM = $monS;
+                                $rawDt = trim((string) ($hr['event_date'] ?? ''));
+                                if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $rawDt, $dm)) {
+                                    $evD = $dm[3];
+                                    $evM = $monShort[(int) $dm[2]] ?? $monS;
+                                }
+                        ?>
+                            <div class="pa-sf-row"<?php echo $pass > 0 ? ' aria-hidden="true"' : ''; ?>>
+                                <div class="pa-sf-datebadge">
+                                    <strong><?php echo esc_html($evD); ?></strong>
+                                    <span><?php echo esc_html($evM); ?></span>
+                                </div>
+                                <div class="pa-sf-main">
+                                    <div class="pa-sf-main-top">
+                                        <strong class="pa-sf-case"><?php echo esc_html($nomor); ?></strong>
+                                        <span class="pa-sf-kind"><?php echo esc_html($jenis); ?></span>
+                                    </div>
+                                    <p class="pa-sf-agenda"><?php echo esc_html($agendaT); ?></p>
+                                </div>
+                                <span class="pa-sf-room"><?php echo esc_html($ruang); ?></span>
+                            </div>
+                        <?php
+                            endforeach;
+                        endfor;
+                        ?>
+                    </div>
+                </div>
+            <?php else : ?>
+                <div class="pa-sf-empty">Belum ada jadwal persidangan terjadwal pada hari ini. Cek agenda melalui halaman <a href="<?php echo esc_url($agendaUrl); ?>">Semua Jadwal Sidang</a>.</div>
+            <?php endif; ?>
+
+            <footer class="pa-sf-foot">
+                <a class="pa-sf-all" href="<?php echo esc_url($agendaUrl); ?>">
+                    <span class="pa-sf-dot" aria-hidden="true"></span>
+                    Semua Jadwal Sidang →
+                </a>
+                <?php if ($shouldLoop) : ?>
+                    <button type="button" class="pa-sf-pause" data-pa-sf-toggle aria-pressed="false">Jeda</button>
+                <?php endif; ?>
+            </footer>
+        </section>
+        <?php
+        return (string) ob_get_clean();
+    }
 
     ob_start();
     ?>
@@ -1171,6 +1284,79 @@ function pa_sinova_render_sipp_slide_section(array $atts = array()): string {
     return pa_sinova_render_schedule_dashboard($atts);
 }
 add_shortcode('pa_sinova_sipp_slide', 'pa_sinova_render_sipp_slide_section');
+
+function pa_sinova_clean_civic_icon(string $key): string {
+    $map = array(
+        'bar_chart'     => '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true" focusable="false"><rect x="4" y="5" width="28" height="24" rx="5" fill="#ecfdf5" stroke="#056e4f" stroke-width="1.8"/><rect x="10" y="18" width="4" height="6" rx="1" fill="#056e4f"/><rect x="16" y="13" width="4" height="11" rx="1" fill="#d99316"/><rect x="22" y="10" width="4" height="14" rx="1" fill="#0f766e"/></svg>',
+        'search_doc'    => '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true" focusable="false"><path d="M8 5h12l6 6v19a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="#f0fdf9" stroke="#056e4f" stroke-width="1.8"/><path d="M20 5v6h6" stroke="#056e4f" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 13h7M10 17h5" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round"/><circle cx="20.5" cy="21.5" r="5" fill="#fffbeb" stroke="#d99316" stroke-width="2"/><path d="M24.2 25.2l3.8 3.8" stroke="#d99316" stroke-width="2.2" stroke-linecap="round"/></svg>',
+        'ecourt_screen' => '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true" focusable="false"><rect x="4" y="6" width="28" height="19" rx="3" fill="#ecfdf5" stroke="#056e4f" stroke-width="1.8"/><path d="M13 29h10M18 25v4" stroke="#056e4f" stroke-width="1.8" stroke-linecap="round"/><rect x="9" y="11" width="6" height="9" rx="1" fill="#ffffff" stroke="#0f766e" stroke-width="1.3"/><path d="M11 14h2M11 17h2" stroke="#d99316" stroke-width="1.6" stroke-linecap="round"/><path d="M19 13h8M19 16.5h6M19 20h4" stroke="#056e4f" stroke-width="1.7" stroke-linecap="round"/></svg>',
+        'gavel_doc'     => '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true" focusable="false"><rect x="7" y="9" width="18" height="21" rx="2.5" fill="#f0fdf9" stroke="#056e4f" stroke-width="1.8"/><path d="M11 16h10M11 20h10M11 24h6" stroke="#0f766e" stroke-width="1.6" stroke-linecap="round"/><path d="M21 5l6 6-3.2 3.2-6-6L21 5z" fill="#fbbf24" stroke="#92400e" stroke-width="1.5" stroke-linejoin="round"/><path d="M25.5 11.5l5 5" stroke="#92400e" stroke-width="2.2" stroke-linecap="round"/></svg>',
+        'banknote_coin' => '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true" focusable="false"><rect x="4" y="9" width="24" height="16" rx="3" fill="#ecfdf5" stroke="#056e4f" stroke-width="1.8"/><circle cx="15" cy="17" r="3.5" fill="#ffffff" stroke="#056e4f" stroke-width="1.6"/><circle cx="27" cy="24" r="5.5" fill="#f59e0b" stroke="#92400e" stroke-width="1.5"/><path d="M27 21.5v5M25 24h4" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/></svg>',
+        'checklist_doc' => '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true" focusable="false"><rect x="7" y="6" width="22" height="25" rx="3" fill="#f8fafc" stroke="#056e4f" stroke-width="1.8"/><rect x="13" y="3.5" width="10" height="4.5" rx="1.5" fill="#fbbf24" stroke="#056e4f" stroke-width="1.4"/><path d="M11.5 14.5l1.6 1.6 3-3M18.5 14.5h6M11.5 20.5l1.6 1.6 3-3M18.5 20.5h6M11.5 26h5" stroke="#056e4f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        'eac_badge'     => '<svg viewBox="0 0 42 36" fill="none" aria-hidden="true" focusable="false"><rect x="1" y="4" width="40" height="28" rx="7" fill="#f8fafc" stroke="#d5e6dc" stroke-width="1.2"/><text x="7.5" y="24" font-family="system-ui,sans-serif" font-weight="900" font-size="14" fill="#eab308">E</text><text x="15.5" y="24" font-family="system-ui,sans-serif" font-weight="900" font-size="15" fill="#047857">AC</text></svg>',
+        'siwas_badge'   => '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true" focusable="false"><circle cx="18" cy="18" r="15" fill="#eab308" stroke="#047857" stroke-width="2.2"/><circle cx="18" cy="18" r="10.5" fill="#047857"/><text x="18" y="20.5" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="6.4" letter-spacing="0.4" fill="#fef08a">SIWAS</text></svg>',
+    );
+    $aliases = array(
+        'calendar' => 'bar_chart',
+        'monitor'  => 'ecourt_screen',
+        'book'     => 'gavel_doc',
+        'check'    => 'checklist_doc',
+        'coin'     => 'banknote_coin',
+        'bell'     => 'search_doc',
+        'users'    => 'eac_badge',
+        'message'  => 'siwas_badge',
+    );
+    $resolved = $map[$key] ?? ($map[$aliases[$key] ?? ''] ?? $map['checklist_doc']);
+    return $resolved;
+}
+
+function pa_sinova_render_services_clean_civic(array $svcItems, string $title, string $svcSub, callable $u): string {
+    $rawLower = strtolower(trim($title));
+    $heading  = ($title === '' || $rawLower === 'layanan peradilan & informasi perkara' || $rawLower === 'pintasan layanan utama')
+        ? ''
+        : $title;
+    ob_start();
+    ?>
+    <section class="pa-section-block pa-svc-clean-civic" aria-label="<?php echo esc_attr($title ?: 'Layanan Utama'); ?>">
+        <?php if ($heading !== '') : ?>
+            <div class="pa-scc-head">
+                <h2><?php echo esc_html($heading); ?></h2>
+                <?php if ($svcSub !== '') : ?><p><?php echo esc_html($svcSub); ?></p><?php endif; ?>
+            </div>
+        <?php endif; ?>
+        <div class="pa-scc-grid">
+            <?php foreach (array_slice($svcItems, 0, 8) as $it) :
+                if (!is_array($it)) {
+                    continue;
+                }
+                $itUrlRaw = trim((string) ($it['url'] ?? ''));
+                $itSlug   = sanitize_key((string) ($it['slug'] ?? ''));
+                $itHref   = ($itUrlRaw !== '' && $itUrlRaw !== '#') ? $itUrlRaw : ($itSlug !== '' ? (string) $u($itSlug) : '#');
+                $itTitle  = trim((string) ($it['title'] ?? 'Layanan'));
+                $itTip    = trim((string) ($it['tip'] ?? '')) ?: trim((string) ($it['badge'] ?? 'Informasi resmi'));
+                $itImg    = esc_url_raw(trim((string) ($it['image_url'] ?? '')), array('http', 'https'));
+                $itIcoKey = sanitize_key((string) ($it['icon_key'] ?? 'checklist_doc'));
+                $itBlank  = !empty($it['new_tab']);
+            ?>
+                <a class="pa-scc-card" href="<?php echo esc_url($itHref); ?>"<?php echo $itBlank ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
+                    <span class="pa-scc-icon" aria-hidden="true">
+                        <?php if ($itImg !== '') : ?>
+                            <img src="<?php echo esc_url($itImg); ?>" alt="" loading="lazy" decoding="async">
+                        <?php else : ?>
+                            <?php echo pa_sinova_clean_civic_icon($itIcoKey); ?>
+                        <?php endif; ?>
+                    </span>
+                    <span class="pa-scc-text">
+                        <strong><?php echo esc_html($itTitle); ?></strong>
+                        <small><?php echo esc_html($itTip); ?></small>
+                    </span>
+                </a>
+            <?php endforeach; ?>
+        </div>
+    </section>
+    <?php
+    return (string) ob_get_clean();
+}
 
 function pa_sinova_registry_svg_icon(string $key): string {
     $svgs = array(
@@ -1807,6 +1993,9 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         if ($svcStyle === 'civic_ledger') {
             return pa_sinova_render_services_civic_ledger($svcItems, $title, $svcSub, $u);
         }
+        if ($svcStyle === 'clean_civic') {
+            return pa_sinova_render_services_clean_civic($svcItems, $title, $svcSub, $u);
+        }
         $inlineDesc = in_array($svcStyle, array('emerald_band', 'editorial_list'), true);
         ob_start();
         ?>
@@ -1847,10 +2036,11 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     }
 
     if ($type === 'schedule') {
-        $embedU = !empty($bCfg['embed_url']) ? (string) $bCfg['embed_url'] : (string) ($cfg['sipp_slide_url'] ?? '');
-        $defT   = !empty($bCfg['default_tab']) ? (string) $bCfg['default_tab'] : (string) ($cfg['home_schedule_default_tab'] ?? 'auto');
-        $hPx    = !empty($bCfg['height']) ? (int) $bCfg['height'] : 480;
-        $fitM   = !empty($bCfg['fit_mode']) ? (string) $bCfg['fit_mode'] : 'auto';
+        $embedU   = !empty($bCfg['embed_url']) ? (string) $bCfg['embed_url'] : (string) ($cfg['sipp_slide_url'] ?? '');
+        $defT     = !empty($bCfg['default_tab']) ? (string) $bCfg['default_tab'] : (string) ($cfg['home_schedule_default_tab'] ?? 'auto');
+        $hPx      = !empty($bCfg['height']) ? (int) $bCfg['height'] : 480;
+        $fitM     = !empty($bCfg['fit_mode']) ? (string) $bCfg['fit_mode'] : 'auto';
+        $schStyle = !empty($bCfg['schedule_style']) ? (string) $bCfg['schedule_style'] : (string) ($cfg['schedule_style'] ?? 'classic');
         return pa_sinova_render_schedule_dashboard(array(
             'url'         => $embedU,
             'title'       => $title ?: 'Jadwal Sidang',
@@ -1858,11 +2048,16 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
             'default_tab' => $defT,
             'position'    => ($y <= 2) ? 'after_hero' : 'after_services',
             'fit_mode'    => $fitM,
+            'style'       => $schStyle,
         ));
     }
 
     if ($type === 'stats') {
-        return function_exists('pa_portal_render_stats_widget') ? pa_portal_render_stats_widget($title ?: 'Statistik Perkara') : '';
+        return function_exists('pa_portal_render_stats_widget') ? pa_portal_render_stats_widget($title ?: 'Statistik Perkara', $w) : '';
+    }
+
+    if ($type === 'statistik_pegawai') {
+        return pa_ui_safe_shortcode('pa_statistik_pegawai', '[pa_statistik_pegawai]');
     }
 
     if ($type === 'announcements') {
@@ -4987,14 +5182,21 @@ body.pa-sinova-classic-shell:not(.home) .entry-content[data-ast-blocks-layout] >
 body.pa-sinova-classic-shell:not(.home) .entry-content[data-ast-blocks-layout] > .pa-inner-layout,
 body.pa-sinova-classic-shell:not(.home) .entry-content > .pa-breadcrumb,
 body.pa-sinova-classic-shell:not(.home) .entry-content > .pa-side-nav-mobile,
-body.pa-sinova-classic-shell:not(.home) .entry-content > .pa-inner-layout,
-body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-breadcrumb,
-body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-side-nav-mobile,
-body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-inner-layout {
+body.pa-sinova-classic-shell:not(.home) .entry-content > .pa-inner-layout {
     max-width: 100% !important;
     width: 100% !important;
     margin-left: 0 !important;
     margin-right: 0 !important;
+    box-sizing: border-box;
+}
+body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-breadcrumb,
+body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-side-nav-mobile,
+body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-inner-layout {
+    max-width: 1200px !important;
+    width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    padding-inline: 16px;
     box-sizing: border-box;
 }
 body.pa-sinova-classic-shell.ast-narrow-container:not(.home):has(.pa-inner-layout) {
@@ -8547,8 +8749,22 @@ html[data-pa-theme="dark"] .pa-cmdk-foot kbd { background: #182a20; border-color
 }
 .pa-pegawai-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 18px;
+}
+.pa-inner-layout .pa-pegawai-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 1120px) {
+    .pa-pegawai-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 680px) {
+    .pa-pegawai-grid,
+    .pa-inner-layout .pa-pegawai-grid {
+        grid-template-columns: 1fr;
+    }
 }
 .pa-pegawai-card {
     container: pegcard / inline-size;
@@ -9105,6 +9321,94 @@ html[data-pa-theme="dark"] .pa-cmdk-foot kbd { background: #182a20; border-color
 .pa-stat-bd-lbl span { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .pa-stat-bd-lbl strong { font-weight: 800; color: var(--pa-green-dark, #043927); white-space: nowrap; }
 .pa-stat-bd-lbl small { font-weight: 600; color: #64748b; }
+/* Statistik Perkara & Statistik Pegawai Analytics Dashboards (v3.2.0) */
+.pa-st-dash { display: flex; flex-direction: column; gap: 18px; text-align: left; }
+.pa-st-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.pa-st-filter-group { display: flex; flex-direction: column; gap: 4px; }
+.pa-st-filter-group label { font-size: 11.5px; font-weight: 700; color: #475569; }
+.pa-st-select { min-width: 140px; padding: 7px 12px !important; border-radius: 10px !important; border: 1px solid #cbd5e1 !important; background: #ffffff !important; font-size: 13px !important; font-weight: 700 !important; color: #0f172a !important; }
+.pa-stat-src-pill { margin-left: auto; padding: 5px 12px; border-radius: 999px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #043927; font-size: 11.5px; font-weight: 800; }
+.pa-stat-if-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.pa-st-panel { background: var(--pa-surface, #ffffff); border: 1px solid #d7e5de; border-radius: 16px; padding: 18px 20px; box-shadow: 0 6px 20px -14px rgba(2, 44, 34, 0.14); }
+.pa-st-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.pa-st-panel-head h3 { margin: 0 !important; font-size: 15.5px !important; font-weight: 800 !important; color: #0f172a !important; }
+.pa-st-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+@media (max-width: 960px) { .pa-st-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 540px) { .pa-st-kpis { grid-template-columns: 1fr; } }
+.pa-st-kpi { position: relative; padding: 14px 16px; border-radius: 12px; background: #fafcfb; border: 1px solid #e2ece7; border-top: 3px solid #056e4f; display: flex; flex-direction: column; gap: 4px; }
+.pa-st-kpi.is-slate { border-top-color: #64748b; }
+.pa-st-kpi.is-emerald { border-top-color: #056e4f; }
+.pa-st-kpi.is-amber { border-top-color: #d99316; }
+.pa-st-kpi.is-teal { border-top-color: #1d8496; }
+.pa-st-kpi.is-terra { border-top-color: #b5453a; }
+.pa-st-kpi-idx { position: absolute; top: 10px; right: 12px; font-size: 11px; font-weight: 700; color: #94a3b8; }
+.pa-st-kpi-lbl { font-size: 12px; font-weight: 700; color: #475569; padding-right: 14px; }
+.pa-st-kpi-val { font-size: 24px; font-weight: 900; line-height: 1.15; font-variant-numeric: tabular-nums; color: #0f172a; }
+.pa-st-kpi.is-slate .pa-st-kpi-val { color: #334155; }
+.pa-st-kpi.is-emerald .pa-st-kpi-val { color: #056e4f; }
+.pa-st-kpi.is-amber .pa-st-kpi-val { color: #c77c09; }
+.pa-st-kpi.is-teal .pa-st-kpi-val { color: #166a78; }
+.pa-st-kpi.is-terra .pa-st-kpi-val { color: #b5453a; }
+.pa-st-kpi-sub { font-size: 11px; color: #64748b; font-weight: 600; }
+.pa-st-hbars { display: flex; flex-direction: column; gap: 11px; }
+.pa-st-hbar-row { display: grid; grid-template-columns: 165px minmax(0, 1fr) 64px; align-items: center; gap: 12px; }
+@media (max-width: 600px) { .pa-st-hbar-row { grid-template-columns: 120px minmax(0, 1fr) 52px; gap: 8px; } }
+.pa-st-hbar-lbl { font-size: 12.5px; font-weight: 600; color: #334155; }
+.pa-st-hbar-track { height: 11px; border-radius: 999px; background: #eef4f1; overflow: hidden; }
+.pa-st-hbar-track span { display: block; height: 100%; border-radius: 999px; transition: width 0.35s ease; }
+.pa-st-hbar-track span.is-slate { background: #64748b; }
+.pa-st-hbar-track span.is-emerald { background: #056e4f; }
+.pa-st-hbar-track span.is-amber { background: #d99316; }
+.pa-st-hbar-track span.is-teal { background: #1d8496; }
+.pa-st-hbar-track span.is-terra { background: #b5453a; }
+.pa-st-hbar-num { font-size: 13px; font-weight: 800; color: #0f172a; text-align: right; font-variant-numeric: tabular-nums; }
+.pa-st-ratio-note { margin: 14px 0 0; font-size: 12.5px; color: #475569; }
+.pa-st-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 12px; font-weight: 600; color: #475569; }
+.pa-st-leg { display: inline-flex; align-items: center; gap: 6px; }
+.pa-st-leg[hidden] { display: none !important; }
+.pa-st-leg i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.pa-st-leg i.is-emerald { background: #056e4f; }
+.pa-st-leg i.is-amber { background: #d99316; }
+.pa-st-leg i.is-teal { background: #1d8496; }
+.pa-st-leg i.is-line-terra { height: 3px; width: 14px; border-radius: 999px; background: #b5453a; }
+.pa-st-svg-wrap { width: 100%; overflow-x: auto; }
+.pa-st-svg { width: 100%; height: auto; min-width: 520px; display: block; }
+.pa-st-gridline { stroke: #e2e8f0; stroke-dasharray: 4 4; stroke-width: 1; }
+.pa-st-axis-lbl { font-size: 11px; fill: #64748b; font-weight: 600; }
+.pa-st-table-acc { border: 1px solid #d7e5de; border-radius: 14px; padding: 12px 16px; background: #ffffff; }
+.pa-st-table-acc summary { cursor: pointer; font-size: 13.5px; font-weight: 800; color: #043927; }
+.pa-spg-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.pa-spg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+@media (max-width: 780px) { .pa-spg-grid { grid-template-columns: 1fr; } }
+.pa-spg-card { background: var(--pa-surface, #ffffff); border: 1px solid #d7e5de; border-top: 3px solid #056e4f; border-radius: 14px; padding: 16px 18px; }
+.pa-spg-card h3 { margin: 0 0 12px !important; font-size: 14.5px !important; font-weight: 800 !important; color: #043927 !important; }
+.pa-spg-donut-wrap { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.pa-spg-donut { width: 110px; height: 110px; color: #043927; flex-shrink: 0; }
+.pa-spg-dleg { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 140px; }
+.pa-spg-dleg div { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; }
+.pa-spg-dleg i { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+.pa-spg-dleg strong { margin-left: auto; color: #0f172a; font-variant-numeric: tabular-nums; }
+.pa-spg-bars { display: flex; flex-direction: column; gap: 9px; }
+.pa-spg-brow { display: grid; grid-template-columns: 92px minmax(0, 1fr) 40px; align-items: center; gap: 10px; }
+.pa-spg-blbl { font-size: 12.5px; font-weight: 700; color: #334155; }
+.pa-spg-btrack { height: 10px; border-radius: 999px; background: #eef4f1; overflow: hidden; }
+.pa-spg-btrack span { display: block; height: 100%; border-radius: 999px; }
+.pa-spg-bnum { text-align: right; font-size: 12.5px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+html[data-pa-theme="dark"] .pa-st-panel,html[data-pa-theme="dark"] .pa-st-table-acc,html[data-pa-theme="dark"] .pa-spg-card { background: #14241c; border-color: #2f4e3d; color: #e6f4ee; }
+html[data-pa-theme="dark"] .pa-st-panel-head h3,html[data-pa-theme="dark"] .pa-spg-card h3,html[data-pa-theme="dark"] .pa-st-table-acc summary { color: #E5C158 !important; }
+html[data-pa-theme="dark"] .pa-st-select { background: #101e17 !important; border-color: #355241 !important; color: #e6f4ee !important; }
+html[data-pa-theme="dark"] .pa-stat-src-pill { background: #122a20; border-color: #2c5b43; color: #6ee7b7; }
+html[data-pa-theme="dark"] .pa-st-kpi { background: #182c22; border-color: #2f4e3d; }
+html[data-pa-theme="dark"] .pa-st-kpi-lbl,html[data-pa-theme="dark"] .pa-st-hbar-lbl,html[data-pa-theme="dark"] .pa-st-ratio-note,html[data-pa-theme="dark"] .pa-st-legend,html[data-pa-theme="dark"] .pa-spg-dleg div,html[data-pa-theme="dark"] .pa-spg-blbl,html[data-pa-theme="dark"] .pa-st-filter-group label { color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-st-kpi-val,html[data-pa-theme="dark"] .pa-st-hbar-num,html[data-pa-theme="dark"] .pa-spg-dleg strong,html[data-pa-theme="dark"] .pa-spg-bnum { color: #f8fafc; }
+html[data-pa-theme="dark"] .pa-st-kpi.is-emerald .pa-st-kpi-val { color: #34d399; }
+html[data-pa-theme="dark"] .pa-st-kpi.is-amber .pa-st-kpi-val { color: #fbbf24; }
+html[data-pa-theme="dark"] .pa-st-kpi.is-teal .pa-st-kpi-val { color: #38bdf8; }
+html[data-pa-theme="dark"] .pa-st-kpi.is-terra .pa-st-kpi-val { color: #f87171; }
+html[data-pa-theme="dark"] .pa-st-hbar-track,html[data-pa-theme="dark"] .pa-spg-btrack { background: #0f1d16; }
+html[data-pa-theme="dark"] .pa-st-gridline { stroke: #294536; }
+html[data-pa-theme="dark"] .pa-st-axis-lbl { fill: #94a3b8; }
+html[data-pa-theme="dark"] .pa-spg-donut { color: #E5C158; }
 .pa-flyer-figure {
     margin: 18px 0 22px;
     background: var(--pa-surface, #ffffff);
@@ -9976,6 +10280,276 @@ html[data-pa-tts-pick="1"] main li:hover {
 #pa-tts-bar button[aria-pressed="true"] { background: #C9A227; color: #022c22; }
 #pa-tts-status { color: #fde68a; font-variant-numeric: tabular-nums; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Opsi Bar Atas Header Putih Bersih di Mode Terang, Otomatis Hijau Zamrud saat Mode Gelap (v3.2.0) */
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-left,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell #ast-mobile-header .main-header-bar,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell #ast-mobile-header .ast-primary-header-bar,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-shell-masthead {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #043927 !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell .site-title a,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-shell-brand-title {
+    color: #043927 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell .site-description,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-shell-brand-sub {
+    color: #475569 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell .site-header-primary-section-left .pa-header-custom-logo,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-shell-logo-img {
+    filter: drop-shadow(0 1px 2px rgba(2, 44, 34, 0.14));
+}
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-left .pa-unified-search-btn,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-shell-masthead .pa-unified-search-btn {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+    color: #334155 !important;
+    box-shadow: inset 0 1px 2px rgba(2, 44, 34, 0.04) !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-left .pa-unified-search-btn:hover,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-shell-masthead .pa-unified-search-btn:hover {
+    background: #ecfdf5 !important;
+    border-color: #056e4f !important;
+    color: #043927 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-us-ico { color: #056e4f; }
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-us-placeholder { color: #475569; }
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-us-kbd {
+    background: #e2e8f0;
+    border-color: #cbd5e1;
+    color: #334155;
+}
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered) #ast-desktop-header .site-header-primary-section-right,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered) #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered) #ast-desktop-header .pa-nav-menu-section {
+    background: linear-gradient(125deg, var(--pa-green-deep, #033022) 0%, var(--pa-green-dark, #05583f) 58%, var(--pa-green, #066c4e) 100%) !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell #ast-mobile-header .menu-toggle {
+    background: #ecfdf5 !important;
+    border-color: #056e4f !important;
+    color: #043927 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell #ast-mobile-header .menu-toggle svg.ast-mobile-svg {
+    fill: #043927 !important;
+    color: #043927 !important;
+}
+html[data-pa-theme="dark"] body.pa-hdr-top-white.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-left,
+html[data-pa-theme="dark"] body.pa-hdr-top-white .pa-shell-masthead {
+    background: linear-gradient(125deg, var(--pa-green-deep, #033022) 0%, var(--pa-green-dark, #05583f) 54%, var(--pa-green, #066c4e) 100%) !important;
+    color: #ffffff !important;
+    border-bottom-color: rgba(229, 193, 88, 0.24) !important;
+}
+
+/* Gaya Sirius: 1) Kartu Layanan Bersih Dwi-Warna (.pa-svc-clean-civic) */
+.pa-svc-clean-civic { margin-bottom: 26px; }
+.pa-scc-head { margin-bottom: 14px; text-align: left; }
+.pa-scc-head h2 { margin: 0 0 4px !important; font-size: clamp(1.1rem, 1.8vw, 1.38rem) !important; font-weight: 800 !important; color: #043927 !important; }
+.pa-scc-head p { margin: 0; font-size: 13px; color: #64748b; }
+.pa-scc-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+}
+@media (max-width: 1024px) { .pa-scc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 580px) { .pa-scc-grid { grid-template-columns: 1fr; gap: 10px; } }
+.pa-scc-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 18px;
+    border-radius: 14px;
+    background: #ffffff;
+    border: 1px solid #e2ece6;
+    box-shadow: 0 4px 14px -8px rgba(2, 44, 34, 0.14);
+    text-decoration: none !important;
+    color: #0f172a !important;
+    text-align: left;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.pa-scc-card:hover,
+.pa-scc-card:focus-visible {
+    transform: translateY(-2px);
+    border-color: #056e4f;
+    box-shadow: 0 12px 26px -12px rgba(5, 110, 79, 0.24);
+}
+.pa-scc-icon {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.pa-scc-icon svg,
+.pa-scc-icon img { width: 40px; height: 36px; object-fit: contain; display: block; }
+.pa-scc-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pa-scc-text strong { font-size: 14px; font-weight: 800; color: #0f172a; line-height: 1.25; }
+.pa-scc-text small { font-size: 12px; color: #64748b; line-height: 1.38; }
+html[data-pa-theme="dark"] .pa-scc-head h2 { color: #E5C158 !important; }
+html[data-pa-theme="dark"] .pa-scc-head p,
+html[data-pa-theme="dark"] .pa-scc-text small { color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-scc-card { background: #14241c; border-color: #2f4e3d; color: #f1f5f9 !important; }
+html[data-pa-theme="dark"] .pa-scc-text strong { color: #ffffff; }
+html[data-pa-theme="dark"] .pa-scc-card:hover { border-color: #C9A227; background: #193126; }
+
+/* Gaya Sirius: 2) Feed Jadwal Sidang Bersih (.pa-sched-feed-card) */
+.pa-sched-feed-card {
+    background: #ffffff;
+    border: 1px solid #d7e7df;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px -14px rgba(2, 44, 34, 0.14);
+    text-align: left;
+}
+.pa-sf-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 18px;
+    background: #eef8f3;
+    border-bottom: 1px solid #d7e7df;
+}
+.pa-sf-head-l { display: flex; align-items: center; gap: 10px; }
+.pa-sf-ico { width: 22px; height: 22px; color: #056e4f; display: inline-flex; }
+.pa-sf-ico svg { width: 100%; height: 100%; }
+.pa-sf-title { margin: 0 !important; font-size: 15px !important; font-weight: 800 !important; color: #043927 !important; border: 0 !important; padding: 0 !important; }
+.pa-sf-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: #056e4f;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+.pa-sf-head-r { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pa-sf-date-lbl { font-size: 12px; font-weight: 600; color: #475569; }
+.pa-sf-live-link { font-size: 12px; font-weight: 700; color: #056e4f !important; text-decoration: none !important; }
+.pa-sf-live-link:hover { text-decoration: underline !important; }
+.pa-sf-viewport {
+    position: relative;
+    max-height: 292px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+}
+.pa-sched-feed-card:has(.is-animated) .pa-sf-viewport { overflow: hidden; }
+.pa-sf-track { display: flex; flex-direction: column; }
+.pa-sf-track.is-animated { animation: paSchedFeedScroll var(--pa-sf-dur, 24s) linear infinite; }
+.pa-sched-feed-card:hover .pa-sf-track.is-animated,
+.pa-sched-feed-card:focus-within .pa-sf-track.is-animated,
+.pa-sched-feed-card.is-paused .pa-sf-track.is-animated { animation-play-state: paused; }
+html[data-pa-nomotion="1"] .pa-sf-track.is-animated { animation: none !important; }
+html[data-pa-nomotion="1"] .pa-sf-row[aria-hidden="true"] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+    .pa-sf-track.is-animated { animation: none !important; }
+    .pa-sf-row[aria-hidden="true"] { display: none; }
+}
+@keyframes paSchedFeedScroll {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(0, -50%, 0); }
+}
+.pa-sf-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 18px;
+    border-bottom: 1px solid #eef2f0;
+    transition: background-color 0.15s ease;
+}
+.pa-sf-row:hover { background: #f8fcfa; }
+.pa-sf-datebadge {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: #eef8f3;
+    border: 1px solid #cce7d9;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.05;
+}
+.pa-sf-datebadge strong { font-size: 14px; font-weight: 900; color: #043927; font-variant-numeric: tabular-nums; }
+.pa-sf-datebadge span { font-size: 9.5px; font-weight: 800; color: #056e4f; letter-spacing: 0.04em; }
+.pa-sf-main { min-width: 0; }
+.pa-sf-main-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 3px; }
+.pa-sf-case { font-size: 13.5px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+.pa-sf-kind { padding: 2px 9px; border-radius: 6px; background: #fef3c7; border: 1px solid #fde68a; color: #92400e; font-size: 11px; font-weight: 700; }
+.pa-sf-agenda { margin: 0; font-size: 12.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pa-sf-room {
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid #d5e2db;
+    background: #ffffff;
+    color: #334155;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.pa-sf-empty { padding: 20px 18px; font-size: 13px; color: #475569; }
+.pa-sf-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 18px;
+    background: #eef8f3;
+    border-top: 1px solid #d7e7df;
+}
+.pa-sf-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #056e4f !important;
+    text-decoration: none !important;
+}
+.pa-sf-all:hover { text-decoration: underline !important; }
+.pa-sf-dot { width: 7px; height: 7px; border-radius: 50%; background: #056e4f; }
+.pa-sf-pause {
+    padding: 5px 14px !important;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.pa-sf-pause:hover { border-color: #056e4f; color: #043927; }
+@media (max-width: 640px) {
+    .pa-sf-row { grid-template-columns: 40px minmax(0, 1fr); }
+    .pa-sf-room { grid-column: 2; justify-self: start; }
+}
+html[data-pa-theme="dark"] .pa-sched-feed-card { background: #14241c; border-color: #2f4e3d; }
+html[data-pa-theme="dark"] .pa-sf-head,
+html[data-pa-theme="dark"] .pa-sf-foot { background: #0f1d16; border-color: #2c4637; }
+html[data-pa-theme="dark"] .pa-sf-title { color: #E5C158 !important; }
+html[data-pa-theme="dark"] .pa-sf-date-lbl,
+html[data-pa-theme="dark"] .pa-sf-agenda,
+html[data-pa-theme="dark"] .pa-sf-empty { color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-sf-row { border-bottom-color: #22382c; }
+html[data-pa-theme="dark"] .pa-sf-row:hover { background: #1a3025; }
+html[data-pa-theme="dark"] .pa-sf-case { color: #f8fafc; }
+html[data-pa-theme="dark"] .pa-sf-datebadge { background: #1b3427; border-color: #355a47; }
+html[data-pa-theme="dark"] .pa-sf-datebadge strong { color: #E5C158; }
+html[data-pa-theme="dark"] .pa-sf-datebadge span { color: #6ee7b7; }
+html[data-pa-theme="dark"] .pa-sf-room,
+html[data-pa-theme="dark"] .pa-sf-pause { background: #1c3126; border-color: #355241; color: #e2e8f0; }
+
 /* Popup Pengumuman Beranda (Opsional) */
 #pa-promo-popup {
     padding: 0;
@@ -10002,7 +10576,7 @@ html[data-pa-tts-pick="1"] main li:hover {
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.8') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.0') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -13030,6 +13604,18 @@ if ($rvKeyOpt !== '') :
         }
     });
 
+    safeInit(function initPaSchedFeedToggle(){
+        document.querySelectorAll('[data-pa-sched-feed]').forEach(function(card){
+            var btn = card.querySelector('[data-pa-sf-toggle]');
+            if(!btn) return;
+            btn.addEventListener('click', function(){
+                var paused = card.classList.toggle('is-paused');
+                btn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+                btn.textContent = paused ? 'Lanjut' : 'Jeda';
+            });
+        });
+    });
+
     safeInit(function initPromoPopupModal(){
         var pop = document.getElementById('pa-promo-popup');
         if(!pop || !pop.showModal) return;
@@ -13071,7 +13657,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.8') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.0') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';

@@ -1,0 +1,214 @@
+<?php
+
+declare(strict_types=1);
+
+final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
+    public function testV32BlockThemeCenteringAndPegawaiColumnCaps(): void {
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+
+        // Block theme inner layout must stay centered at max-width 1200px rather than shifting flush-left
+        $this->assertStringContainsString('body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-inner-layout', $uiSrc);
+        $this->assertStringContainsString('max-width: 1200px !important;', $uiSrc);
+        $this->assertStringContainsString('margin-left: auto !important;', $uiSrc);
+        $this->assertStringContainsString('margin-right: auto !important;', $uiSrc);
+
+        // Employee card grid capped at 3 columns (full width) and 2 columns beside sidebar
+        $this->assertStringContainsString("grid-template-columns: repeat(3, minmax(0, 1fr));", $uiSrc);
+        $this->assertStringContainsString('.pa-inner-layout .pa-pegawai-grid {', $uiSrc);
+        $this->assertStringContainsString("grid-template-columns: repeat(2, minmax(0, 1fr));", $uiSrc);
+    }
+
+    public function testV32WhiteAdaptiveHeaderSiriusPresetAndCleanCivic(): void {
+        $presets = pa_sinova_theme_presets_catalog();
+        $this->assertTrue(isset($presets['sirius']));
+        $this->assertSame('white_auto_dark', $presets['sirius']['visual']['header_top_style'] ?? '');
+        $this->assertSame('clean_civic', $presets['sirius']['visual']['services_style'] ?? '');
+        $this->assertSame('clean_feed', $presets['sirius']['visual']['schedule_style'] ?? '');
+
+        $svcCat = pa_sinova_services_style_catalog();
+        $this->assertTrue(isset($svcCat['clean_civic']));
+
+        $this->assertSame('white_auto_dark', pa_sinova_sanitize_visual_setting_value('header_top_style', 'white_auto_dark'));
+        $this->assertSame('emerald', pa_sinova_sanitize_visual_setting_value('header_top_style', 'invalid'));
+        $this->assertSame('clean_feed', pa_sinova_sanitize_visual_setting_value('schedule_style', 'clean_feed'));
+
+        $cardsHtml = pa_sinova_render_services_clean_civic(
+            array(
+                array('title' => 'Statistik Perkara', 'badge' => 'Grafik keadaan perkara', 'url' => 'https://example.test/statistik-perkara/', 'icon_key' => 'chart'),
+                array('title' => 'EAC', 'badge' => 'Elektronik Akta Cerai', 'url' => 'https://example.test/eac/', 'icon_key' => 'eac_badge'),
+                array('title' => 'Pengaduan', 'badge' => 'Laporkan melalui SIWAS MA', 'url' => 'https://siwas.mahkamahagung.go.id/', 'icon_key' => 'siwas_badge'),
+            ),
+            'Layanan Utama',
+            '',
+            static fn ($slug) => 'https://example.test/' . $slug . '/'
+        );
+        $this->assertStringContainsString('pa-svc-clean-civic', $cardsHtml);
+        $this->assertStringContainsString('pa-scc-grid', $cardsHtml);
+        $this->assertStringContainsString('<svg', $cardsHtml);
+        $this->assertStringNotContainsString('href="#"', $cardsHtml);
+
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString('pa-hdr-top-white', $uiSrc);
+        $this->assertStringContainsString('html[data-pa-theme="dark"] body.pa-hdr-top-white', $uiSrc);
+        $this->assertStringContainsString('data-pa-sched-feed', $uiSrc);
+        $this->assertStringContainsString('initPaSchedFeedToggle', $uiSrc);
+    }
+
+    public function testV32SippWebStatistikParserAndEcourtRecordPayload(): void {
+        if (!function_exists('pa_portal_parse_sipp_web_statistik_html')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+
+        $sippHtml = '<html><body><table>'
+            . '<thead><tr><th>No</th><th>Klasifikasi</th><th>Sisa Bulan Lalu</th><th>Perkara Masuk</th><th>Putus</th><th>Minutasi</th><th>Belum Minutasi</th><th>Sisa</th></tr></thead>'
+            . '<tbody>'
+            . '<tr><td>1</td><td>Cerai Gugat</td><td>12</td><td>45</td><td>38</td><td>35</td><td>3</td><td>19</td></tr>'
+            . '<tr><td>2</td><td>Cerai Talak</td><td>5</td><td>15</td><td>12</td><td>11</td><td>1</td><td>8</td></tr>'
+            . '<tr><td>3</td><td>Permohonan</td><td>2</td><td>20</td><td>18</td><td>18</td><td>0</td><td>4</td></tr>'
+            . '<tr><td colspan="2">Jumlah</td><td>19</td><td>80</td><td>68</td><td>64</td><td>4</td><td>31</td></tr>'
+            . '</tbody></table></body></html>';
+
+        $parsed = pa_portal_parse_sipp_web_statistik_html($sippHtml, 11, 2026);
+        $this->assertSame('ok', $parsed['status']);
+        $item = $parsed['item'] ?? array();
+        $meta = json_decode((string) ($item['meta_json'] ?? '{}'), true);
+        $this->assertSame('November 2026', $item['title'] ?? '');
+        $this->assertSame(19, (int) ($meta['sisa_lalu'] ?? -1));
+        $this->assertSame(80, (int) ($meta['diterima'] ?? -1));
+        $this->assertSame(99, (int) ($meta['beban'] ?? -1));
+        $this->assertSame(68, (int) ($meta['diputus'] ?? -1));
+        $this->assertSame(64, (int) ($meta['minutasi'] ?? -1));
+        $this->assertSame(31, (int) ($meta['sisa'] ?? -1));
+        $this->assertSame(60, (int) ($meta['gugatan'] ?? -1));
+        $this->assertSame(20, (int) ($meta['permohonan'] ?? -1));
+
+        // Rekap spreadsheet with E-Court column
+        $rekap = pa_portal_parse_statistik_spreadsheet(array(
+            array('Periode', 'Tahun', 'Sisa Lalu', 'Diterima', 'Diputus', 'E-Court', 'Sisa', 'Keterangan'),
+            array('November 2026', '2026', '57', '92', '85', '90', '64', 'Rekap Dummy'),
+        ));
+        $this->assertSame('ok', $rekap['status']);
+        $rMeta = $rekap['items'][0]['meta'] ?? array();
+        $this->assertSame(90, (int) ($rMeta['ecourt'] ?? -1));
+
+        // Manual record payload saves rec_meta_4_ecourt cleanly
+        $built = pa_sinova_build_record_payload(array(
+            'rec_type'          => 'statistik',
+            'rec_title'         => 'November 2026',
+            'rec_category'      => '2026',
+            'rec_meta_1'        => '100',
+            'rec_meta_2'        => '85',
+            'rec_meta_3'        => '35',
+            'rec_meta_4_ecourt' => '98',
+            'rec_date'          => '2026-11-30',
+        ));
+        $this->assertSame('', $built['error']);
+        $bMeta = json_decode((string) ($built['data']['meta_json'] ?? '{}'), true);
+        $this->assertSame(98, (int) ($bMeta['ecourt'] ?? -1));
+    }
+
+    public function testV32FolderExplorerAndZonaIntegritasCatalog(): void {
+        if (!function_exists('pa_sinova_module_prefers_explorer')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php';
+        }
+
+        $this->assertTrue(pa_sinova_module_prefers_explorer('dipa'));
+        $this->assertTrue(pa_sinova_module_prefers_explorer('zona-integritas'));
+        $this->assertTrue(pa_sinova_module_prefers_explorer('lkjip'));
+        $this->assertFalse(pa_sinova_module_prefers_explorer('lra'));
+
+        $zi = pa_sinova_zi_structure_catalog();
+        $this->assertCount(6, $zi);
+        foreach ($zi as $areaIdx => $area) {
+            $this->assertNotEmpty($area['pemenuhan'] ?? array(), "Area {$areaIdx} must define Pemenuhan folders.");
+            $this->assertNotEmpty($area['reform'] ?? array(), "Area {$areaIdx} must define Reform folders.");
+        }
+
+        $hubSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php');
+        $this->assertStringContainsString('pa_sinova_render_year_explorer', $hubSrc);
+        $this->assertStringNotContainsString('href="#"', $hubSrc);
+    }
+
+    public function testV32SimtepaStrukturStatistikParsersAndOutageGuards(): void {
+        if (!function_exists('pa_portal_parse_simtepa_struktur_html')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+
+        $orgHtml = '<html><body><div class="tree"><ul><li>'
+            . '<a href="#"><span>Ketua</span><img src="/uploads/ketua.jpg"/><font class="detail" data-id_pegawai="1001">Dr. Ahmad Contoh, S.H., M.H.<br/>Pembina Utama Muda (IV/c)</font></a>'
+            . '<ul>'
+            . '<li><a href="#"><span>Wakil Ketua</span><font class="detail" data-id_pegawai="1002">Dra. Siti Contoh, M.H.<br/>Pembina Tk. I (IV/b)</font></a></li>'
+            . '<li class="hidden-hakim"><a href="#"><span>Hakim</span><font class="detail" data-id_pegawai="1999">Hakim Tersembunyi, S.H.</font></a></li>'
+            . '<li><a href="#"><span>Hakim</span><font class="detail" data-id_pegawai="1003">Budi Hakim, S.H.I.<br/>Penata (III/c)</font></a></li>'
+            . '<li><a href="#"><span>Panitera</span><font class="detail" data-id_pegawai="1004">Hendra Panitera, S.H.<br/>Pembina (IV/a)</font></a></li>'
+            . '<li><a href="#"><span>Sekretaris</span><font class="detail" data-id_pegawai="1005">Rina Sekretaris, S.E.<br/>Pembina (IV/a)</font></a></li>'
+            . '</ul></li></ul></div></body></html>';
+
+        $parsedOrg = pa_portal_parse_simtepa_struktur_html($orgHtml, 'https://simtepa.mahkamahagung.go.id/share/struktur_organisasi/TOKEN_DEMO_123');
+        $this->assertSame('ok', $parsedOrg['status']);
+        $tree = $parsedOrg['tree'] ?? array();
+        $this->assertSame('Dr. Ahmad Contoh, S.H., M.H.', $tree['ketua'][0]['name'] ?? '');
+        $this->assertSame('https://simtepa.mahkamahagung.go.id/uploads/ketua.jpg', $tree['ketua'][0]['photo'] ?? '');
+        $this->assertSame('Dra. Siti Contoh, M.H.', $tree['wakil'][0]['name'] ?? '');
+        $this->assertCount(1, $tree['hakim'] ?? array(), 'Hidden .hidden-hakim placeholder node must be excluded.');
+        $this->assertSame('Budi Hakim, S.H.I.', $tree['hakim'][0]['name'] ?? '');
+
+        $statHtml = '<html><body><table>'
+            . '<thead><tr><th>Jabatan</th><th>Jumlah</th><th>Pria</th><th>Wanita</th><th>&lt;30</th><th>30-39</th><th>40-49</th><th>50-59</th><th>&gt;60</th><th>&lt;S1</th><th>S1</th><th>S2</th><th>S3</th><th>I</th><th>II</th><th>III</th><th>IV</th><th>Lain</th></tr></thead>'
+            . '<tbody>'
+            . '<tr><td>Hakim</td><td>4</td><td>3</td><td>1</td><td>0</td><td>2</td><td>1</td><td>1</td><td>0</td><td>0</td><td>1</td><td>3</td><td>0</td><td>0</td><td>0</td><td>2</td><td>2</td><td>0</td></tr>'
+            . '<tr><td>Kesekretariatan</td><td>10</td><td>6</td><td>4</td><td>2</td><td>4</td><td>3</td><td>1</td><td>0</td><td>1</td><td>7</td><td>2</td><td>0</td><td>0</td><td>2</td><td>6</td><td>1</td><td>1</td></tr>'
+            . '</tbody></table></body></html>';
+
+        $parsedStat = pa_portal_parse_simtepa_statistik_html($statHtml);
+        $this->assertSame('ok', $parsedStat['status']);
+        $sData = $parsedStat['data'] ?? array();
+        $this->assertSame(14, (int) ($sData['total_pegawai'] ?? 0));
+        $this->assertSame(9, (int) ($sData['gender']['Laki-laki'] ?? 0));
+        $this->assertSame(5, (int) ($sData['gender']['Perempuan'] ?? 0));
+        $this->assertSame(8, (int) ($sData['education']['S1'] ?? 0));
+        $this->assertSame(3, (int) ($sData['golongan']['Gol. IV'] ?? 0));
+        $this->assertCount(2, $sData['jabatan_matrix'] ?? array());
+
+        // Wrong-endpoint paste guard in pegawai SIMTEPA sync
+        $origCfg = pa_sinova_get_settings();
+        try {
+            update_option('pa_sinova_starter_settings', array_merge($origCfg, array(
+                'simtepa_urls' => "https://simtepa.mahkamahagung.go.id/share/struktur_organisasi/TOKEN_DEMO_123\nhttps://simtepa.mahkamahagung.go.id/share/statistik_ttntt/TOKEN_DEMO_123",
+                'simtepa_url'  => '',
+            )), false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $guardRes = pa_portal_sync_simtepa_remote(true);
+            $this->assertSame('error', $guardRes['status'] ?? '');
+            $this->assertStringContainsString('/share/struktur_organisasi/', (string) ($guardRes['message'] ?? ''));
+        } finally {
+            update_option('pa_sinova_starter_settings', $origCfg, false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+        }
+
+        // Stale-while-error cache preservation when CDN refresh fails or hits rate cap
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString("return \$cachedLocalUrl !== '' ? \$cachedLocalUrl : \$url;", $uiSrc);
+        $this->assertStringContainsString('(time() - $mtime) < 30 * 86400', $uiSrc);
+    }
+
+    public function testV32PrivacySecurityAndCleanMarkup(): void {
+        $checkFiles = array(
+            PA_SINOVA_ROOT . '/wordpress-mu-plugins/00-pa-sinova-config.php',
+            PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php',
+            PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php',
+            PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php',
+            PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php',
+        );
+        $badStr = '6f4f78c08df2096d' . 'f77e7057505e2d33';
+        $badKey = '3da3ba808b40eab0' . '1db8fbb884114ab2';
+        $badLoc = 'cika' . 'rang';
+        foreach ($checkFiles as $fp) {
+            $src = (string) file_get_contents($fp);
+            $this->assertSame(0, preg_match("/sslverify['\"]?\s*=>\s*false/i", $src), "TLS verification must never be disabled in {$fp}");
+            $this->assertStringNotContainsString($badStr, $src);
+            $this->assertStringNotContainsString($badKey, $src);
+            $this->assertFalse(stripos($src, $badLoc) !== false && basename($fp) !== '00-pa-sinova-config.php');
+        }
+    }
+}

@@ -242,6 +242,19 @@ if (!function_exists('wp_normalize_path')) {
         return str_replace('\\', '/', (string) $path);
     }
 }
+if (!function_exists('wp_unslash')) {
+    function wp_unslash($value) {
+        return is_array($value) ? array_map('wp_unslash', $value) : (is_string($value) ? stripslashes($value) : $value);
+    }
+}
+if (!function_exists('current_time')) {
+    function current_time($type, $gmt = 0) {
+        if ($type === 'timestamp' || $type === 'U') {
+            return time();
+        }
+        return date($type === 'mysql' ? 'Y-m-d H:i:s' : (string) $type);
+    }
+}
 if (!function_exists('wp_strip_all_tags')) {
     function wp_strip_all_tags($string, $remove_breaks = false) {
         $s = strip_tags((string) $string);

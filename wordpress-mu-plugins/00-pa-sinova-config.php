@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.1.8
+ * Version: 3.2.0
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.1.8');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261208-7');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.2.0');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261208-8');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -20,7 +20,7 @@ defined('PA_SINOVA_RELEASE_PUBKEYS_B64') || define('PA_SINOVA_RELEASE_PUBKEYS_B6
  * Pemetaan nama generasi bintang berdasarkan nomor versi mayor (Altair / Baham / Canopus / Dubhe).
  */
 function pa_sinova_version_codename(?string $version = null): string {
-    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.8')));
+    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.0')));
     if (preg_match('/^\D*(\d+)/', $ver, $m)) {
         $map = array(
             1 => 'Altair',
@@ -37,9 +37,9 @@ function pa_sinova_version_codename(?string $version = null): string {
  * Format label tampilan versi dengan codename generasi (contoh: "v3.1.1 — Canopus"), tanpa mengubah angka versi updater.
  */
 function pa_sinova_format_version_label(?string $version = null, bool $withPrefix = true): string {
-    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.8'))), 'vV');
+    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.0'))), 'vV');
     if ($ver === '') {
-        $ver = '3.1.8';
+        $ver = '3.2.0';
     }
     $code = pa_sinova_version_codename($ver);
     $head = ($withPrefix ? 'v' : '') . $ver;
@@ -91,11 +91,12 @@ function pa_sinova_hero_pattern_catalog(): array {
 }
 
 /**
- * Katalog 6 gaya tampilan Pintasan Layanan Utama yang aman untuk pembaruan.
+ * Katalog gaya tampilan Pintasan Layanan Utama yang aman untuk pembaruan.
  */
 function pa_sinova_services_style_catalog(): array {
     return array(
         'cards'             => 'Kartu Standar Lega (4 Kolom)',
+        'clean_civic'       => 'Kartu Bersih Dwi-Warna (Sirius)',
         'judicial_registry' => 'The Judicial Registry (Grand Registry × The Chancery)',
         'civic_ledger'      => 'Ledger Pelayanan Publik (Indeks Bernomor 01–08)',
         'emerald_band'      => 'Band Zamrud Kontras (Canopus)',
@@ -253,6 +254,7 @@ function pa_sinova_safe_shortcode(string $tag, string $shortcode): string {
         'pa_jadwal_sidang'             => 'pa-official-feeds-and-data.php',
         'pa_panggilan_ghaib'           => 'pa-official-feeds-and-data.php',
         'pa_statistik_perkara'         => 'pa-official-feeds-and-data.php',
+        'pa_statistik_pegawai'         => 'pa-official-feeds-and-data.php',
         'pa_kpi_bar'                   => 'pa-official-feeds-and-data.php',
         'pa_inovasi_satker'            => 'pa-official-feeds-and-data.php',
         'pa_penelusuran_perkara'       => 'pa-official-feeds-and-data.php',
@@ -375,7 +377,7 @@ function pa_sinova_telemetry_should_show_banner(): bool {
     if (get_option('pa_sinova_telemetry_optout_forever', false)) {
         return false;
     }
-    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.8';
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.0';
     $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
     return $dismissedVer !== $curVer;
 }
@@ -433,7 +435,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.8',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.0',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -481,7 +483,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.8'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.0'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -683,6 +685,16 @@ function pa_sinova_get_settings(): array {
         'sidebar_show_youtube'      => '0',
         'sidebar_recent_cat'        => '',
         'sipp_list_source_mode'     => 'auto',
+        'header_top_style'          => 'emerald',
+        'schedule_style'            => 'classic',
+        'docs_display_style'        => 'auto',
+        'statistik_source_mode'     => 'auto',
+        'statistik_iframe_url'      => '',
+        'statistik_sipp_autosync'   => '1',
+        'struktur_simtepa_url'      => '',
+        'struktur_simtepa_autosync' => '1',
+        'simtepa_statistik_url'     => '',
+        'simtepa_statistik_autosync'=> '1',
         'popup_enabled'             => '0',
         'popup_badge'               => 'PENGUMUMAN RESMI',
         'popup_title'               => 'Informasi Penting Pelayanan',
@@ -1410,7 +1422,7 @@ function pa_sinova_resolve_google_maps_short_url(string $rawUrl): string {
         'google.co.id',
         'www.google.co.id',
     );
-    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.8';
+    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.0';
     for ($hop = 0; $hop < 3; $hop++) {
         $resp = wp_remote_head($cur, array(
             'timeout'     => 5,
@@ -1675,7 +1687,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.8'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.0'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -2655,6 +2667,12 @@ function pa_sinova_static_seed_pages(): array {
             'code'    => 'W3.1',
             'content' => '<h2>Daftar Pejabat Struktural, Fungsional, Hakim &amp; Pegawai</h2><p>Berikut direktori resmi pimpinan, hakim, pejabat kepaniteraan, pejabat kesekretariatan, dan aparatur pengadilan.</p>[pa_pegawai_grid]',
         ),
+        'statistik-pegawai' => array(
+            'title'   => 'Statistik Pegawai',
+            'parent'  => 'Profil Pengadilan',
+            'code'    => 'W3.1',
+            'content' => '<h2>Statistik Aparatur &amp; Sumber Daya Manusia</h2><p>Rekapitulasi komposisi pegawai berdasarkan jenis kelamin, kelompok usia, pendidikan, dan golongan ruang.</p>[pa_statistik_pegawai]',
+        ),
         'alamat-dan-kontak' => array(
             'title'   => 'Alamat dan Kontak Resmi',
             'parent'  => 'Profil Pengadilan',
@@ -3187,6 +3205,7 @@ function pa_sinova_home_block_catalog(): array {
         'sipp_perkara'       => array('label' => 'Daftar Perkara Terbaru (Live SIPP)', 'default_w' => 12, 'default_h' => 1, 'icon' => '⚖'),
         'schedule'           => array('label' => 'Jadwal Sidang', 'default_w' => 7, 'default_h' => 1, 'icon' => '📅'),
         'stats'              => array('label' => 'Statistik Perkara', 'default_w' => 5, 'default_h' => 1, 'icon' => '📊'),
+        'statistik_pegawai'  => array('label' => 'Statistik Pegawai (SIMTEPA)', 'default_w' => 12, 'default_h' => 1, 'icon' => '👥'),
         'inovasi'            => array('label' => 'Inovasi Layanan Satker', 'default_w' => 12, 'default_h' => 1, 'icon' => '✨'),
         'announcements'      => array('label' => 'Pengumuman & Panggilan Ghaib', 'default_w' => 5, 'default_h' => 1, 'icon' => '📢'),
         'news'               => array('label' => 'Berita & Publikasi Satker', 'default_w' => 7, 'default_h' => 1, 'icon' => '📰'),
@@ -3241,6 +3260,7 @@ function pa_sinova_default_home_blocks(): array {
 function pa_sinova_theme_visual_keys(): array {
     return array(
         'navbar_style',
+        'header_top_style',
         'accent_palette',
         'custom_color_mode',
         'custom_primary_color',
@@ -3250,6 +3270,7 @@ function pa_sinova_theme_visual_keys(): array {
         'hero_layout',
         'hero_pattern',
         'services_style',
+        'schedule_style',
         'leader_display_mode',
         'home_scroll_fx',
         'logo_bg_style',
@@ -3262,6 +3283,14 @@ function pa_sinova_theme_visual_keys(): array {
 function pa_sinova_sanitize_visual_setting_value(string $key, $raw) {
     if ($key === 'hero_layout') {
         return pa_sinova_normalize_hero_layout((string) $raw);
+    }
+    if ($key === 'header_top_style') {
+        $v = sanitize_key((string) $raw);
+        return in_array($v, array('emerald', 'white_auto_dark'), true) ? $v : 'emerald';
+    }
+    if ($key === 'schedule_style') {
+        $v = sanitize_key((string) $raw);
+        return in_array($v, array('classic', 'clean_feed'), true) ? $v : 'classic';
     }
     if ($key === 'custom_color_mode') {
         return ((string) $raw === '1') ? '1' : '0';
@@ -3322,6 +3351,31 @@ function pa_sinova_theme_presets_catalog(): array {
         array('id' => 'blk_directory', 'type' => 'directory', 'title' => 'Direktori Dokumen Publik', 'x' => 6, 'y' => 12, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array()),
     );
 
+    $siriusServiceItems = array(
+        array('slug' => 'statistik-perkara', 'url' => '', 'badge' => 'Statistik', 'title' => 'Statistik Perkara', 'tip' => 'Grafik keadaan perkara', 'icon_key' => 'bar_chart', 'image_url' => '', 'new_tab' => false),
+        array('slug' => 'agenda-jadwal-persidangan', 'url' => '', 'badge' => 'SIPP', 'title' => 'Penelusuran Perkara', 'tip' => 'Cek status perkara di SIPP', 'icon_key' => 'search_doc', 'image_url' => '', 'new_tab' => false),
+        array('slug' => 'e-court', 'url' => '', 'badge' => 'Online', 'title' => 'e-Court', 'tip' => 'Daftar & bayar perkara online', 'icon_key' => 'ecourt_screen', 'image_url' => '', 'new_tab' => false),
+        array('slug' => 'direktori-putusan', 'url' => '', 'badge' => 'Putusan', 'title' => 'Direktori Putusan', 'tip' => 'Salinan putusan pengadilan', 'icon_key' => 'gavel_doc', 'image_url' => '', 'new_tab' => false),
+        array('slug' => 'biaya-proses-berperkara', 'url' => '', 'badge' => 'Biaya', 'title' => 'Biaya Perkara', 'tip' => 'Rincian panjar biaya', 'icon_key' => 'banknote_coin', 'image_url' => '', 'new_tab' => false),
+        array('slug' => 'prosedur-berperkara', 'url' => '', 'badge' => 'Panduan', 'title' => 'Prosedur Berperkara', 'tip' => 'Langkah mengajukan perkara', 'icon_key' => 'checklist_doc', 'image_url' => '', 'new_tab' => false),
+        array('slug' => 'e-ac', 'url' => 'https://eac.mahkamahagung.go.id/', 'badge' => 'Akta Cerai', 'title' => 'EAC', 'tip' => 'Elektronik Akta Cerai', 'icon_key' => 'eac_badge', 'image_url' => '', 'new_tab' => true),
+        array('slug' => 'layanan-pengaduan', 'url' => '', 'badge' => 'SIWAS MA', 'title' => 'Pengaduan', 'tip' => 'Laporkan melalui SIWAS MA', 'icon_key' => 'siwas_badge', 'image_url' => '', 'new_tab' => false),
+    );
+    $siriusBlocks = array(
+        array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Slider Utama / Hero', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('autoplay_sec' => 5)),
+        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'clean_civic', 'items' => $siriusServiceItems)),
+        array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang Hari Ini', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('schedule_style' => 'clean_feed')),
+        array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Keadaan & Statistik Perkara', 'x' => 1, 'y' => 4, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
+        array('id' => 'blk_welcome', 'type' => 'welcome', 'title' => 'Sambutan Pimpinan & Maklumat', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
+        array('id' => 'blk_news', 'type' => 'news', 'title' => 'Berita & Inovasi Satker', 'x' => 1, 'y' => 6, 'w' => 8, 'h' => 1, 'enabled' => true, 'config' => array('count' => 4, 'card_size' => 'auto', 'news_layout' => 'bento')),
+        array('id' => 'blk_ann', 'type' => 'announcements', 'title' => 'Pengumuman & Panggilan Ghaib', 'x' => 9, 'y' => 6, 'w' => 4, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5)),
+        array('id' => 'blk_pimpinan_cf', 'type' => 'pimpinan_coverflow', 'title' => 'Pimpinan Pengadilan Agama', 'x' => 1, 'y' => 7, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array('cf_source' => 'pimpinan', 'cf_compact' => '1')),
+        array('id' => 'blk_youtube', 'type' => 'youtube_channel', 'title' => 'Kanal YouTube & Playlist Satker', 'x' => 6, 'y' => 7, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('yt_limit' => 6)),
+        array('id' => 'blk_survey', 'type' => 'survey', 'title' => 'Indeks Kepuasan & Integritas Pelayanan', 'x' => 1, 'y' => 8, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
+        array('id' => 'blk_directory', 'type' => 'directory', 'title' => 'Direktori Dokumen Publik', 'x' => 6, 'y' => 8, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array()),
+        array('id' => 'blk_zi', 'type' => 'zi', 'title' => 'Zona Integritas (6 Area)', 'x' => 1, 'y' => 9, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
+    );
+
     $altairBlocks = pa_sinova_default_home_blocks();
 
     return array(
@@ -3333,11 +3387,13 @@ function pa_sinova_theme_presets_catalog(): array {
             'tip'    => 'Gaya klasik generasi awal yang familiar, Hero rata tengah, Pintasan Layanan kartu 4 kolom standar, dan urutan blok operasional ringkas tanpa mengubah menu.',
             'visual' => array(
                 'navbar_style'        => 'classic',
+                'header_top_style'    => 'emerald',
                 'accent_palette'      => 'gold',
                 'custom_color_mode'   => '0',
                 'hero_layout'         => 'classic',
                 'hero_pattern'        => 'islamic',
                 'services_style'      => 'cards',
+                'schedule_style'      => 'classic',
                 'leader_display_mode' => 'single',
                 'home_scroll_fx'      => 'reveal',
                 'logo_bg_style'       => 'transparent',
@@ -3352,11 +3408,13 @@ function pa_sinova_theme_presets_catalog(): array {
             'tip'    => 'Komposisi institusional berwibawa: Hero Split foto gedung, Pintasan Layanan The Judicial Registry, Coverflow Pimpinan, Berita Adaptif, & Live PTSP 5 baris.',
             'visual' => array(
                 'navbar_style'        => 'classic',
+                'header_top_style'    => 'emerald',
                 'accent_palette'      => 'gold',
                 'custom_color_mode'   => '0',
                 'hero_layout'         => 'split',
                 'hero_pattern'        => 'mihrab_gold',
                 'services_style'      => 'judicial_registry',
+                'schedule_style'      => 'classic',
                 'leader_display_mode' => 'coverflow_pimpinan',
                 'home_scroll_fx'      => 'subtle',
                 'logo_bg_style'       => 'transparent',
@@ -3371,20 +3429,43 @@ function pa_sinova_theme_presets_catalog(): array {
             'tip'    => 'Desain editorial paling modern & lega: Navbar logo tengah bersih, Hero Slider penuh dengan CTA tajam, Band Zamrud Kontras, dan ritme blok beranda berjarak lapang.',
             'visual' => array(
                 'navbar_style'        => 'ma_centered',
+                'header_top_style'    => 'emerald',
                 'accent_palette'      => 'badilag_orange',
                 'custom_color_mode'   => '0',
                 'hero_layout'         => 'editorial_slider',
                 'hero_pattern'        => 'emerald_silk',
                 'services_style'      => 'emerald_band',
+                'schedule_style'      => 'classic',
                 'leader_display_mode' => 'coverflow_pimpinan',
                 'home_scroll_fx'      => 'subtle',
                 'logo_bg_style'       => 'transparent',
             ),
             'blocks' => $canopusBlocks,
         ),
+        'sirius' => array(
+            'key'    => 'sirius',
+            'label'  => 'Opsi D · Sirius',
+            'sub'    => 'Putih Bersih & Ringan',
+            'badge'  => 'BARU v3.2',
+            'tip'    => 'Desain bersih super ringan: Bar atas putih (otomatis hijau saat mode gelap), 8 kartu layanan dwi-warna termasuk EAC & SIWAS, feed Jadwal Sidang beranimasi halus, dan panel Statistik Perkara modern.',
+            'visual' => array(
+                'navbar_style'        => 'classic',
+                'header_top_style'    => 'white_auto_dark',
+                'accent_palette'      => 'gold',
+                'custom_color_mode'   => '0',
+                'hero_layout'         => 'editorial_slider',
+                'hero_pattern'        => 'emerald_silk',
+                'services_style'      => 'clean_civic',
+                'schedule_style'      => 'clean_feed',
+                'leader_display_mode' => 'coverflow_pimpinan',
+                'home_scroll_fx'      => 'subtle',
+                'logo_bg_style'       => 'transparent',
+            ),
+            'blocks' => $siriusBlocks,
+        ),
         'custom' => array(
             'key'    => 'custom',
-            'label'  => 'Opsi D · Custom Satker',
+            'label'  => 'Opsi E · Custom Satker',
             'sub'    => 'Profil Tersimpan Tahan Update',
             'badge'  => 'AMAN UPDATE',
             'tip'    => 'Tata letak & gaya kustom pilihan satuan kerja sendiri yang disimpan permanen di database WordPress (tidak pernah tertimpa saat plugin naik versi).',
@@ -3409,7 +3490,7 @@ function pa_sinova_capture_custom_theme_snapshot(string $label = 'Profil Kustom 
         'schema_version' => 1,
         'label'          => sanitize_text_field($label) ?: 'Profil Kustom Satker',
         'saved_at'       => pa_sinova_format_now_local('d/m/Y H:i'),
-        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.8',
+        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.0',
         'visual'         => $visualOut,
         'blocks'         => $blocks,
     );
@@ -4698,7 +4779,8 @@ function pa_sinova_build_record_payload(array $input): array {
         }
         $metaArr = array('pihak' => ($recM1 !== '' ? $recM1 : $recSub), 'doc_url' => $docUrl);
     } elseif ($recType === 'statistik') {
-        $metaArr = array('diterima' => (int) $recM1, 'diputus' => (int) $recM2, 'sisa' => (int) $recM3);
+        $ecourtIn = isset($input['rec_meta_4_ecourt']) ? $input['rec_meta_4_ecourt'] : $recM4;
+        $metaArr  = array('diterima' => (int) $recM1, 'diputus' => (int) $recM2, 'sisa' => (int) $recM3, 'ecourt' => max(0, (int) $ecourtIn));
     } elseif ($recType === 'putusan') {
         $metaArr = array(
             'doc_url'      => esc_url_raw($recM1, array('http', 'https')),
