@@ -8,8 +8,15 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.1.3`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Impor Excel Jadwal Sidang & LIPA 1/Statistik, Pengaturan Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
+| **`v3.0 – v3.1.4`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Impor Excel Jadwal Sidang & LIPA 1/Statistik, Pengaturan Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.1.4] — Canopus (`build 20261208-3`) · Normalisasi Skema HTTPS Cache WebP & Aset pada Konteks CLI/Cron
+
+### Diperbaiki
+- **Normalisasi Skema URL `https://` (`pa-ui-performance-a11y.php`):** Menambahkan pembantu `pa_sinova_preferred_url_scheme()` berbasis `home_url('/')` untuk memastikan URL aset CSS/JS dan gambar WebP lokal maupun salinan thumbnail feed resmi di `wp-content/cache/pa-img/` selalu mengikuti skema situs (`https://`) termasuk saat `pa_portal_refresh_official_feeds()` dijalankan lewat WP-CLI maupun WP-Cron.
 
 ---
 

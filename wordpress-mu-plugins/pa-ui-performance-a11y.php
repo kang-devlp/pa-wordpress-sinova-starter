@@ -84,6 +84,19 @@ function pa_sinova_is_adoption_mode(): bool {
     return !empty($cfg['preserve_existing_design']) && (string) $cfg['preserve_existing_design'] === '1';
 }
 
+/**
+ * Mengambil skema URL yang dikehendaki situs (https/http) berdasarkan home_url agar tetap konsisten saat WP-CLI/Cron.
+ */
+function pa_sinova_preferred_url_scheme(): ?string {
+    if (function_exists('home_url')) {
+        $sch = strtolower((string) parse_url(home_url('/'), PHP_URL_SCHEME));
+        if ($sch === 'https' || $sch === 'http') {
+            return $sch;
+        }
+    }
+    return null;
+}
+
 function pa_sinova_write_cached_asset(string $filename, string $content): string {
     $safe = sanitize_file_name(basename($filename));
     if ($safe === '' || $content === '' || !defined('WP_CONTENT_DIR')) {
@@ -114,7 +127,7 @@ function pa_sinova_write_cached_asset(string $filename, string $content): string
     if (!is_file($dest)) {
         return '';
     }
-    return set_url_scheme(content_url('/cache/pa-assets/' . $safe));
+    return set_url_scheme(content_url('/cache/pa-assets/' . $safe), pa_sinova_preferred_url_scheme());
 }
 
 function pa_sinova_optimize_local_image_url(string $url, int $maxW = 760, int $quality = 80): string {
@@ -158,7 +171,7 @@ function pa_sinova_optimize_local_image_url(string $url, int $maxW = 760, int $q
     if (is_file($dest)) {
         $cachedSz = (int) @filesize($dest);
         if ($cachedSz > 0 && $cachedSz < $srcSize) {
-            return set_url_scheme(content_url('/cache/pa-img/' . $hash));
+            return set_url_scheme(content_url('/cache/pa-img/' . $hash), pa_sinova_preferred_url_scheme());
         }
         return $url;
     }
@@ -248,7 +261,7 @@ function pa_sinova_optimize_local_image_url(string $url, int $maxW = 760, int $q
         if (@imagewebp($canvas, $tmp, $quality) && is_file($tmp)) {
             $newSz = (int) @filesize($tmp);
             if ($newSz > 0 && $newSz < $srcSize && @rename($tmp, $dest)) {
-                $okUrl = set_url_scheme(content_url('/cache/pa-img/' . $hash));
+                $okUrl = set_url_scheme(content_url('/cache/pa-img/' . $hash), pa_sinova_preferred_url_scheme());
             } else {
                 @unlink($tmp);
             }
@@ -272,7 +285,8 @@ function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 6
         return $url;
     }
     if (strpos($url, '/cache/pa-img/') !== false) {
-        return $url;
+        $sch = pa_sinova_preferred_url_scheme();
+        return ($sch !== null && function_exists('set_url_scheme')) ? set_url_scheme($url, $sch) : $url;
     }
     $cleanUrl = (string) preg_replace('/#.*$/', '', $url);
     $host     = strtolower((string) parse_url($cleanUrl, PHP_URL_HOST));
@@ -306,8 +320,9 @@ function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 6
         $cachedSz = (int) @filesize($dest);
         $mtime    = (int) @filemtime($dest);
         if ($cachedSz > 0 && ($mtime <= 0 || (time() - $mtime) < 30 * 86400)) {
+            $sch      = pa_sinova_preferred_url_scheme();
             $localUrl = content_url('/cache/pa-img/' . $hash);
-            return function_exists('set_url_scheme') ? set_url_scheme($localUrl) : $localUrl;
+            return function_exists('set_url_scheme') ? set_url_scheme($localUrl, $sch) : $localUrl;
         }
     }
 
@@ -408,8 +423,9 @@ function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 6
         if (@imagewebp($canvas, $tmp, $quality) && is_file($tmp)) {
             $newSz = (int) @filesize($tmp);
             if ($newSz > 0 && @rename($tmp, $dest)) {
+                $sch      = pa_sinova_preferred_url_scheme();
                 $localUrl = content_url('/cache/pa-img/' . $hash);
-                $okUrl    = function_exists('set_url_scheme') ? set_url_scheme($localUrl) : $localUrl;
+                $okUrl    = function_exists('set_url_scheme') ? set_url_scheme($localUrl, $sch) : $localUrl;
             } else {
                 @unlink($tmp);
             }
@@ -9896,7 +9912,7 @@ html[data-pa-tts-pick="1"] main li:hover {
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.3') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.4') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -12965,7 +12981,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.3') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.4') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';

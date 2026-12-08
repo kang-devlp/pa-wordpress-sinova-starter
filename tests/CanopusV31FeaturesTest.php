@@ -80,7 +80,11 @@ if (!function_exists('content_url')) {
 }
 if (!function_exists('set_url_scheme')) {
     function set_url_scheme($url, $scheme = null) {
-        return (string) $url;
+        $u = (string) $url;
+        if ($scheme === 'https' || $scheme === 'http') {
+            return (string) preg_replace('#^https?://#i', $scheme . '://', $u);
+        }
+        return $u;
     }
 }
 
@@ -92,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.1.3', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.1.4', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.3'));
-        $this->assertSame('v3.1.3 — Canopus', pa_sinova_format_version_label('3.1.3'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.4'));
+        $this->assertSame('v3.1.4 — Canopus', pa_sinova_format_version_label('3.1.4'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261208-2', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261208-3', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -685,12 +689,18 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
             @unlink($cachedFile);
         }
 
+        // 2b. Scheme normalization for existing /cache/pa-img/ URLs (CLI/Cron http -> https matching home_url)
+        $this->assertSame(
+            'https://example.test/wp-content/cache/pa-img/ext-demo.webp',
+            pa_sinova_optimize_remote_official_image_url('http://example.test/wp-content/cache/pa-img/ext-demo.webp', 640, 78, false)
+        );
+
         // 3. Expanded Anti-Bot detection (blocks aggressive bots, allows Googlebot & PA-SINOVA)
         foreach (array('Baiduspider/2.0', 'SERankingBacklinksBot/1.0', 'SpiceHarvester/1.0', 'ElevenlabsCrawler/1.0') as $botUa) {
             $this->assertTrue(pa_starter_is_blocked_ai_bot($botUa), "Expected bot block for {$botUa}");
         }
         $this->assertFalse(pa_starter_is_blocked_ai_bot('Googlebot/2.1'));
-        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.3'));
+        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.4'));
 
         // 4. Lazy ACO float image & conservative speculationrules
         $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
