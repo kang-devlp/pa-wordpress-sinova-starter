@@ -73,20 +73,32 @@ if (!function_exists('delete_post_meta')) {
     }
 }
 
+if (!function_exists('content_url')) {
+    function content_url($path = '') {
+        return 'https://example.test/wp-content/' . ltrim((string) $path, '/');
+    }
+}
+if (!function_exists('set_url_scheme')) {
+    function set_url_scheme($url, $scheme = null) {
+        return (string) $url;
+    }
+}
+
 require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
 require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sipp-list-perkara.php';
 require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php';
 require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-visual-builder.php';
+require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php';
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.1.2', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.1.3', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.2'));
-        $this->assertSame('v3.1.2 — Canopus', pa_sinova_format_version_label('3.1.2'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.3'));
+        $this->assertSame('v3.1.3 — Canopus', pa_sinova_format_version_label('3.1.3'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261208-1', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261208-2', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -238,7 +250,8 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
             }
         }
 
-        $hubSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php');
+        $hubSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php')
+            . "\n" . (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
         foreach (array('.pa-theme-grid', 'apply_theme_preset', 'save_home_quick_styles', 'pa-set-tabs', 'pa-set-acc', 'pa-doc-steps', 'pa-doc-target-bar') as $hubSym) {
             $this->assertStringContainsString($hubSym, $hubSrc);
         }
@@ -642,5 +655,48 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
                 $this->assertFalse(stripos($c, $badWord), 'Forbidden term found in ' . $f->getPathname());
             }
         }
+    }
+
+    public function testV313PerformanceOptimizationsAndBotGuard(): void {
+        // 1. Lazy admin split & admin-only module manifest
+        $adminMods = pa_sinova_admin_only_module_files();
+        $this->assertTrue(in_array('pa-menu-manager.php', $adminMods, true));
+        $this->assertTrue(in_array('pa-survey-updater.php', $adminMods, true));
+        $this->assertTrue(in_array('pa-joomla-migration-wizard.php', $adminMods, true));
+        $this->assertTrue(in_array('admin/pa-sinova-hub-admin.php', pa_sinova_admin_lazy_subfiles(), true));
+        $this->assertTrue(pa_sinova_load_hub_admin());
+        $this->assertTrue(function_exists('pa_sinova_render_admin_page'));
+
+        // 2. External official image WebP proxy: domain allowlist + cache-hit path (zero HTTP when allowFetch=false)
+        $evil = 'https://evil.example.com/banner.png';
+        $this->assertSame($evil, pa_sinova_optimize_remote_official_image_url($evil, 640, 78, true));
+
+        $officialUrl = 'https://kepaniteraan.mahkamahagung.go.id/images/test-v313.png';
+        $this->assertSame($officialUrl, pa_sinova_optimize_remote_official_image_url($officialUrl, 640, 78, false));
+
+        $imgDir = rtrim(WP_CONTENT_DIR, '/\\') . '/cache/pa-img';
+        wp_mkdir_p($imgDir);
+        $cachedFile = $imgDir . '/ext-' . md5($officialUrl . '|640|78') . '.webp';
+        file_put_contents($cachedFile, 'RIFFTESTWEBP');
+        try {
+            $hit = pa_sinova_optimize_remote_official_image_url($officialUrl, 640, 78, false);
+            $this->assertStringContainsString('/cache/pa-img/ext-' . md5($officialUrl . '|640|78') . '.webp', $hit);
+        } finally {
+            @unlink($cachedFile);
+        }
+
+        // 3. Expanded Anti-Bot detection (blocks aggressive bots, allows Googlebot & PA-SINOVA)
+        foreach (array('Baiduspider/2.0', 'SERankingBacklinksBot/1.0', 'SpiceHarvester/1.0', 'ElevenlabsCrawler/1.0') as $botUa) {
+            $this->assertTrue(pa_starter_is_blocked_ai_bot($botUa), "Expected bot block for {$botUa}");
+        }
+        $this->assertFalse(pa_starter_is_blocked_ai_bot('Googlebot/2.1'));
+        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.3'));
+
+        // 4. Lazy ACO float image & conservative speculationrules
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString('class="pa-aco-float-img"', $uiSrc);
+        $this->assertStringContainsString('alt="ACO Access CCTV Online" width="56" height="50" loading="lazy" decoding="async"', $uiSrc);
+        $this->assertStringContainsString('wp_speculation_rules_configuration', $uiSrc);
+        $this->assertStringContainsString("'eagerness' => 'conservative'", $uiSrc);
     }
 }

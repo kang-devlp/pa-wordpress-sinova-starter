@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.1.2
+ * Version: 3.1.3
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.1.2');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261208-1');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.1.3');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261208-2');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -20,7 +20,7 @@ defined('PA_SINOVA_RELEASE_PUBKEYS_B64') || define('PA_SINOVA_RELEASE_PUBKEYS_B6
  * Pemetaan nama generasi bintang berdasarkan nomor versi mayor (Altair / Baham / Canopus / Dubhe).
  */
 function pa_sinova_version_codename(?string $version = null): string {
-    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2')));
+    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.3')));
     if (preg_match('/^\D*(\d+)/', $ver, $m)) {
         $map = array(
             1 => 'Altair',
@@ -37,9 +37,9 @@ function pa_sinova_version_codename(?string $version = null): string {
  * Format label tampilan versi dengan codename generasi (contoh: "v3.1.1 — Canopus"), tanpa mengubah angka versi updater.
  */
 function pa_sinova_format_version_label(?string $version = null, bool $withPrefix = true): string {
-    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2'))), 'vV');
+    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.3'))), 'vV');
     if ($ver === '') {
-        $ver = '3.1.2';
+        $ver = '3.1.3';
     }
     $code = pa_sinova_version_codename($ver);
     $head = ($withPrefix ? 'v' : '') . $ver;
@@ -170,6 +170,54 @@ function pa_sinova_core_module_files(): array {
 }
 
 /**
+ * Deteksi apakah request saat ini adalah tampilan publik frontend (bukan WP Admin, AJAX, Cron, REST, maupun CLI).
+ */
+function pa_sinova_is_public_frontend_request(): bool {
+    if (PHP_SAPI === 'cli' || (defined('WP_CLI') && WP_CLI)) {
+        return false;
+    }
+    if (
+        (defined('WP_ADMIN') && WP_ADMIN)
+        || (defined('DOING_AJAX') && DOING_AJAX)
+        || (defined('DOING_CRON') && DOING_CRON)
+        || (defined('REST_REQUEST') && REST_REQUEST)
+        || (function_exists('is_admin') && is_admin())
+    ) {
+        return false;
+    }
+    $uri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+    if (
+        strpos($uri, '/wp-admin') !== false
+        || strpos($uri, '/wp-json') !== false
+        || strpos($uri, '/wp-login') !== false
+        || strpos($uri, 'rest_route=') !== false
+    ) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Daftar berkas modul yang hanya dipakai di WP Admin/CLI dan aman dilewati pada request publik frontend.
+ */
+function pa_sinova_admin_only_module_files(): array {
+    return array(
+        'pa-joomla-migration-wizard.php',
+        'pa-menu-manager.php',
+        'pa-survey-updater.php',
+    );
+}
+
+/**
+ * Daftar sub-berkas admin yang dimuat malas (lazy-loaded) di subfolder mu-plugins.
+ */
+function pa_sinova_admin_lazy_subfiles(): array {
+    return array(
+        'admin/pa-sinova-hub-admin.php',
+    );
+}
+
+/**
  * Auto-bootstrap seluruh modul PA SINOVA pada mode plugin agar situs lama yang memperbarui
  * modul inti dari v2.2/v2.3/v2.4 tidak kehilangan modul baru saat wrapper lama belum termuat ulang.
  */
@@ -177,7 +225,12 @@ add_action('plugins_loaded', static function () {
     if (!defined('PA_SINOVA_RUNTIME_MODE') || PA_SINOVA_RUNTIME_MODE !== 'plugin') {
         return;
     }
+    $isPublic = pa_sinova_is_public_frontend_request();
+    $skipSet  = $isPublic ? array_flip(pa_sinova_admin_only_module_files()) : array();
     foreach (pa_sinova_core_module_files() as $paFile) {
+        if (isset($skipSet[$paFile])) {
+            continue;
+        }
         $fullPath = __DIR__ . '/' . $paFile;
         if (is_file($fullPath)) {
             require_once $fullPath;
@@ -322,7 +375,7 @@ function pa_sinova_telemetry_should_show_banner(): bool {
     if (get_option('pa_sinova_telemetry_optout_forever', false)) {
         return false;
     }
-    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.2';
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.3';
     $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
     return $dismissedVer !== $curVer;
 }
@@ -380,7 +433,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.2',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.3',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -428,7 +481,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.3'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -1353,7 +1406,7 @@ function pa_sinova_resolve_google_maps_short_url(string $rawUrl): string {
         'google.co.id',
         'www.google.co.id',
     );
-    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.2';
+    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.3';
     for ($hop = 0; $hop < 3; $hop++) {
         $resp = wp_remote_head($cur, array(
             'timeout'     => 5,
@@ -1618,7 +1671,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.3'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -2109,7 +2162,7 @@ function pa_starter_ai_bot_whitelist_regex(): string {
 }
 
 function pa_starter_ai_bot_block_regex(): string {
-    return '#(?:bytespider|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-web|anthropic-ai|amazonbot|meta-externalagent|meta-externalfetcher|facebookbot|ccbot|perplexitybot|google-extended|applebot-extended|diffbot|omgilibot|omgili|petalbot|semrushbot|ahrefsbot|mj12bot|dotbot|blexbot|dataforseobot|barkrowler|megaindex|scrapy|cohere-ai|timpibot|imagesiftbot|youbot|ai2bot|pangubot|velenpublicwebcrawler|webzio-extended|img2dataset|kangaroo\s*bot|turnitinbot|yandexbot)#i';
+    return '#(?:bytespider|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-web|anthropic-ai|amazonbot|meta-externalagent|meta-externalfetcher|facebookbot|ccbot|perplexitybot|google-extended|applebot-extended|diffbot|omgilibot|omgili|petalbot|semrushbot|ahrefsbot|mj12bot|dotbot|blexbot|dataforseobot|barkrowler|megaindex|scrapy|cohere-ai|timpibot|imagesiftbot|youbot|ai2bot|pangubot|velenpublicwebcrawler|webzio-extended|img2dataset|kangaroo\s*bot|turnitinbot|yandexbot|baiduspider|serankingbacklinksbot|spiceharvester|elevenlabscrawler)#i';
 }
 
 function pa_starter_is_blocked_ai_bot(?string $ua = null): bool {
@@ -2129,7 +2182,7 @@ function pa_starter_htaccess_ai_bot_rules(): string {
         '<IfModule mod_rewrite.c>',
         '  RewriteEngine On',
         '  RewriteCond %{HTTP_USER_AGENT} !(Googlebot|Bingbot|DuckDuckBot|Chrome-Lighthouse|Lighthouse|PageSpeed|GTmetrix|JuruWebsite|WhatsApp|TelegramBot|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|UptimeRobot|PA-SINOVA) [NC]',
-        '  RewriteCond %{HTTP_USER_AGENT} (Bytespider|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-Web|anthropic-ai|Amazonbot|Meta-ExternalAgent|Meta-ExternalFetcher|FacebookBot|CCBot|PerplexityBot|Google-Extended|Applebot-Extended|Diffbot|omgilibot|omgili|PetalBot|SemrushBot|AhrefsBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|Barkrowler|MegaIndex|Scrapy|cohere-ai|Timpibot|ImagesiftBot|YouBot|AI2Bot|PanguBot|VelenPublicWebCrawler|Webzio-Extended|img2dataset|TurnitinBot|YandexBot) [NC]',
+        '  RewriteCond %{HTTP_USER_AGENT} (Bytespider|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-Web|anthropic-ai|Amazonbot|Meta-ExternalAgent|Meta-ExternalFetcher|FacebookBot|CCBot|PerplexityBot|Google-Extended|Applebot-Extended|Diffbot|omgilibot|omgili|PetalBot|SemrushBot|AhrefsBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|Barkrowler|MegaIndex|Scrapy|cohere-ai|Timpibot|ImagesiftBot|YouBot|AI2Bot|PanguBot|VelenPublicWebCrawler|Webzio-Extended|img2dataset|TurnitinBot|YandexBot|Baiduspider|SERankingBacklinksBot|SpiceHarvester|ElevenlabsCrawler) [NC]',
         '  RewriteRule ^ - [F,L]',
         '</IfModule>',
         '# END PA SINOVA ANTI-BOT',
@@ -2727,6 +2780,7 @@ function pa_starter_fim_current_hashes(): array {
         'mu:pa-survey-updater.php'          => __DIR__ . '/pa-survey-updater.php',
         'mu:pa-sipp-list-perkara.php'       => __DIR__ . '/pa-sipp-list-perkara.php',
         'mu:pa-menu-manager.php'            => __DIR__ . '/pa-menu-manager.php',
+        'mu:admin/pa-sinova-hub-admin.php'  => __DIR__ . '/admin/pa-sinova-hub-admin.php',
         'root:index.php'                    => ABSPATH . 'index.php',
         'root:.htaccess'                    => ABSPATH . '.htaccess',
     );
@@ -3346,7 +3400,7 @@ function pa_sinova_capture_custom_theme_snapshot(string $label = 'Profil Kustom 
         'schema_version' => 1,
         'label'          => sanitize_text_field($label) ?: 'Profil Kustom Satker',
         'saved_at'       => pa_sinova_format_now_local('d/m/Y H:i'),
-        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.2',
+        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.3',
         'visual'         => $visualOut,
         'blocks'         => $blocks,
     );
@@ -4202,7 +4256,16 @@ add_action('admin_menu', static function () {
         'SINOVA Hub',
         'pa_access_sinova_hub',
         'pa-sinova-starter',
-        'pa_sinova_render_admin_page',
+        static function () {
+            if (function_exists('pa_sinova_load_hub_admin')) {
+                pa_sinova_load_hub_admin();
+            }
+            if (function_exists('pa_sinova_render_admin_page')) {
+                pa_sinova_render_admin_page();
+            } else {
+                echo '<div class="wrap"><div class="notice notice-warning"><p><strong>SINOVA Hub:</strong> Sub-modul panel admin (<code>admin/pa-sinova-hub-admin.php</code>) belum termuat. Silakan muat ulang halaman agar pemulihan otomatis menyinkronkannya.</p></div></div>';
+            }
+        },
         'dashicons-awards',
         3
     );

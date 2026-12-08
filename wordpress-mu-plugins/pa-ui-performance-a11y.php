@@ -43,6 +43,16 @@ add_action('wp_enqueue_scripts', static function () {
     }
 }, 100);
 
+add_filter('wp_speculation_rules_configuration', static function ($config) {
+    if (is_admin() || (function_exists('is_user_logged_in') && is_user_logged_in())) {
+        return null;
+    }
+    if (is_array($config)) {
+        $config['eagerness'] = 'conservative';
+    }
+    return $config;
+}, 20);
+
 add_filter('script_loader_tag', static function ($tag, $handle) {
     if (is_admin() || (function_exists('is_customize_preview') && is_customize_preview()) || (defined('PA_SERVING_CUSTOM_LOGIN') && PA_SERVING_CUSTOM_LOGIN)) {
         return $tag;
@@ -239,6 +249,167 @@ function pa_sinova_optimize_local_image_url(string $url, int $maxW = 760, int $q
             $newSz = (int) @filesize($tmp);
             if ($newSz > 0 && $newSz < $srcSize && @rename($tmp, $dest)) {
                 $okUrl = set_url_scheme(content_url('/cache/pa-img/' . $hash));
+            } else {
+                @unlink($tmp);
+            }
+        } else {
+            @unlink($tmp);
+        }
+    }
+    @imagedestroy($canvas);
+    @imagedestroy($img);
+    return $okUrl;
+}
+
+/**
+ * Mengonversi dan menyimpan salinan WebP lokal berukuran ringan untuk gambar feed resmi MA RI / Badilag / PTA.
+ *
+ * @param bool $allowFetch Hanya lakukan pengunduhan saat true (misal saat refresh cron), false pada render publik (cache-hit saja).
+ */
+function pa_sinova_optimize_remote_official_image_url(string $url, int $maxW = 640, int $quality = 78, bool $allowFetch = false): string {
+    $url = trim($url);
+    if ($url === '' || !preg_match('#^https?://#i', $url)) {
+        return $url;
+    }
+    if (strpos($url, '/cache/pa-img/') !== false) {
+        return $url;
+    }
+    $cleanUrl = (string) preg_replace('/#.*$/', '', $url);
+    $host     = strtolower((string) parse_url($cleanUrl, PHP_URL_HOST));
+    $homeHost = function_exists('home_url') ? strtolower((string) parse_url(home_url('/'), PHP_URL_HOST)) : '';
+    if ($host === '') {
+        return $url;
+    }
+    if ($homeHost !== '' && $host === $homeHost) {
+        return pa_sinova_optimize_local_image_url($url, $maxW, $quality);
+    }
+
+    $allowedSuffixes = array('mahkamahagung.go.id', 'badilag.net', 'go.id');
+    $hostOk          = false;
+    foreach ($allowedSuffixes as $sfx) {
+        if ($host === $sfx || (strlen($host) > strlen($sfx) && substr($host, -strlen($sfx) - 1) === '.' . $sfx)) {
+            $hostOk = true;
+            break;
+        }
+    }
+    if (!$hostOk || !defined('WP_CONTENT_DIR') || !function_exists('content_url')) {
+        return $url;
+    }
+
+    $maxW    = max(120, min(1600, $maxW));
+    $quality = max(55, min(92, $quality));
+    $hash    = 'ext-' . md5($cleanUrl . '|' . $maxW . '|' . $quality) . '.webp';
+    $imgDir  = rtrim(WP_CONTENT_DIR, '/\\') . '/cache/pa-img';
+    $dest    = $imgDir . '/' . $hash;
+
+    if (is_file($dest)) {
+        $cachedSz = (int) @filesize($dest);
+        $mtime    = (int) @filemtime($dest);
+        if ($cachedSz > 0 && ($mtime <= 0 || (time() - $mtime) < 30 * 86400)) {
+            $localUrl = content_url('/cache/pa-img/' . $hash);
+            return function_exists('set_url_scheme') ? set_url_scheme($localUrl) : $localUrl;
+        }
+    }
+
+    if (!$allowFetch || !function_exists('imagewebp') || !function_exists('imagecreatefromstring') || !function_exists('pa_portal_ssrf_safe_get')) {
+        return $url;
+    }
+
+    $failKey = 'pa_extimg_fail_' . md5($cleanUrl);
+    if (function_exists('get_transient') && get_transient($failKey)) {
+        return $url;
+    }
+
+    static $remoteCount = 0;
+    if ($remoteCount >= 18) {
+        return $url;
+    }
+
+    $resp = pa_portal_ssrf_safe_get(
+        $cleanUrl,
+        $allowedSuffixes,
+        8,
+        array('Accept' => 'image/webp,image/png,image/jpeg,image/*;q=0.8'),
+        6291456
+    );
+    if (empty($resp['ok']) || empty($resp['body']) || !is_string($resp['body'])) {
+        if (function_exists('set_transient')) {
+            set_transient($failKey, 1, 6 * 3600);
+        }
+        return $url;
+    }
+
+    $body = $resp['body'];
+    $len  = strlen($body);
+    if ($len < 512 || $len > 6291456) {
+        if (function_exists('set_transient')) {
+            set_transient($failKey, 1, 6 * 3600);
+        }
+        return $url;
+    }
+
+    $isMagicImage = (
+        substr($body, 0, 3) === "\xFF\xD8\xFF"
+        || substr($body, 0, 8) === "\x89PNG\r\n\x1A\n"
+        || substr($body, 0, 4) === 'GIF8'
+        || (substr($body, 0, 4) === 'RIFF' && substr($body, 8, 4) === 'WEBP')
+    );
+    $img = $isMagicImage ? @imagecreatefromstring($body) : false;
+    if (!$img) {
+        if (function_exists('set_transient')) {
+            set_transient($failKey, 1, 6 * 3600);
+        }
+        return $url;
+    }
+
+    $remoteCount++;
+    if (function_exists('imagepalettetotruecolor') && !imageistruecolor($img)) {
+        @imagepalettetotruecolor($img);
+    }
+    $srcW = (int) imagesx($img);
+    $srcH = (int) imagesy($img);
+    if ($srcW < 1 || $srcH < 1) {
+        @imagedestroy($img);
+        return $url;
+    }
+    if ($srcW > $maxW) {
+        $dstW = $maxW;
+        $dstH = max(1, (int) round($srcH * ($maxW / $srcW)));
+    } else {
+        $dstW = $srcW;
+        $dstH = $srcH;
+    }
+
+    $canvas = @imagecreatetruecolor($dstW, $dstH);
+    if (!$canvas) {
+        @imagedestroy($img);
+        return $url;
+    }
+    @imagealphablending($canvas, false);
+    @imagesavealpha($canvas, true);
+    $trans = @imagecolorallocatealpha($canvas, 0, 0, 0, 127);
+    if ($trans !== false) {
+        @imagefilledrectangle($canvas, 0, 0, $dstW, $dstH, $trans);
+    }
+    @imagecopyresampled($canvas, $img, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+
+    if (!is_dir($imgDir)) {
+        if (function_exists('wp_mkdir_p')) {
+            wp_mkdir_p($imgDir);
+        } else {
+            @mkdir($imgDir, 0755, true);
+        }
+    }
+
+    $okUrl = $url;
+    if (is_dir($imgDir) && is_writable($imgDir)) {
+        $pid = function_exists('getmypid') ? (int) getmypid() : wp_rand(100, 999);
+        $tmp = $dest . '.tmp.' . $pid;
+        if (@imagewebp($canvas, $tmp, $quality) && is_file($tmp)) {
+            $newSz = (int) @filesize($tmp);
+            if ($newSz > 0 && @rename($tmp, $dest)) {
+                $localUrl = content_url('/cache/pa-img/' . $hash);
+                $okUrl    = function_exists('set_url_scheme') ? set_url_scheme($localUrl) : $localUrl;
             } else {
                 @unlink($tmp);
             }
@@ -9725,7 +9896,7 @@ html[data-pa-tts-pick="1"] main li:hover {
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.2') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.3') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -10083,7 +10254,7 @@ add_action('wp_footer', static function () {
         $acoTip     = $acoDrag ? 'Access CCTV Online (ACO) · Klik untuk buka atau seret untuk pindah posisi' : 'Access CCTV Online (ACO) · Klik untuk memantau';
 ?>
 <a id="pa-aco-float" class="<?php echo esc_attr($acoClasses); ?>" data-aco-draggable="<?php echo $acoDrag ? '1' : '0'; ?>" href="<?php echo esc_url($acoUrlRaw); ?>" target="_blank" rel="noopener noreferrer" aria-label="Buka Access CCTV Online (ACO) Ditjen Badilag" data-pa-tip="<?php echo esc_attr($acoTip); ?>">
-    <img class="pa-aco-float-img" src="<?php echo esc_url($acoImgUrl); ?>" data-aco-fallback="<?php echo esc_attr($acoFallback); ?>" alt="ACO Access CCTV Online" width="56" height="50" decoding="async">
+    <img class="pa-aco-float-img" src="<?php echo esc_url($acoImgUrl); ?>" data-aco-fallback="<?php echo esc_attr($acoFallback); ?>" alt="ACO Access CCTV Online" width="56" height="50" loading="lazy" decoding="async">
     <span class="pa-aco-float-static" aria-hidden="true">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
         <span>ACO</span>
@@ -10202,7 +10373,7 @@ if ($rvKeyOpt !== '') :
 ?>
 <script src="<?php echo esc_url($rvSrc); ?>" defer></script>
 <?php endif; ?>
-<?php if (!function_exists('wp_print_speculation_rules') && !pa_sinova_is_adoption_mode()) : ?>
+<?php if (!function_exists('wp_print_speculation_rules') && !pa_sinova_is_adoption_mode() && !is_user_logged_in()) : ?>
 <script type="speculationrules">
 <?php echo wp_json_encode(array(
     'prefetch' => array(
@@ -10215,7 +10386,7 @@ if ($rvKeyOpt !== '') :
                     array('not' => array('selector_matches' => '[download], [target="_blank"]')),
                 ),
             ),
-            'eagerness' => 'moderate',
+            'eagerness' => 'conservative',
         ),
     ),
 ), JSON_UNESCAPED_SLASHES); ?>
@@ -12794,7 +12965,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.2') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.3') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';

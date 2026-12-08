@@ -143,6 +143,7 @@ add_filter('robots_txt', static function ($output, $public) {
             'Bytespider', 'Amazonbot', 'Meta-ExternalAgent', 'FacebookBot',
             'CCBot', 'PerplexityBot', 'PetalBot',
             'SemrushBot', 'AhrefsBot', 'MJ12bot', 'DotBot', 'BLEXBot', 'DataForSeoBot',
+            'Baiduspider', 'SERankingBacklinksBot', 'SpiceHarvester', 'ElevenlabsCrawler',
         );
         $out .= "\n# PA SINOVA Anti-AI Crawler & Scraper Guard\n";
         foreach ($aiAgents as $ag) {
@@ -1483,6 +1484,11 @@ function pa_sinova_github_apply_update(): array {
         'wordpress-mu-plugins/pa-sipp-list-perkara.php'       => $targetDir . '/pa-sipp-list-perkara.php',
         'wordpress-mu-plugins/pa-menu-manager.php'            => $targetDir . '/pa-menu-manager.php',
     );
+    if (function_exists('pa_sinova_admin_lazy_subfiles')) {
+        foreach (pa_sinova_admin_lazy_subfiles() as $subRel) {
+            $allowMap['wordpress-mu-plugins/' . $subRel] = $targetDir . '/' . $subRel;
+        }
+    }
     foreach (pa_sinova_starter_asset_files() as $assetRel) {
         $allowMap['wordpress-mu-plugins/assets/' . $assetRel] = $targetDir . '/assets/' . $assetRel;
     }
@@ -1573,6 +1579,9 @@ function pa_sinova_github_apply_update(): array {
 
     $written = 0;
     foreach ($staged as $destPath => $bytes) {
+        if (!is_dir(dirname($destPath))) {
+            wp_mkdir_p(dirname($destPath));
+        }
         if (!pa_sinova_atomic_write_file($destPath, $bytes, 'pa-upd')) {
             return array('ok' => false, 'message' => 'Gagal menimpa berkas ' . basename($destPath) . '.');
         }
@@ -1782,6 +1791,15 @@ add_action('admin_init', static function () {
         }
     }
 
+    if (function_exists('pa_sinova_admin_lazy_subfiles')) {
+        foreach (pa_sinova_admin_lazy_subfiles() as $subRel) {
+            $dest = __DIR__ . '/' . $subRel;
+            if (!is_file($dest)) {
+                $needMap['wordpress-mu-plugins/' . $subRel] = $dest;
+            }
+        }
+    }
+
     $assets = pa_sinova_starter_asset_files();
     foreach ($assets as $assetFile) {
         $dest = __DIR__ . '/assets/' . $assetFile;
@@ -1859,6 +1877,9 @@ add_action('admin_init', static function () {
         $val = pa_sinova_validate_remote_asset($remoteRel, $rawSh);
         if (empty($val['ok'])) {
             continue;
+        }
+        if (!is_dir(dirname($destPath))) {
+            wp_mkdir_p(dirname($destPath));
         }
         if (pa_sinova_atomic_write_file($destPath, (string) $val['body'], 'sh')) {
             if (strpos($remoteRel, 'wordpress-mu-plugins/') === 0 && substr($destPath, -4) === '.php') {

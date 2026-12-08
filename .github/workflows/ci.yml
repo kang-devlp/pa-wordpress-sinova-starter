@@ -23,7 +23,7 @@ jobs:
 
       - name: Lint all PHP files
         run: |
-          for f in wordpress-plugin-wrapper/*.php wordpress-mu-plugins/*.php scripts/*.php tests/*.php; do
+          for f in wordpress-plugin-wrapper/*.php wordpress-mu-plugins/*.php wordpress-mu-plugins/admin/*.php scripts/*.php tests/*.php; do
             php -l "$f" || exit 1
           done
 

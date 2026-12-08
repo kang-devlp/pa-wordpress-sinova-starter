@@ -8,8 +8,18 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.1.2`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Impor Excel Jadwal Sidang & LIPA 1/Statistik, Pengaturan Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
+| **`v3.0 – v3.1.3`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Impor Excel Jadwal Sidang & LIPA 1/Statistik, Pengaturan Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.1.3] — Canopus (`build 20261208-2`) · Optimasi Kecepatan Halaman Publik & Proteksi Crawler
+
+### Ditingkatkan & Dioptimalkan
+- **Pemisahan & Lazy-Load Kode Khusus Admin (`00-pa-sinova-config.php`, `pa-sinova-starter.php`, `pa-sinova-hub.php`, `admin/pa-sinova-hub-admin.php`):** Antarmuka panel admin SINOVA Hub (`admin/pa-sinova-hub-admin.php`) serta modul khusus admin (`pa-menu-manager.php`, `pa-survey-updater.php`, `pa-joomla-migration-wizard.php`) tidak lagi dimuat pada permintaan halaman publik pengunjung (~969 KB kode PHP dilewati, disertai dukungan penuh self-heal dan Baseline SHA-256).
+- **Proxy & Konversi WebP Lokal Gambar Feed Resmi (`pa-ui-performance-a11y.php`, `pa-official-feeds-and-data.php`):** Thumbnail pengumuman eksternal dari domain resmi (`mahkamahagung.go.id`, `badilag.net`, `go.id`) otomatis diunduh secara aman saat pembaruan cron latar dan disimpan sebagai WebP lokal berukuran ringan (`wp-content/cache/pa-img/ext-*.webp`, lebar maks 640 px) untuk memangkas ukuran muatan hingga beberapa megabita.
+- **Pemuatan Malas Ikon ACO & Prefetch Cerdas (`pa-ui-performance-a11y.php`):** Menambahkan atribut `loading="lazy"` pada ikon melayang ACO serta menonaktifkan `speculationrules` bagi admin yang sedang masuk (mode `conservative` untuk publik) agar tidak memicu lonjakan CPU pada hosting bersama.
+- **Perluasan Proteksi Anti-Bot (`00-pa-sinova-config.php`, `pa-security-hardening.php`):** Menambahkan perlindungan terhadap crawler agresif (`Baiduspider`, `SERankingBacklinksBot`, `SpiceHarvester`, `ElevenlabsCrawler`) pada `robots.txt` dan templat aturan `.htaccess`.
 
 ---
 

@@ -79,6 +79,16 @@ function pa_cli_collect_release_files(string $rootDir): array {
         }
     }
 
+    $adminFiles = glob($rootDir . '/wordpress-mu-plugins/admin/*.php');
+    if (is_array($adminFiles)) {
+        sort($adminFiles, SORT_STRING);
+        foreach ($adminFiles as $abs) {
+            if (is_file($abs)) {
+                $files[] = 'wordpress-mu-plugins/admin/' . basename($abs);
+            }
+        }
+    }
+
     $assetFiles = glob($rootDir . '/wordpress-mu-plugins/assets/*');
     if (is_array($assetFiles)) {
         sort($assetFiles, SORT_STRING);

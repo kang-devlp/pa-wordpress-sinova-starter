@@ -8,13 +8,14 @@ OUT_ZIP="$ROOT_DIR/dist/pa-sinova-starter.zip"
 
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
-mkdir -p "$PKG_DIR/wordpress-mu-plugins/assets" "$PKG_DIR/wordpress-templates" "$PKG_DIR/docs" "$ROOT_DIR/dist"
+mkdir -p "$PKG_DIR/wordpress-mu-plugins/admin" "$PKG_DIR/wordpress-mu-plugins/assets" "$PKG_DIR/wordpress-templates" "$PKG_DIR/docs" "$ROOT_DIR/dist"
 
 cp "$ROOT_DIR/wordpress-plugin-wrapper/pa-sinova-starter.php" "$PKG_DIR/pa-sinova-starter.php"
 cp "$ROOT_DIR/wordpress-mu-plugins/"*.php "$PKG_DIR/wordpress-mu-plugins/"
+cp "$ROOT_DIR/wordpress-mu-plugins/admin/"*.php "$PKG_DIR/wordpress-mu-plugins/admin/"
 # Cegah bug WordPress Plugin_Upgrader::plugin_info() ("The plugin does not have a valid header."):
 # hanya pa-sinova-starter.php di root ZIP yang boleh memiliki header "Plugin Name:".
-for f in "$PKG_DIR/wordpress-mu-plugins/"*.php; do
+for f in "$PKG_DIR/wordpress-mu-plugins/"*.php "$PKG_DIR/wordpress-mu-plugins/admin/"*.php; do
   sed 's/^\([[:space:]]*\*[[:space:]]*\)Plugin Name:/\1Module Name:/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 done
 cp "$ROOT_DIR/wordpress-mu-plugins/assets/"* "$PKG_DIR/wordpress-mu-plugins/assets/"

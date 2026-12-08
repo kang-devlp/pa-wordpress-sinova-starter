@@ -23,7 +23,7 @@ function pa_portal_is_public_ip(string $ip): bool {
     return true;
 }
 
-function pa_portal_ssrf_safe_get(string $url, array $allowedSuffixes = array('mahkamahagung.go.id', 'badilag.net', 'go.id'), int $timeout = 5, array $headers = array()): array {
+function pa_portal_ssrf_safe_get(string $url, array $allowedSuffixes = array('mahkamahagung.go.id', 'badilag.net', 'go.id'), int $timeout = 5, array $headers = array(), int $maxBytes = 2097152): array {
     $validateTarget = static function (string $targetUrl) use ($allowedSuffixes): array {
         $targetUrl = trim($targetUrl);
         $scheme    = strtolower((string) parse_url($targetUrl, PHP_URL_SCHEME));
@@ -92,8 +92,8 @@ function pa_portal_ssrf_safe_get(string $url, array $allowedSuffixes = array('ma
         $reqArgs = array(
             'timeout'             => $timeout,
             'redirection'         => 0,
-            'limit_response_size' => 2097152,
-            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1'),
+            'limit_response_size' => max(65536, min(8388608, $maxBytes)),
+            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.3'),
         );
         if (!empty($headers)) {
             $reqArgs['headers'] = $headers;
@@ -283,6 +283,30 @@ function pa_portal_parse_rss_xml(string $xml, int $limit = 10): array {
     return array_slice($items, 0, max(1, $limit));
 }
 
+/**
+ * Optimalkan thumbnail item feed resmi agar otomatis memakai salinan WebP lokal ringan di cache/pa-img.
+ */
+function pa_portal_optimize_feed_item_thumbs(array $items, bool $allowFetch = false, int $maxItems = 6): array {
+    if (empty($items) || !function_exists('pa_sinova_optimize_remote_official_image_url')) {
+        return $items;
+    }
+    $count = 0;
+    foreach ($items as $idx => $it) {
+        if (!is_array($it)) {
+            continue;
+        }
+        if ($allowFetch && $count >= $maxItems) {
+            break;
+        }
+        $thumb = trim((string) ($it['thumb'] ?? ''));
+        if ($thumb !== '') {
+            $items[$idx]['thumb'] = pa_sinova_optimize_remote_official_image_url($thumb, 640, 78, $allowFetch);
+        }
+        $count++;
+    }
+    return $items;
+}
+
 function pa_portal_refresh_official_feeds(): array {
     $cfg        = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $maUrl      = trim((string) ($cfg['rss_ma_url'] ?? 'https://kepaniteraan.mahkamahagung.go.id/?format=feed&type=rss'));
@@ -344,12 +368,16 @@ function pa_portal_refresh_official_feeds(): array {
         }
     }
 
+    $maItems      = pa_portal_optimize_feed_item_thumbs($maItems, true, 6);
+    $badilagItems = pa_portal_optimize_feed_item_thumbs($badilagItems, true, 6);
+    $ptaItems     = pa_portal_optimize_feed_item_thumbs($ptaItems, true, 6);
+
     $payload = array(
         'ma'         => $maItems,
         'badilag'    => $badilagItems,
         'pta'        => $ptaItems,
         'pta_label'  => $ptaLabel,
-        'has_thumbs' => 1,
+        'has_thumbs' => 2,
         'updated_at' => time(),
     );
     update_option('pa_official_feeds_cache', $payload, false);
@@ -379,7 +407,7 @@ function pa_portal_get_official_feeds(bool $allowSyncIfEmpty = false): array {
     $badilag = is_array($cache['badilag'] ?? null) ? $cache['badilag'] : array();
     $pta     = ($ptaUrl !== '' && is_array($cache['pta'] ?? null)) ? $cache['pta'] : array();
     $empty   = (empty($ma) && empty($badilag)) || ($ptaUrl !== '' && empty($pta));
-    $staleTh = empty($cache['has_thumbs']);
+    $staleTh = ((int) ($cache['has_thumbs'] ?? 0)) < 2;
 
     if ($allowSyncIfEmpty && !get_transient('pa_official_feeds_err_backoff') && ($empty || ($staleTh && !get_transient('pa_official_feeds_fresh_v2')))) {
         return pa_portal_refresh_official_feeds();
@@ -392,9 +420,9 @@ function pa_portal_get_official_feeds(bool $allowSyncIfEmpty = false): array {
     }
 
     return array(
-        'ma'         => $ma,
-        'badilag'    => $badilag,
-        'pta'        => $pta,
+        'ma'         => pa_portal_optimize_feed_item_thumbs($ma, false),
+        'badilag'    => pa_portal_optimize_feed_item_thumbs($badilag, false),
+        'pta'        => pa_portal_optimize_feed_item_thumbs($pta, false),
         'pta_label'  => $ptaLabel,
         'pta_url'    => $ptaUrl,
         'updated_at' => (int) ($cache['updated_at'] ?? 0),
