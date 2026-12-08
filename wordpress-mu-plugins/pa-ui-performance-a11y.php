@@ -1453,22 +1453,37 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
 
     if ($heroLayout === 'editorial_slider') {
         $edSlides = array();
+        $resolveSlideLink = static function (string $raw): string {
+            $clean = function_exists('pa_sinova_sanitize_hero_slide_link')
+                ? pa_sinova_sanitize_hero_slide_link($raw)
+                : esc_url_raw($raw, array('http', 'https'));
+            if ($clean !== '' && strpos($clean, '/') === 0) {
+                return home_url($clean);
+            }
+            return $clean;
+        };
         if (!empty($bCfgH['slides']) && is_array($bCfgH['slides'])) {
             foreach ($bCfgH['slides'] as $sl) {
                 if (!is_array($sl)) {
                     continue;
                 }
-                $sImg = esc_url_raw(trim((string) ($sl['image_url'] ?? '')), array('http', 'https'));
-                if ($sImg === '') {
+                $sImg   = esc_url_raw(trim((string) ($sl['image_url'] ?? '')), array('http', 'https'));
+                $sKick  = trim((string) ($sl['kicker'] ?? ''));
+                $sTitle = trim((string) ($sl['title'] ?? ''));
+                $sSub   = trim((string) ($sl['subtitle'] ?? ''));
+                if ($sImg === '' && $sKick === '' && $sTitle === '' && $sSub === '') {
                     continue;
                 }
+                if ($sImg === '') {
+                    $sImg = $heroPhoto;
+                }
                 $edSlides[] = array(
-                    'image_url' => pa_sinova_optimize_local_image_url($sImg, 1440, 82),
-                    'kicker'    => trim((string) ($sl['kicker'] ?? '')) ?: ('WEBSITE RESMI ' . strtoupper($satker)),
-                    'title'     => trim((string) ($sl['title'] ?? '')) ?: $heroTitle,
-                    'subtitle'  => trim((string) ($sl['subtitle'] ?? '')) ?: $heroLead,
+                    'image_url' => $sImg !== '' ? pa_sinova_optimize_local_image_url($sImg, 1440, 82) : '',
+                    'kicker'    => $sKick ?: ('WEBSITE RESMI ' . strtoupper($satker)),
+                    'title'     => $sTitle ?: $heroTitle,
+                    'subtitle'  => $sSub ?: $heroLead,
                     'cta_label' => trim((string) ($sl['cta_label'] ?? '')) ?: 'Selengkapnya',
-                    'link_url'  => esc_url_raw(trim((string) ($sl['link_url'] ?? '')), array('http', 'https')) ?: $u('agenda-jadwal-persidangan'),
+                    'link_url'  => $resolveSlideLink((string) ($sl['link_url'] ?? '')) ?: $u('agenda-jadwal-persidangan'),
                 );
             }
         }
@@ -1485,38 +1500,34 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
                     'title'     => trim((string) ($sl['title'] ?? '')) ?: $heroTitle,
                     'subtitle'  => trim((string) ($sl['subtitle'] ?? '')),
                     'cta_label' => is_array($m) ? (trim((string) ($m['btn_label'] ?? '')) ?: 'Selengkapnya') : 'Selengkapnya',
-                    'link_url'  => (is_array($m) ? esc_url_raw((string) ($m['btn_url'] ?? ''), array('http', 'https')) : '') ?: $u('agenda-jadwal-persidangan'),
+                    'link_url'  => (is_array($m) ? $resolveSlideLink((string) ($m['btn_url'] ?? '')) : '') ?: $u('agenda-jadwal-persidangan'),
                 );
             }
         }
         if (empty($edSlides)) {
             $optHero  = $heroPhoto !== '' ? pa_sinova_optimize_local_image_url($heroPhoto, 1440, 82) : '';
-            $edSlides = array(
-                array(
-                    'image_url' => $optHero,
-                    'kicker'    => 'WEBSITE RESMI ' . strtoupper($satker),
-                    'title'     => $heroTitle ?: 'Pelayanan Peradilan Cepat, Transparan & Akuntabel',
-                    'subtitle'  => $heroLead ?: 'Akses informasi jadwal persidangan, pendaftaran perkara secara elektronik (e-Court), dan keterbukaan informasi publik dalam satu portal.',
-                    'cta_label' => 'Cek Jadwal Sidang',
-                    'link_url'  => $u('agenda-jadwal-persidangan'),
-                ),
-                array(
-                    'image_url' => $optHero,
-                    'kicker'    => 'LAYANAN PERKARA ELEKTRONIK',
-                    'title'     => 'Pendaftaran Perkara Mudah Melalui e-Court',
-                    'subtitle'  => 'Daftarkan perkara, bayar panjar secara virtual, dan ikuti persidangan secara elektronik tanpa harus antre di pengadilan.',
-                    'cta_label' => 'Layanan e-Court',
-                    'link_url'  => $u('e-court'),
-                ),
-                array(
-                    'image_url' => $optHero,
-                    'kicker'    => 'AKSES KEADILAN INKLUSIF',
-                    'title'     => 'Layanan Ramah Kelompok Rentan & Disabilitas',
-                    'subtitle'  => 'Kami menyediakan sarana prasarana aksesibel, pendampingan khusus, serta bantuan hukum cuma-cuma (Prodeo & Posbakum).',
-                    'cta_label' => 'Prodeo & Posbakum',
-                    'link_url'  => $u('biaya-prodeo'),
-                ),
-            );
+            $defSlides = function_exists('pa_sinova_default_editorial_slides')
+                ? pa_sinova_default_editorial_slides($cfg)
+                : array(
+                    array(
+                        'image_url' => '',
+                        'kicker'    => 'WEBSITE RESMI ' . strtoupper($satker),
+                        'title'     => $heroTitle ?: 'Pelayanan Peradilan Cepat, Transparan & Akuntabel',
+                        'subtitle'  => $heroLead ?: 'Akses informasi jadwal persidangan, pendaftaran perkara secara elektronik (e-Court), dan keterbukaan informasi publik dalam satu portal.',
+                        'cta_label' => 'Cek Jadwal Sidang',
+                        'link_url'  => $u('agenda-jadwal-persidangan'),
+                    ),
+                );
+            foreach ($defSlides as $ds) {
+                $edSlides[] = array(
+                    'image_url' => !empty($ds['image_url']) ? pa_sinova_optimize_local_image_url((string) $ds['image_url'], 1440, 82) : $optHero,
+                    'kicker'    => (string) ($ds['kicker'] ?? ''),
+                    'title'     => (string) ($ds['title'] ?? ''),
+                    'subtitle'  => (string) ($ds['subtitle'] ?? ''),
+                    'cta_label' => (string) ($ds['cta_label'] ?? 'Selengkapnya'),
+                    'link_url'  => (string) ($ds['link_url'] ?? $u('agenda-jadwal-persidangan')),
+                );
+            }
         }
         ob_start();
         ?>
@@ -2851,24 +2862,27 @@ function pa_sinova_build_dynamic_post_sidebar_html(int $postId, array $cfg, arra
                 <div class="pa-sidebar-head">Pintasan Layanan Utama</div>
                 <ul class="pa-sidebar-list">
                     <?php
+                    $resolvePage = static function (string $slug): string {
+                        return function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url($slug) : home_url('/' . $slug . '/');
+                    };
                     $srvLinks = array(
-                        array('label' => 'Pendaftaran Perkara (e-Court)', 'url' => !empty($cfg['ecourt_url']) ? $cfg['ecourt_url'] : './layanan-publik/'),
-                        array('label' => 'Jadwal Sidang & SIPP', 'url' => !empty($cfg['sipp_url']) ? $cfg['sipp_url'] : './jadwal-sidang/'),
-                        array('label' => 'Kalkulator Panjar Biaya', 'url' => './panjar-biaya/'),
-                        array('label' => 'Informasi & Gugatan Mandiri', 'url' => './gugatan-mandiri/'),
-                        array('label' => 'Pengaduan SIWAS & E-Lapor', 'url' => !empty($cfg['siwas_url']) ? $cfg['siwas_url'] : './pengaduan/'),
+                        array('label' => 'Pendaftaran Perkara (e-Court)', 'url' => !empty($cfg['ecourt_url']) ? (string) $cfg['ecourt_url'] : $resolvePage('e-court')),
+                        array('label' => 'Jadwal Sidang & SIPP', 'url' => !empty($cfg['sipp_url']) ? (string) $cfg['sipp_url'] : $resolvePage('agenda-jadwal-persidangan')),
+                        array('label' => 'Panjar & Radius Biaya Perkara', 'url' => $resolvePage('biaya-proses-berperkara')),
+                        array('label' => 'Prosedur Berperkara', 'url' => $resolvePage('prosedur-berperkara')),
+                        array('label' => 'Pengaduan SIWAS & E-Lapor', 'url' => !empty($cfg['siwas_url']) ? (string) $cfg['siwas_url'] : $resolvePage('layanan-pengaduan')),
                     );
                     foreach ($srvLinks as $sLink) :
-                        $sUrl = esc_url_raw((string) $sLink['url'], array('http', 'https'));
+                        $sUrl  = esc_url_raw((string) $sLink['url'], array('http', 'https'));
                         $isExt = strpos($sUrl, 'http') === 0 && strtolower((string) wp_parse_url($sUrl, PHP_URL_HOST)) !== strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
                     ?>
-                        <li><a href="<?php echo esc_url($sUrl !== '' ? $sUrl : (string) $sLink['url']); ?>"<?php echo $isExt ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html((string) $sLink['label'] . ($isExt ? ' ↗' : '')); ?></a></li>
+                        <li><a href="<?php echo esc_url($sUrl !== '' ? $sUrl : home_url('/')); ?>"<?php echo $isExt ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html((string) $sLink['label'] . ($isExt ? ' ↗' : '')); ?></a></li>
                     <?php endforeach; ?>
                 </ul>
             </div>
         <?php endif; ?>
 
-        <?php if ($showRecent) :
+        <?php if ($showRecent && function_exists('get_posts')) :
             $qArgs = array(
                 'post_type'           => 'post',
                 'post_status'         => 'publish',
@@ -2901,13 +2915,22 @@ function pa_sinova_build_dynamic_post_sidebar_html(int $postId, array $cfg, arra
             <?php endif; ?>
         <?php endif; ?>
 
-        <?php if ($showYoutube && shortcode_exists('pa_youtube_playlist')) : ?>
+        <?php
+        $hasYtSidebarItems = false;
+        if ($showYoutube && shortcode_exists('pa_youtube_playlist')) {
+            if (function_exists('pa_portal_fetch_youtube_playlist')) {
+                $ytSidebarCheck    = pa_portal_fetch_youtube_playlist('', 3, '');
+                $hasYtSidebarItems = !empty($ytSidebarCheck['items']);
+            }
+        }
+        ?>
+        <?php if ($hasYtSidebarItems) : ?>
             <div class="pa-sb-card pa-sb-yt-mini">
                 <?php echo do_shortcode('[pa_youtube_playlist limit="3" title="Video Satker"]'); ?>
             </div>
         <?php endif; ?>
 
-        <?php if (is_active_sidebar('pa-sinova-post-sidebar')) : ?>
+        <?php if (function_exists('is_active_sidebar') && is_active_sidebar('pa-sinova-post-sidebar') && function_exists('dynamic_sidebar')) : ?>
             <div class="pa-sb-widget-area">
                 <?php dynamic_sidebar('pa-sinova-post-sidebar'); ?>
             </div>
@@ -4959,31 +4982,60 @@ html[data-pa-nomotion="1"] .pa-mega-chev {
 <?php endif; ?>
 
 /* Breadcrumb & Sidebar Halaman Dalam */
+body.pa-sinova-classic-shell:not(.home) .entry-content[data-ast-blocks-layout] > .pa-breadcrumb,
+body.pa-sinova-classic-shell:not(.home) .entry-content[data-ast-blocks-layout] > .pa-side-nav-mobile,
+body.pa-sinova-classic-shell:not(.home) .entry-content[data-ast-blocks-layout] > .pa-inner-layout,
+body.pa-sinova-classic-shell:not(.home) .entry-content > .pa-breadcrumb,
+body.pa-sinova-classic-shell:not(.home) .entry-content > .pa-side-nav-mobile,
+body.pa-sinova-classic-shell:not(.home) .entry-content > .pa-inner-layout,
+body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-breadcrumb,
+body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-side-nav-mobile,
+body.pa-sinova-block-shell:not(.home) .wp-block-post-content > .pa-inner-layout {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    box-sizing: border-box;
+}
+body.pa-sinova-classic-shell.ast-narrow-container:not(.home):has(.pa-inner-layout) {
+    --wp--custom--ast-content-width-size: 100%;
+    --wp--custom--ast-wide-width-size: 100%;
+}
+body.pa-sinova-classic-shell.ast-narrow-container:not(.home):has(.pa-inner-layout) .site-content > .ast-container,
+body.pa-sinova-classic-shell.ast-narrow-container:not(.home):has(.pa-cs-content) .site-content > .ast-container {
+    max-width: 1200px !important;
+}
+body.pa-sinova-classic-shell:not(.home) .entry-content[data-ast-blocks-layout] > .pa-cs-content {
+    max-width: 920px;
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+}
 .pa-breadcrumb {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding: 9px 14px;
+    padding: 10px 16px;
     border-radius: 10px;
     background: #f4faf7;
     border: 1px solid #d5e6dc;
     font-size: 12.5px;
     color: #475569;
-    margin-bottom: 18px;
+    margin-bottom: 20px;
 }
 .pa-breadcrumb a { color: #056e4f; font-weight: 700; text-decoration: none; }
 .pa-breadcrumb a:hover { text-decoration: underline; }
 .pa-inner-layout {
     display: grid;
-    grid-template-columns: 260px minmax(0, 1fr);
-    gap: 22px;
+    grid-template-columns: 270px minmax(0, 1fr);
+    gap: 28px;
     align-items: start;
 }
 .pa-inner-layout.is-sidebar-right {
-    grid-template-columns: minmax(0, 1fr) 295px;
+    grid-template-columns: minmax(0, 1fr) 310px;
 }
-@media (max-width: 900px) { .pa-inner-layout, .pa-inner-layout.is-sidebar-right { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .pa-inner-layout, .pa-inner-layout.is-sidebar-right { grid-template-columns: 1fr; gap: 20px; } }
 .pa-inner-sidebar {
     position: sticky;
     top: var(--pa-sticky-offset, 78px);
@@ -4995,21 +5047,56 @@ html[data-pa-nomotion="1"] .pa-mega-chev {
     border-radius: 14px;
     box-shadow: 0 6px 18px rgba(4, 57, 39, 0.05);
 }
-.pa-post-dynamic-sidebar {
+.pa-inner-sidebar.pa-post-dynamic-sidebar {
     background: transparent !important;
     border: 0 !important;
     box-shadow: none !important;
+    max-height: none !important;
+    overflow: visible !important;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
     padding: 0 !important;
 }
 .pa-sb-card {
+    flex: 0 0 auto;
     background: #ffffff;
     border: 1px solid #d5e6dc;
     border-radius: 14px;
     overflow: hidden;
     box-shadow: 0 6px 16px rgba(4, 57, 39, 0.05);
+}
+.pa-sb-card .pa-sidebar-head {
+    position: static;
+}
+.pa-sb-yt-mini .pa-yt-panel {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    height: auto;
+    background: transparent;
+}
+.pa-sb-yt-mini .pa-yt-head {
+    padding: 12px 16px;
+    margin-bottom: 0;
+    background: linear-gradient(135deg, #043927 0%, #056e4f 100%);
+    border-bottom: 3px solid #C9A227;
+}
+.pa-sb-yt-mini .pa-yt-kicker { color: #E5C158; font-size: 10px; }
+.pa-sb-yt-mini .pa-yt-head h3 { color: #ffffff !important; font-size: 13.5px !important; }
+.pa-sb-yt-mini .pa-yt-chbtn {
+    padding: 4px 10px;
+    font-size: 11px;
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.35);
+    color: #ffffff !important;
+}
+.pa-sb-yt-mini .pa-yt-stage { grid-template-columns: 1fr; padding: 12px; gap: 10px; }
+.pa-sb-yt-mini .pa-yt-playlist { max-height: 200px; }
+@media (max-width: 960px) {
+    .pa-inner-sidebar:not(.pa-post-dynamic-sidebar) { display: none; }
+    .pa-inner-sidebar.pa-post-dynamic-sidebar { position: static; margin-top: 8px; }
 }
 .pa-sb-search-form {
     display: flex;
@@ -5099,8 +5186,7 @@ html[data-pa-theme="dark"] .pa-sb-search-form input { background: #0d1d16; color
 .pa-side-nav-mobile > summary::-webkit-details-marker { display: none; }
 .pa-side-nav-mobile .pa-snm-ico { transition: transform 0.2s ease; color: #E5C158; }
 .pa-side-nav-mobile[open] .pa-snm-ico { transform: rotate(180deg); }
-@media (max-width: 900px) {
-    .pa-inner-sidebar { display: none; }
+@media (max-width: 960px) {
     .pa-side-nav-mobile { display: block; }
 }
 .pa-sidebar-head {
@@ -9912,7 +9998,7 @@ html[data-pa-tts-pick="1"] main li:hover {
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.5') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.6') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -12981,7 +13067,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.5') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.6') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';

@@ -96,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.1.5', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.1.6', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.5'));
-        $this->assertSame('v3.1.5 — Canopus', pa_sinova_format_version_label('3.1.5'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.6'));
+        $this->assertSame('v3.1.6 — Canopus', pa_sinova_format_version_label('3.1.6'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261208-4', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261208-5', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -113,6 +113,8 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertSame('satker,ghaib,ma,badilag,pta', $cfg['announcements_tab_order']);
         $this->assertSame('right', $cfg['post_sidebar_mode']);
         $this->assertSame('auto', $cfg['page_sidebar_mode']);
+        $this->assertSame('0', $cfg['sidebar_show_youtube']);
+        $this->assertSame('auto', $cfg['sipp_list_source_mode']);
         $this->assertSame('0', $cfg['popup_enabled']);
         $this->assertSame('', $cfg['responsivevoice_api_key']);
     }
@@ -700,7 +702,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
             $this->assertTrue(pa_starter_is_blocked_ai_bot($botUa), "Expected bot block for {$botUa}");
         }
         $this->assertFalse(pa_starter_is_blocked_ai_bot('Googlebot/2.1'));
-        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.5'));
+        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.6'));
 
         // 4. Lazy ACO float image & conservative speculationrules
         $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
@@ -757,5 +759,135 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
         $this->assertStringContainsString('tpl_simtepa_xlsx', $admSrc);
         $this->assertStringContainsString('simtepa_json_paste', $admSrc);
+    }
+
+    public function testV316HeroSlidesDaftarPerkaraLipaAndSidebarLayout(): void {
+        // 1. Default editorial slides & sanitasi slide teks tanpa foto paksa + validasi URL CTA
+        $defSlides = pa_sinova_default_editorial_slides(array('satker_name' => 'Pengadilan Agama Contoh'));
+        $this->assertCount(3, $defSlides);
+        $this->assertSame('AKSES KEADILAN INKLUSIF', $defSlides[2]['kicker'] ?? '');
+
+        $sanHero = pa_sinova_sanitize_home_blocks(array(
+            array(
+                'type'   => 'hero_slider',
+                'config' => array(
+                    'slides' => array(
+                        array(
+                            'image_url' => '',
+                            'kicker'    => 'Slide Tanpa Foto',
+                            'title'     => 'Judul Editan Admin',
+                            'subtitle'  => 'Tetap tersimpan meski memakai foto utama.',
+                            'cta_label' => 'Buka e-Court',
+                            'link_url'  => '/e-court/',
+                        ),
+                        array(
+                            'image_url' => '',
+                            'kicker'    => 'Uji Keamanan URL',
+                            'title'     => 'Tautan Tidak Aman Harus Ditolak',
+                            'subtitle'  => 'XSS href check',
+                            'cta_label' => 'Uji',
+                            'link_url'  => 'javascript:alert(1)',
+                        ),
+                    ),
+                ),
+            ),
+        ));
+        $keptSlides = $sanHero[0]['config']['slides'] ?? array();
+        $this->assertCount(2, $keptSlides);
+        $this->assertSame('Judul Editan Admin', $keptSlides[0]['title'] ?? '');
+        $this->assertSame('/e-court/', $keptSlides[0]['link_url'] ?? '');
+        $this->assertSame('', $keptSlides[1]['link_url'] ?? '');
+
+        // 2a. LIPA 1 Cetak Excel (.xls HTML) parsing untuk Daftar Perkara (privacy-safe & akurasi status)
+        $xlsHtml = pa_portal_build_lipa_dummy_xls();
+        $tmpXls  = tempnam(sys_get_temp_dir(), 'pa_lp_xls_') . '.xls';
+        file_put_contents($tmpXls, $xlsHtml);
+        try {
+            $readXls = pa_portal_read_spreadsheet_rows($tmpXls, 'lipa1-dummy.xls');
+            $this->assertTrue(!empty($readXls['ok']));
+            $parsedLipa = pa_sipp_list_perkara_parse_spreadsheet((array) $readXls['rows'], 300);
+            $this->assertSame('ok', $parsedLipa['status']);
+            $this->assertSame('lipa1', $parsedLipa['format']);
+            $this->assertFalse(!empty($parsedLipa['has_pihak']));
+            $this->assertCount(6, $parsedLipa['items']);
+            $byNomor = array();
+            foreach ($parsedLipa['items'] as $it) {
+                $byNomor[$it['nomor']] = $it;
+            }
+            $yr = wp_date('Y');
+            $this->assertSame('Putus — Dikabulkan', $byNomor['10/Pdt.G/' . $yr . '/PA.Cth']['status'] ?? '');
+            $this->assertSame('23 hari', $byNomor['10/Pdt.G/' . $yr . '/PA.Cth']['lama'] ?? '');
+            $this->assertSame('Persidangan', $byNomor['14/Pdt.G/' . $yr . '/PA.Cth']['status'] ?? '');
+        } finally {
+            @unlink($tmpXls);
+        }
+
+        // 2b. Template XLSX & CSV round-trip + deduplikasi nomor perkara
+        $xlsxBin = pa_sipp_list_perkara_build_template_xlsx();
+        $this->assertSame("PK\x03\x04", substr($xlsxBin, 0, 4));
+        $tmpXlsx = tempnam(sys_get_temp_dir(), 'pa_lp_x_') . '.xlsx';
+        file_put_contents($tmpXlsx, $xlsxBin);
+        try {
+            $readX = pa_portal_read_spreadsheet_rows($tmpXlsx, 'template-daftar-perkara-lipa1.xlsx', array('Daftar Perkara LIPA 1'));
+            $this->assertTrue(!empty($readX['ok']));
+            $pX = pa_sipp_list_perkara_parse_spreadsheet((array) $readX['rows'], 300);
+            $this->assertSame('ok', $pX['status']);
+            $this->assertCount(4, $pX['items']);
+        } finally {
+            @unlink($tmpXlsx);
+        }
+
+        $csvStr = pa_sipp_list_perkara_build_template_csv();
+        $this->assertStringContainsString('Nomor Perkara', $csvStr);
+        $tmpCsv = tempnam(sys_get_temp_dir(), 'pa_lp_c_') . '.csv';
+        file_put_contents($tmpCsv, $csvStr);
+        try {
+            $readC = pa_portal_read_spreadsheet_rows($tmpCsv, 'template-daftar-perkara-lipa1.csv');
+            $this->assertTrue(!empty($readC['ok']));
+            $dupRows   = (array) $readC['rows'];
+            $dupRows[] = $dupRows[1];
+            $pC = pa_sipp_list_perkara_parse_spreadsheet($dupRows, 300);
+            $this->assertSame('ok', $pC['status']);
+            $this->assertCount(4, $pC['items']);
+        } finally {
+            @unlink($tmpCsv);
+        }
+
+        // 3. Mode sumber sipp_list_source_mode = imported_first & save/clear state
+        $origOpts = $GLOBALS['pa_test_options'];
+        $origMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        try {
+            update_option('pa_sinova_starter_settings', array(
+                'sipp_url'              => 'https://sipp.pa-contoh.go.id',
+                'sipp_list_source_mode' => 'imported_first',
+            ), false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            pa_sipp_list_perkara_save_imported($pX, 'lipa1-test.xlsx');
+            $fetched = pa_sipp_list_perkara_fetch('', 10, false, false);
+            $this->assertTrue(!empty($fetched['ok']));
+            $this->assertSame('lipa1_import', $fetched['source'] ?? '');
+            $this->assertCount(4, $fetched['items'] ?? array());
+
+            pa_sipp_list_perkara_clear_imported();
+            $this->assertSame(array(), pa_sipp_list_perkara_get_imported());
+        } finally {
+            $GLOBALS['pa_test_options']       = $origOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $origMemo;
+        }
+
+        // 4. Astra narrow-container override, card clipping fix, no broken relative sidebar links, and admin v3.1.6 hooks
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString('.ast-narrow-container', $uiSrc);
+        $this->assertStringContainsString('--wp--custom--ast-content-width-size: 100%', $uiSrc);
+        $this->assertStringContainsString('flex: 0 0 auto;', $uiSrc);
+        $this->assertStringContainsString('max-height: none !important;', $uiSrc);
+        $this->assertStringContainsString('.pa-sb-yt-mini', $uiSrc);
+        $this->assertStringNotContainsString('./panjar-biaya/', $uiSrc);
+        $this->assertStringNotContainsString('./gugatan-mandiri/', $uiSrc);
+
+        $admSrc2 = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringContainsString('pa-hero-slides-dirty', $admSrc2);
+        $this->assertStringContainsString('tpl_perkara_xlsx', $admSrc2);
+        $this->assertStringContainsString('import_perkara_excel', $admSrc2);
     }
 }

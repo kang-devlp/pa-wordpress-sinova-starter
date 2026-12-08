@@ -93,7 +93,7 @@ function pa_portal_ssrf_safe_get(string $url, array $allowedSuffixes = array('ma
             'timeout'             => $timeout,
             'redirection'         => 0,
             'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.5'),
+            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.6'),
         );
         if (!empty($headers)) {
             $reqArgs['headers'] = $headers;

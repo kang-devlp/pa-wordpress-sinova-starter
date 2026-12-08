@@ -8,8 +8,19 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.1.5`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Impor SIMTEPA (CSV/Excel/JSON), Impor Excel Jadwal Sidang & LIPA 1/Statistik, Pengaturan Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
+| **`v3.0 – v3.1.6`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Editor Tulisan & Foto Latar Slide Hero, Daftar Perkara LIPA 1 & Statistik, Impor SIMTEPA (CSV/Excel/JSON), Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.1.6] — Canopus (`build 20261208-5`) · Editor Tulisan & Foto Slide Hero, Daftar Perkara LIPA 1 & Perbaikan Sidebar Laman/Berita
+
+### Ditambahkan & Disempurnakan
+- **Editor Tulisan & Foto Latar Slide Hero (`00-pa-sinova-config.php`, `pa-ui-performance-a11y.php`, `admin/pa-sinova-hub-admin.php`):** Admin kini dapat menyunting tulisan (eyebrow, judul, deskripsi, tombol CTA, tautan internal/eksternal) serta memilih atau mereset foto latar belakang per slide pada Slider Utama Hero baik melalui **Identitas Satker → 🎨 Tampilan & Hero** maupun dialog **Edit Hero** di **Tampilan Beranda**. Slide dengan foto kosong otomatis mewarisi Foto Gedung Utama agar tata letak tetap serasi.
+- **Impor Daftar Perkara Format LIPA 1 CSV/Excel (`pa-sipp-list-perkara.php`, `admin/pa-sinova-hub-admin.php`):** Menambahkan panel **Kepaniteraan → Daftar Perkara (LIPA 1)** yang membaca berkas `.xls` Cetak Excel LIPA 1 dari SIPP maupun templat `.xlsx`/`.csv`, mendukung mode sumber hibrida (*Otomatis: Live SIPP + LIPA 1*, *Utamakan Impor LIPA 1*, *Hanya Live SIPP*), opsi sinkronisasi ganda 1-kali unggah ke **Statistik Perkara**, unduhan 3 templat siap pakai, dan penyajian kolom informasi majelis/lama proses tanpa membocorkan data pribadi para pihak.
+
+### Diperbaiki
+- **Opsi & Tata Letak Sidebar Laman / Post Berita (`00-pa-sinova-config.php`, `pa-ui-performance-a11y.php`, `admin/pa-sinova-hub-admin.php`):** Memperjelas kontrol **Aktif / Nonaktif** sidebar post berita dan laman di **Tampilan & Hero** (serta Meta Box per artikel/laman), mengatasi penyempitan lebar wadah tunggal tema Astra (`--wp--custom--ast-content-width-size: 750px`), menghilangkan terpotongnya kartu *Pintasan Layanan Utama* akibat `max-height` flex sidebar, memperbaiki 5 tautan relatif sidebar menjadi pemetaan halaman resmi (`pa_sinova_resolve_page_url()`), dan menyembunyikan kartu mini YouTube bila daftar video kosong.
 
 ---
 

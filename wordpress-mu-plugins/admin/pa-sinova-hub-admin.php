@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.1.5
+ * Version: 3.1.6
  */
 
 defined('ABSPATH') || exit;
@@ -132,6 +132,34 @@ add_action('admin_init', static function () {
             }
             fclose($out);
         }
+        exit;
+    }
+
+    if ($fmt === 'tpl_perkara_xlsx') {
+        $bytes = function_exists('pa_sipp_list_perkara_build_template_xlsx') ? pa_sipp_list_perkara_build_template_xlsx() : '';
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        nocache_headers();
+        if ($bytes !== '') {
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="template-daftar-perkara-lipa1-sinova.xlsx"');
+            header('Content-Length: ' . strlen($bytes));
+            echo $bytes;
+            exit;
+        }
+        $fmt = 'tpl_perkara_csv';
+    }
+
+    if ($fmt === 'tpl_perkara_csv') {
+        $csv = function_exists('pa_sipp_list_perkara_build_template_csv') ? pa_sipp_list_perkara_build_template_csv() : '';
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        nocache_headers();
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="template-daftar-perkara-lipa1-sinova.csv"');
+        echo $csv;
         exit;
     }
 
@@ -473,6 +501,9 @@ function pa_sinova_render_admin_page(): void {
                 'hero_pattern'             => $heroPattern,
                 'hero_photo_url'           => esc_url_raw(wp_unslash((string) ($_POST['hero_photo_url'] ?? ''))),
                 'hero_photo_caption'       => sanitize_text_field(wp_unslash((string) ($_POST['hero_photo_caption'] ?? ($cur['hero_photo_caption'] ?? '')))),
+                'home_hero_kicker'         => isset($_POST['home_hero_kicker']) ? sanitize_text_field(wp_unslash((string) $_POST['home_hero_kicker'])) : (string) ($cur['home_hero_kicker'] ?? ''),
+                'home_hero_title'          => isset($_POST['home_hero_title']) ? sanitize_text_field(wp_unslash((string) $_POST['home_hero_title'])) : (string) ($cur['home_hero_title'] ?? ''),
+                'home_hero_lead'           => isset($_POST['home_hero_lead']) ? sanitize_textarea_field(wp_unslash((string) $_POST['home_hero_lead'])) : (string) ($cur['home_hero_lead'] ?? ''),
                 'social_instagram'         => esc_url_raw(wp_unslash((string) ($_POST['social_instagram'] ?? ''))),
                 'social_youtube'           => esc_url_raw(wp_unslash((string) ($_POST['social_youtube'] ?? ''))),
                 'social_facebook'          => esc_url_raw(wp_unslash((string) ($_POST['social_facebook'] ?? ''))),
@@ -616,22 +647,71 @@ function pa_sinova_render_admin_page(): void {
                 $new['footer_labels'] = array_replace($curFLbl, array_map('sanitize_text_field', array_intersect_key($fLabelsIn, $curFLbl)));
             }
             update_option('pa_sinova_starter_settings', $new, false);
-            if (($new['services_style'] ?? 'cards') !== ($cur['services_style'] ?? 'cards')) {
+            $heroSlidesDirty = !empty($_POST['hero_slides_dirty']);
+            $heroSlidesReset = !empty($_POST['hero_slides_reset']);
+            if (($new['services_style'] ?? 'cards') !== ($cur['services_style'] ?? 'cards') || $heroSlidesDirty || $heroSlidesReset) {
                 $curBlks = function_exists('pa_sinova_get_home_blocks') ? pa_sinova_get_home_blocks() : get_option('pa_sinova_home_blocks', array());
                 if (is_array($curBlks) && !empty($curBlks)) {
                     $blksChanged = false;
                     foreach ($curBlks as &$cb) {
-                        if (is_array($cb) && ($cb['type'] ?? '') === 'services') {
+                        if (!is_array($cb)) {
+                            continue;
+                        }
+                        if (($cb['type'] ?? '') === 'services' && ($new['services_style'] ?? 'cards') !== ($cur['services_style'] ?? 'cards')) {
                             if (!isset($cb['config']) || !is_array($cb['config'])) {
                                 $cb['config'] = array();
                             }
                             $cb['config']['services_style'] = (string) $new['services_style'];
                             $blksChanged = true;
+                        } elseif (($cb['type'] ?? '') === 'hero_slider' && ($heroSlidesDirty || $heroSlidesReset)) {
+                            if (!isset($cb['config']) || !is_array($cb['config'])) {
+                                $cb['config'] = array();
+                            }
+                            if ($heroSlidesReset) {
+                                unset($cb['config']['slides']);
+                                $blksChanged = true;
+                            } elseif ($heroSlidesDirty) {
+                                $rawSlides = (isset($_POST['hero_slides']) && is_array($_POST['hero_slides']))
+                                    ? wp_unslash((array) $_POST['hero_slides'])
+                                    : array();
+                                $newSlides = array();
+                                foreach ($rawSlides as $slIn) {
+                                    if (!is_array($slIn)) {
+                                        continue;
+                                    }
+                                    $sImg  = esc_url_raw(trim((string) ($slIn['image_url'] ?? '')), array('http', 'https'));
+                                    $sKick = sanitize_text_field((string) ($slIn['kicker'] ?? ''));
+                                    $sTitl = sanitize_text_field((string) ($slIn['title'] ?? ''));
+                                    $sSub  = sanitize_text_field((string) ($slIn['subtitle'] ?? ''));
+                                    $sCta  = sanitize_text_field((string) ($slIn['cta_label'] ?? ''));
+                                    $sLink = function_exists('pa_sinova_sanitize_hero_slide_link')
+                                        ? pa_sinova_sanitize_hero_slide_link((string) ($slIn['link_url'] ?? ''))
+                                        : esc_url_raw((string) ($slIn['link_url'] ?? ''), array('http', 'https'));
+                                    if ($sImg === '' && $sKick === '' && $sTitl === '' && $sSub === '') {
+                                        continue;
+                                    }
+                                    $newSlides[] = array(
+                                        'image_url' => $sImg,
+                                        'kicker'    => $sKick,
+                                        'title'     => $sTitl,
+                                        'subtitle'  => $sSub,
+                                        'cta_label' => $sCta,
+                                        'link_url'  => $sLink,
+                                    );
+                                }
+                                if (!empty($newSlides)) {
+                                    $cb['config']['slides'] = $newSlides;
+                                } else {
+                                    unset($cb['config']['slides']);
+                                }
+                                $blksChanged = true;
+                            }
                         }
                     }
                     unset($cb);
                     if ($blksChanged) {
-                        update_option('pa_sinova_home_blocks', $curBlks, false);
+                        $sanitizedBlks = function_exists('pa_sinova_sanitize_home_blocks') ? pa_sinova_sanitize_home_blocks($curBlks) : $curBlks;
+                        update_option('pa_sinova_home_blocks', $sanitizedBlks, false);
                     }
                 }
             }
@@ -755,25 +835,6 @@ function pa_sinova_render_admin_page(): void {
                     'responsivevoice_api_key' => $rvKey,
                 ));
                 update_option('pa_sinova_starter_settings', $new, false);
-            if (($new['services_style'] ?? 'cards') !== ($cur['services_style'] ?? 'cards')) {
-                $curBlks = function_exists('pa_sinova_get_home_blocks') ? pa_sinova_get_home_blocks() : get_option('pa_sinova_home_blocks', array());
-                if (is_array($curBlks) && !empty($curBlks)) {
-                    $blksChanged = false;
-                    foreach ($curBlks as &$cb) {
-                        if (is_array($cb) && ($cb['type'] ?? '') === 'services') {
-                            if (!isset($cb['config']) || !is_array($cb['config'])) {
-                                $cb['config'] = array();
-                            }
-                            $cb['config']['services_style'] = (string) $new['services_style'];
-                            $blksChanged = true;
-                        }
-                    }
-                    unset($cb);
-                    if ($blksChanged) {
-                        update_option('pa_sinova_home_blocks', $curBlks, false);
-                    }
-                }
-            }
                 pa_sinova_purge_html_cache_files();
                 $notice = 'Pengaturan Lanjutan IT (Mode CSP, Kunci HMAC API, Cloudflare Turnstile & URL Login Kustom) berhasil disimpan.' . ($genKey ? ' Kunci HMAC baru berhasil digenerate!' : '');
             }
@@ -1486,6 +1547,89 @@ function pa_sinova_render_admin_page(): void {
                         }
                         $notice = $summaryMsg . (!empty($parsed['summary']) ? (' ' . (string) $parsed['summary']) : '');
                     }
+                }
+            }
+        } elseif ($action === 'import_perkara_excel' && in_array('data', $allowedTabs, true)) {
+            $activeTab = 'data';
+            $upErr     = (int) ($_FILES['perkara_excel']['error'] ?? UPLOAD_ERR_NO_FILE);
+            $tmp       = (string) ($_FILES['perkara_excel']['tmp_name'] ?? '');
+            $orig      = (string) ($_FILES['perkara_excel']['name'] ?? '');
+            $fSize     = (int) ($_FILES['perkara_excel']['size'] ?? 0);
+            $ext       = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
+            if ($upErr === UPLOAD_ERR_NO_FILE || $tmp === '' || !is_uploaded_file($tmp)) {
+                $notice = 'Gagal: Pilih berkas LIPA 1 (.xls) atau Excel/CSV Daftar Perkara (.xlsx / .csv) terlebih dahulu.';
+            } elseif ($upErr !== UPLOAD_ERR_OK) {
+                $notice = 'Gagal: Berkas daftar perkara gagal diunggah ke server.';
+            } elseif ($fSize <= 0 || $fSize > 5 * 1024 * 1024) {
+                $notice = 'Gagal: Ukuran berkas daftar perkara maksimal 5 MB.';
+            } elseif (!in_array($ext, array('xls', 'xlsx', 'csv'), true)) {
+                $notice = 'Gagal: Format berkas daftar perkara harus .xls, .xlsx, atau .csv.';
+            } elseif (!function_exists('pa_portal_read_spreadsheet_rows') || !function_exists('pa_sipp_list_perkara_parse_spreadsheet') || !function_exists('pa_sipp_list_perkara_save_imported')) {
+                $notice = 'Gagal: Modul Daftar Perkara belum aktif.';
+            } else {
+                $readRes = pa_portal_read_spreadsheet_rows($tmp, $orig, array('Daftar Perkara LIPA 1', 'Daftar Perkara', 'sheet0', 'laporan', 'perkara', 'lipa'));
+                if (empty($readRes['ok'])) {
+                    $notice = 'Gagal: ' . (string) ($readRes['message'] ?? 'Berkas daftar perkara tidak dapat dibaca.');
+                } else {
+                    $parsed = pa_sipp_list_perkara_parse_spreadsheet((array) ($readRes['rows'] ?? array()), 300);
+                    if (($parsed['status'] ?? '') !== 'ok' || empty($parsed['items'])) {
+                        $notice = 'Gagal: ' . (string) ($parsed['message'] ?? 'Tidak ada baris perkara valid pada berkas.');
+                    } else {
+                        $savedMeta = pa_sipp_list_perkara_save_imported($parsed, $orig);
+                        $notice    = sprintf(
+                            'Berhasil mengimpor %d perkara ke Daftar Perkara (%s%s).',
+                            count((array) ($savedMeta['items'] ?? array())),
+                            ($parsed['format'] ?? '') === 'lipa1' ? 'Format LIPA 1' : 'Excel/CSV',
+                            !empty($parsed['period']) ? (' · Periode ' . (string) $parsed['period']) : ''
+                        );
+                        if (!empty($_POST['also_sync_statistik']) && ($parsed['format'] ?? '') === 'lipa1'
+                            && function_exists('pa_portal_parse_statistik_spreadsheet')
+                            && function_exists('pa_portal_upsert_statistik_excel')) {
+                            $stParsed = pa_portal_parse_statistik_spreadsheet((array) ($readRes['rows'] ?? array()));
+                            if (($stParsed['status'] ?? '') === 'ok' && !empty($stParsed['items'])) {
+                                pa_portal_upsert_statistik_excel((array) $stParsed['items'], true);
+                                $notice .= ' Statistik Perkara (' . (string) ($stParsed['summary'] ?? '') . ') turut diperbarui otomatis.';
+                            }
+                        }
+                    }
+                }
+            }
+        } elseif ($action === 'save_perkara_source_mode' && in_array('data', $allowedTabs, true)) {
+            $activeTab = 'data';
+            $cur       = pa_sinova_get_settings();
+            $mode      = sanitize_key((string) ($_POST['sipp_list_source_mode'] ?? 'auto'));
+            if (!in_array($mode, array('auto', 'imported_first', 'sipp_only'), true)) {
+                $mode = 'auto';
+            }
+            $cur['sipp_list_source_mode'] = $mode;
+            update_option('pa_sinova_starter_settings', $cur, false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            if (function_exists('pa_sinova_purge_html_cache_files')) {
+                pa_sinova_purge_html_cache_files();
+            }
+            $modeLabels = array(
+                'auto'           => 'Otomatis (Live SIPP + Fallback Impor LIPA 1 / Excel)',
+                'imported_first' => 'Prioritaskan Data Impor LIPA 1 / Excel / CSV',
+                'sipp_only'      => 'Hanya Live SIPP Web',
+            );
+            $notice = 'Sumber data Daftar Perkara diatur ke: ' . ($modeLabels[$mode] ?? $mode) . '.';
+        } elseif ($action === 'clear_perkara_imported' && in_array('data', $allowedTabs, true)) {
+            $activeTab = 'data';
+            if (function_exists('pa_sipp_list_perkara_clear_imported')) {
+                pa_sipp_list_perkara_clear_imported();
+            }
+            $notice = 'Data Daftar Perkara hasil impor Excel/LIPA 1 berhasil dihapus.';
+        } elseif ($action === 'sync_perkara_live_sipp' && in_array('data', $allowedTabs, true)) {
+            $activeTab = 'data';
+            if (function_exists('pa_sipp_list_perkara_fetch')) {
+                $resLp = pa_sipp_list_perkara_fetch('', 50, true, true);
+                if (!empty($resLp['ok']) && !empty($resLp['items'])) {
+                    if (function_exists('pa_sinova_purge_html_cache_files')) {
+                        pa_sinova_purge_html_cache_files();
+                    }
+                    $notice = sprintf('Sinkronisasi Live SIPP berhasil: %d perkara terbaru dimuat.', count((array) $resLp['items']));
+                } else {
+                    $notice = 'Gagal mengambil Live SIPP: ' . (string) ($resLp['error'] ?? 'Server SIPP tidak merespons atau URL SIPP belum diatur.');
                 }
             }
         } elseif ($action === 'delete_sample_records' && in_array('data', $allowedTabs, true)) {
@@ -2760,6 +2904,7 @@ function pa_sinova_render_admin_page(): void {
             'ico'         => 'scale',
             'items'       => array(
                 array('label' => 'Jadwal Sidang', 'url' => $tabBaseUrl . 'data&rec_type=jadwal', 'active' => ($activeTab === 'data' && ($curRecType === 'jadwal' || $curRecType === '')), 'ico' => 'calendar'),
+                array('label' => 'Daftar Perkara (LIPA 1)', 'url' => $tabBaseUrl . 'data&rec_type=perkara', 'active' => ($activeTab === 'data' && $curRecType === 'perkara'), 'ico' => 'scale'),
                 array('label' => 'Putusan Pilihan', 'url' => $tabBaseUrl . 'data&rec_type=putusan', 'active' => ($activeTab === 'data' && $curRecType === 'putusan'), 'ico' => 'scale'),
                 array('label' => 'Panggilan Ghaib', 'url' => $tabBaseUrl . 'data&rec_type=ghaib', 'active' => ($activeTab === 'data' && $curRecType === 'ghaib'), 'ico' => 'megaphone'),
                 array('label' => 'Statistik Perkara', 'url' => $tabBaseUrl . 'data&rec_type=statistik', 'active' => ($activeTab === 'data' && $curRecType === 'statistik'), 'ico' => 'chart'),
@@ -4814,7 +4959,7 @@ function pa_sinova_render_admin_page(): void {
             $recTypes = pa_sinova_record_types_catalog();
             $sippLastPush = (string) get_option('pa_sipp_last_push_at', '');
             $filterRecType = isset($_GET['rec_type']) ? sanitize_key((string) $_GET['rec_type']) : 'all';
-            if ($filterRecType !== 'all' && !isset($recTypes[$filterRecType])) {
+            if ($filterRecType !== 'all' && $filterRecType !== 'perkara' && !isset($recTypes[$filterRecType])) {
                 $filterRecType = 'all';
             }
             $dataViewArgs = array('page' => 'pa-sinova-starter', 'tab' => 'data');
@@ -4926,9 +5071,11 @@ function pa_sinova_render_admin_page(): void {
             }
 
             $recLimit = ($filterRecType === 'yurisdiksi') ? 300 : 100;
-            $recRows  = ($filterRecType !== 'all')
-                ? $wpdb->get_results($wpdb->prepare("SELECT * FROM `{$rTable}` WHERE record_type = %s ORDER BY sort_order ASC, event_date DESC, id DESC LIMIT %d", $filterRecType, $recLimit), ARRAY_A)
-                : $wpdb->get_results("SELECT * FROM `{$rTable}` ORDER BY record_type ASC, sort_order ASC, id DESC LIMIT 100", ARRAY_A);
+            $recRows  = ($filterRecType === 'perkara')
+                ? array()
+                : (($filterRecType !== 'all')
+                    ? $wpdb->get_results($wpdb->prepare("SELECT * FROM `{$rTable}` WHERE record_type = %s ORDER BY sort_order ASC, event_date DESC, id DESC LIMIT %d", $filterRecType, $recLimit), ARRAY_A)
+                    : $wpdb->get_results("SELECT * FROM `{$rTable}` ORDER BY record_type ASC, sort_order ASC, id DESC LIMIT 100", ARRAY_A));
             $feedCache = function_exists('pa_portal_get_official_feeds') ? pa_portal_get_official_feeds(false) : array();
             $feedMaCnt = count((array) ($feedCache['ma'] ?? array()));
             $feedBdCnt = count((array) ($feedCache['badilag'] ?? array()));
@@ -4955,6 +5102,7 @@ function pa_sinova_render_admin_page(): void {
 
             <?php
             $isJadwalSection      = ($filterRecType === 'jadwal' || ($filterRecType === 'all' && $formRecType === 'jadwal' && !$isEditingRec));
+            $isPerkaraSection     = ($filterRecType === 'perkara');
             $isPegawaiSection     = ($filterRecType === 'pegawai');
             $isYurisdiksiSection  = ($filterRecType === 'yurisdiksi');
             $isStatistikSection   = ($filterRecType === 'statistik');
@@ -5041,6 +5189,153 @@ function pa_sinova_render_admin_page(): void {
                 $sippBadgeTxt = 'URL SIPP Belum Diatur';
             }
             ?>
+            <?php if ($isPerkaraSection) :
+                $lpSrcModeNow  = sanitize_key((string) ($cfg['sipp_list_source_mode'] ?? 'auto'));
+                $lpImported    = function_exists('pa_sipp_list_perkara_get_imported') ? pa_sipp_list_perkara_get_imported() : array();
+                $lpImpCount    = count((array) ($lpImported['items'] ?? array()));
+                $lpActiveData  = function_exists('pa_sipp_list_perkara_fetch') ? pa_sipp_list_perkara_fetch('', 50, false) : array('items' => array());
+                $lpActiveItems = (array) ($lpActiveData['items'] ?? array());
+                $lpTplXlsxUrl  = wp_nonce_url(admin_url('admin.php?page=pa-sinova-starter&pa_sinova_export=tpl_perkara_xlsx'), 'pa_sinova_export_nonce');
+                $lpTplCsvUrl   = wp_nonce_url(admin_url('admin.php?page=pa-sinova-starter&pa_sinova_export=tpl_perkara_csv'), 'pa_sinova_export_nonce');
+                $lpLipaXlsUrl  = wp_nonce_url(admin_url('admin.php?page=pa-sinova-starter&pa_sinova_export=tpl_lipa_xls'), 'pa_sinova_export_nonce');
+                $lpHasSippUrl  = !empty($cfg['sipp_url']) && stripos((string) $cfg['sipp_url'], 'pa-contoh') === false;
+            ?>
+                <div class="pa-adm-cols-2">
+                    <div style="display:flex;flex-direction:column;gap:16px;">
+                        <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:18px;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                                <h2 style="margin:0;color:#056e4f;font-size:15.5px;">
+                                    Daftar Perkara (Live SIPP &amp; Impor Format LIPA 1)
+                                    <?php echo pa_sinova_info_tip('Menampilkan daftar perkara pada blok Beranda [pa_sipp_list_perkara]. Mendukung tarikan otomatis Live SIPP, unggahan Cetak Excel LIPA 1 SIPP (.xls), serta berkas .xlsx/.csv.', 'Info Daftar Perkara'); ?>
+                                </h2>
+                                <span style="background:#ecfdf5;color:#043927;border:1px solid #86efac;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;">Privasi LIPA 1</span>
+                            </div>
+
+                            <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" style="margin-bottom:14px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+                                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                <input type="hidden" name="pa_sinova_action" value="save_perkara_source_mode">
+                                <label for="pa-lp-src-mode" style="display:block;font-size:12px;font-weight:700;color:#043927;margin-bottom:6px;">Sumber Data Utama Daftar Perkara:</label>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                    <select id="pa-lp-src-mode" name="sipp_list_source_mode" style="flex:1;min-width:220px;">
+                                        <option value="auto" <?php selected($lpSrcModeNow, 'auto'); ?>>Otomatis (Live SIPP + Fallback Impor LIPA 1/Excel)</option>
+                                        <option value="imported_first" <?php selected($lpSrcModeNow, 'imported_first'); ?>>Prioritaskan Data Impor LIPA 1 / Excel / CSV</option>
+                                        <option value="sipp_only" <?php selected($lpSrcModeNow, 'sipp_only'); ?>>Hanya Live SIPP Web</option>
+                                    </select>
+                                    <button type="submit" class="button button-secondary">Simpan Mode</button>
+                                </div>
+                            </form>
+
+                            <?php if (!empty($lpImported['imported_at'])) : ?>
+                                <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:9px 12px;margin-bottom:12px;font-size:12px;line-height:1.5;color:#14532d;">
+                                    <strong>Data Impor LIPA 1 Aktif:</strong> <?php echo esc_html((string) $lpImpCount); ?> perkara
+                                    <?php if (!empty($lpImported['period'])) : ?> · Periode <strong><?php echo esc_html((string) $lpImported['period']); ?></strong><?php endif; ?>
+                                    <?php if (!empty($lpImported['file'])) : ?> (<code><?php echo esc_html((string) $lpImported['file']); ?></code>)<?php endif; ?>
+                                    <br>Diperbarui: <?php echo esc_html((string) $lpImported['imported_at']); ?>
+                                </div>
+                            <?php endif; ?>
+
+                            <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" enctype="multipart/form-data">
+                                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                <input type="hidden" name="pa_sinova_action" value="import_perkara_excel">
+                                <table class="form-table" style="margin:0 0 10px;">
+                                    <tr>
+                                        <th style="padding:6px 0;width:140px;">Berkas LIPA 1 / CSV</th>
+                                        <td style="padding:6px 0;"><input type="file" name="perkara_excel" accept=".xls,.xlsx,.csv" required style="max-width:100%;"></td>
+                                    </tr>
+                                    <tr>
+                                        <th style="padding:6px 0;">Sinkron Ganda</th>
+                                        <td style="padding:6px 0;">
+                                            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#0f172a;cursor:pointer;">
+                                                <input type="checkbox" name="also_sync_statistik" value="1" checked>
+                                                Sekaligus perbarui Statistik Perkara bila berkas berformat LIPA 1
+                                            </label>
+                                        </td>
+                                    </tr>
+                                </table>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+                                    <button type="submit" class="button button-primary">Impor Daftar Perkara</button>
+                                    <a href="<?php echo esc_url($lpLipaXlsUrl); ?>" class="button button-secondary">⬇ Contoh LIPA 1 SIPP (.xls)</a>
+                                    <a href="<?php echo esc_url($lpTplXlsxUrl); ?>" class="button button-secondary">⬇ Template Excel (.xlsx)</a>
+                                    <a href="<?php echo esc_url($lpTplCsvUrl); ?>" class="button">⬇ Template CSV</a>
+                                </div>
+                            </form>
+
+                            <?php if ($lpHasSippUrl) : ?>
+                                <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" style="margin-top:8px;padding-top:10px;border-top:1px dashed #cbd5e1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                    <input type="hidden" name="pa_sinova_action" value="sync_perkara_live_sipp">
+                                    <button type="submit" class="button button-secondary">Tarik Ulang Live SIPP Sekarang</button>
+                                    <span style="font-size:11.5px;color:#64748b;">Endpoint: <code><?php echo esc_html(pa_sipp_list_perkara_resolve_url('')); ?></code></span>
+                                </form>
+                            <?php endif; ?>
+
+                            <details style="margin-top:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 11px;">
+                                <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#043927;">Standar Kolom LIPA 1 &amp; Perlindungan Privasi Pihak ▾</summary>
+                                <p style="margin:6px 0;font-size:11.5px;line-height:1.5;color:#334155;">
+                                    Ekspor resmi <strong>LIPA 1 (Laporan Keadaan Perkara)</strong> SIPP berkolom: <code>No.</code>, <code>Nomor Perkara</code>, <code>Kode Perkara</code>, <code>Nama Majelis Hakim</code>, <code>Nama PP</code>, <code>Penerimaan</code>, <code>PMH</code>, <code>PHS</code>, <code>Sidang I</code>, <code>Diputus</code>, <code>Jenis Putusan</code>, <code>Belum Dibagi</code>, <code>Belum Diputus</code>, <code>Keterangan</code>. Status tahapan dan lama proses dihitung otomatis tanpa mengekspos nama para pihak secara terbuka.
+                                </p>
+                                <div style="overflow-x:auto;">
+                                    <table class="widefat striped" style="font-size:11px;">
+                                        <thead><tr><th>Nomor Perkara</th><th>Kode Perkara</th><th>Majelis Hakim</th><th>Penerimaan</th><th>Diputus</th><th>Jenis Putusan</th></tr></thead>
+                                        <tbody>
+                                            <tr><td>0101/Pdt.G/<?php echo esc_html(wp_date('Y')); ?>/PA.Cth</td><td>Cerai Gugat</td><td>Dr. H. Ahmad Contoh, S.H., M.H.</td><td>05/01/<?php echo esc_html(wp_date('Y')); ?></td><td>28/01/<?php echo esc_html(wp_date('Y')); ?></td><td>Dikabulkan</td></tr>
+                                            <tr><td>0108/Pdt.G/<?php echo esc_html(wp_date('Y')); ?>/PA.Cth</td><td>Kewarisan</td><td>Dra. Hj. Siti Amanah, M.H.</td><td>08/01/<?php echo esc_html(wp_date('Y')); ?></td><td>—</td><td><em>(Persidangan)</em></td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </details>
+                        </div>
+                    </div>
+
+                    <div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:18px;min-width:0;max-width:100%;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+                            <h2 style="margin:0;color:#056e4f;">Pratinjau Daftar Perkara Aktif (<?php echo count($lpActiveItems); ?>)</h2>
+                            <div class="pa-filter-pills">
+                                <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=all'); ?>" class="button button-small">Semua</a>
+                                <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=perkara'); ?>" class="button button-small button-primary">Daftar Perkara</a>
+                                <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=jadwal'); ?>" class="button button-small">Jadwal</a>
+                                <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=statistik'); ?>" class="button button-small">Statistik</a>
+                            </div>
+                        </div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;">
+                            <span>Sumber aktif: <strong><?php echo esc_html((($lpActiveData['source'] ?? '') === 'lipa1_import') ? 'Impor LIPA 1 / Excel' : 'Live SIPP Web'); ?></strong> · Shortcode: <code>[pa_sipp_list_perkara]</code></span>
+                            <?php if ($lpImpCount > 0) : ?>
+                                <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" style="margin:0;" onsubmit="return confirm('Hapus seluruh data Daftar Perkara hasil impor?');">
+                                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                    <input type="hidden" name="pa_sinova_action" value="clear_perkara_imported">
+                                    <button type="submit" class="button button-small" style="color:#b91c1c;border-color:#fca5a5;">Hapus Data Impor</button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                        <div class="pa-table-responsive">
+                            <table class="widefat striped">
+                                <thead>
+                                    <tr>
+                                        <th>Nomor &amp; Tanggal</th>
+                                        <th>Klasifikasi</th>
+                                        <th><?php echo esc_html((($lpActiveData['source'] ?? '') === 'lipa1_import' && empty($lpActiveData['has_pihak'])) ? 'Majelis / Info' : 'Para Pihak'); ?></th>
+                                        <th>Status</th>
+                                        <th>Lama</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($lpActiveItems)) : ?>
+                                        <tr><td colspan="5">Belum ada data perkara. Unggah berkas LIPA 1 (`.xls` / `.xlsx` / `.csv`) di kolom kiri atau pastikan URL SIPP Web dapat diakses.</td></tr>
+                                    <?php else : foreach (array_slice($lpActiveItems, 0, 40) as $lpRow) : ?>
+                                        <tr>
+                                            <td><strong><?php echo esc_html((string) ($lpRow['nomor'] ?? '')); ?></strong><br><small style="color:#64748b;"><?php echo esc_html((string) ($lpRow['tanggal'] ?? '')); ?></small></td>
+                                            <td><?php echo esc_html((string) ($lpRow['klasifikasi'] ?? '')); ?></td>
+                                            <td><small><?php echo esc_html((string) ($lpRow['pihak'] ?? '—')); ?></small></td>
+                                            <td><?php echo esc_html((string) ($lpRow['status'] ?? '')); ?></td>
+                                            <td><?php echo esc_html((string) ($lpRow['lama'] ?: '—')); ?></td>
+                                        </tr>
+                                    <?php endforeach; endif; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            <?php else : ?>
             <div class="pa-adm-cols-2">
                 <div style="display:flex;flex-direction:column;gap:16px;">
                     <?php if ($isPegawaiSection) : ?>
@@ -5442,6 +5737,7 @@ function pa_sinova_render_admin_page(): void {
                                 </div>
                             </div>
                         </details>
+                        <p class="description" style="margin:8px 0 0;font-size:11.5px;color:#475569;">Ingin menayangkan tabel rincian <strong>Daftar Perkara</strong> di Beranda dari berkas LIPA 1 yang sama? <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=perkara'); ?>"><strong>Buka Daftar Perkara (LIPA 1) →</strong></a></p>
                     </div>
                     <?php endif; ?>
 
@@ -5634,6 +5930,7 @@ function pa_sinova_render_admin_page(): void {
                         <h2 style="margin:0;color:#056e4f;">Daftar Entri Terpublikasi (<?php echo count((array) $recRows); ?>)</h2>
                         <div class="pa-filter-pills">
                             <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=all'); ?>" class="button button-small <?php echo $filterRecType === 'all' ? 'button-primary' : ''; ?>">Semua</a>
+                            <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=perkara'); ?>" class="button button-small">Daftar Perkara (LIPA 1)</a>
                             <?php foreach ($recTypes as $rk => $rl) : ?>
                                 <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=' . $rk); ?>" class="button button-small <?php echo $filterRecType === $rk ? 'button-primary' : ''; ?>"><?php echo esc_html(ucfirst($rk)); ?></a>
                             <?php endforeach; ?>
@@ -5813,6 +6110,7 @@ function pa_sinova_render_admin_page(): void {
                     </script>
                 </div>
             </div>
+            <?php endif; ?>
 
         <?php elseif ($activeTab === 'migration') :
             $isAdoption     = (!empty($cfg['preserve_existing_design']) && (string) $cfg['preserve_existing_design'] === '1');
@@ -6707,10 +7005,13 @@ function pa_sinova_render_admin_page(): void {
                         <div style="margin:10px 0;padding:10px 12px;border:1px solid #d5e6dc;border-radius:10px;background:#f8fbf9;">
                             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
                                 <strong style="font-size:12px;color:#043927;">
-                                    Slide Foto Gedung / Promo di Bingkai Hero (Opsional)
-                                    <?php echo pa_sinova_info_tip('Isi 2+ gambar agar bingkai kanan Hero Split berganti otomatis menjadi slide foto gedung/promo sambil tetap mempertahankan judul & tombol layanan utama di kiri.', 'Info Slide Hero'); ?>
+                                    Edit Tulisan &amp; Foto Latar Slide Hero (Editorial Slider / Split)
+                                    <?php echo pa_sinova_info_tip('Pada mode Editorial Slider (Canopus), tiap baris mengatur label atas (eyebrow), judul, deskripsi, tombol CTA, tautan, serta foto latar slide (kosongkan foto slide untuk mengikuti Foto Gedung Utama). Pada mode Hero Split, foto ditampilkan sebagai slider di bingkai kanan.', 'Info Slide Hero'); ?>
                                 </strong>
-                                <button type="button" id="pa-ed-hero-sl-add" class="button button-small">+ Tambah Slide Hero</button>
+                                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                    <button type="button" id="pa-ed-hero-sl-defaults" class="button button-small">↺ Muat 3 Slide Bawaan</button>
+                                    <button type="button" id="pa-ed-hero-sl-add" class="button button-small">+ Tambah Slide Hero</button>
+                                </div>
                             </div>
                             <div class="pa-dlg-field" style="margin-bottom:6px;">
                                 <label for="pa-ed-hero-sl-auto">Putar Otomatis Slide Hero (detik, 0 = manual)</label>
@@ -7031,6 +7332,10 @@ function pa_sinova_render_admin_page(): void {
                 var globals = <?php echo wp_json_encode($homeGlobals); ?>;
                 var defaultServiceItems   = <?php echo wp_json_encode(pa_sinova_default_service_items()); ?>;
                 var defaultDirectoryItems = <?php echo wp_json_encode(pa_sinova_default_directory_items()); ?>;
+                var defaultEditorialSlides = <?php echo wp_json_encode(function_exists('pa_sinova_default_editorial_slides') ? pa_sinova_default_editorial_slides($cfg) : array()); ?>;
+                var heroFallbackPhotoUrl   = <?php echo wp_json_encode(trim((string) ($cfg['hero_photo_url'] ?? '')) !== '' ? trim((string) ($cfg['hero_photo_url'] ?? '')) : pa_sinova_asset_url('dummy-gedung-pa.svg')); ?>;
+                var heroSlidesWasEmpty = false;
+                var heroSlidesTouched  = false;
                 var activeCardType = '';
                 var cardsResetFlag = false;
                 var canvas  = document.getElementById('pa-gb-canvas');
@@ -7234,8 +7539,14 @@ function pa_sinova_render_admin_page(): void {
                         if (edOvAuto) edOvAuto.checked = (ovClr === '');
                         if (edOvClr) edOvClr.value = ovClr || '#043927';
                         if (edOvHex) edOvHex.textContent = ovClr || 'Otomatis';
+                        var savedHeroSlides = Array.isArray(b.config.slides) ? b.config.slides : [];
+                        heroSlidesWasEmpty = (savedHeroSlides.length === 0);
+                        heroSlidesTouched  = false;
                         document.getElementById('pa-ed-hero-sl-auto').value = (typeof b.config.autoplay_sec === 'number') ? b.config.autoplay_sec : 5;
-                        renderHeroSlideEditorList(Array.isArray(b.config.slides) ? b.config.slides : []);
+                        var initHeroSlides = savedHeroSlides.length
+                            ? savedHeroSlides
+                            : (((globals.hero_layout || 'split') === 'editorial_slider') ? defaultEditorialSlides : []);
+                        renderHeroSlideEditorList(initHeroSlides);
                         document.getElementById('pa-ed-kicker').value = globals.home_hero_kicker || '';
                         document.getElementById('pa-ed-htitle').value = globals.home_hero_title || '';
                         document.getElementById('pa-ed-hlead').value = globals.home_hero_lead || '';
@@ -7459,6 +7770,11 @@ function pa_sinova_render_admin_page(): void {
                 }
 
                 var heroSlListEl = document.getElementById('pa-ed-hero-slides-list');
+                function getEffectiveHeroFallbackUrl(){
+                    var hp = document.getElementById('pa-ed-hphoto');
+                    var v = (hp && hp.value) ? hp.value.trim() : '';
+                    return v || heroFallbackPhotoUrl || '';
+                }
                 function addHeroSlideRow(item){
                     if (!heroSlListEl) return;
                     var row = document.createElement('div');
@@ -7466,25 +7782,51 @@ function pa_sinova_render_admin_page(): void {
                     row.style.gridTemplateColumns = '1fr';
                     row.style.gap = '6px';
                     var top = document.createElement('div');
-                    top.style.cssText = 'display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:6px;align-items:center;';
+                    top.style.cssText = 'display:grid;grid-template-columns:44px 1.15fr 1fr 1fr auto;gap:6px;align-items:center;';
+                    var imgUrlVal = (item && item.image_url) || '';
+                    var thumb = document.createElement('img');
+                    thumb.className = 'pa-hsl-thumb';
+                    thumb.src = imgUrlVal || getEffectiveHeroFallbackUrl();
+                    thumb.alt = 'Foto slide';
+                    thumb.style.cssText = 'width:44px;height:30px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;background:#043927;display:block;';
                     var inpUrl = document.createElement('input');
-                    inpUrl.type = 'url'; inpUrl.className = 'pa-hsl-url'; inpUrl.placeholder = 'URL Foto Slide / Gedung'; inpUrl.value = (item && item.image_url) || '';
+                    inpUrl.type = 'url'; inpUrl.className = 'pa-hsl-url'; inpUrl.placeholder = 'Foto Slide (kosong = Foto Utama)'; inpUrl.value = imgUrlVal;
+                    inpUrl.addEventListener('input', function(){
+                        heroSlidesTouched = true;
+                        thumb.src = inpUrl.value.trim() || getEffectiveHeroFallbackUrl();
+                    });
                     var inpTitle = document.createElement('input');
                     inpTitle.type = 'text'; inpTitle.className = 'pa-hsl-title'; inpTitle.placeholder = 'Judul Slide (atau Caption Split)'; inpTitle.value = (item && item.title) || '';
                     var inpLink = document.createElement('input');
-                    inpLink.type = 'url'; inpLink.className = 'pa-hsl-link'; inpLink.placeholder = 'URL Tombol CTA (opsional)'; inpLink.value = (item && item.link_url) || '';
+                    inpLink.type = 'text'; inpLink.className = 'pa-hsl-link'; inpLink.placeholder = 'Tautan CTA (/e-court/ atau https://...)'; inpLink.value = (item && item.link_url) || '';
                     var actBox = document.createElement('div');
-                    actBox.style.cssText = 'display:flex;gap:4px;';
+                    actBox.style.cssText = 'display:flex;gap:3px;align-items:center;';
+                    var bUp = document.createElement('button');
+                    bUp.type = 'button'; bUp.className = 'button button-small'; bUp.title = 'Naikkan'; bUp.textContent = '↑';
+                    bUp.addEventListener('click', function(){
+                        if (row.previousElementSibling) { heroSlListEl.insertBefore(row, row.previousElementSibling); heroSlidesTouched = true; }
+                    });
+                    var bDn = document.createElement('button');
+                    bDn.type = 'button'; bDn.className = 'button button-small'; bDn.title = 'Turunkan'; bDn.textContent = '↓';
+                    bDn.addEventListener('click', function(){
+                        if (row.nextElementSibling) { heroSlListEl.insertBefore(row.nextElementSibling, row); heroSlidesTouched = true; }
+                    });
                     var pick = document.createElement('button');
                     pick.type = 'button'; pick.className = 'button button-small'; pick.textContent = 'Media';
                     pick.addEventListener('click', function(){
-                        if (window.paOpenMediaPicker) { window.paOpenMediaPicker(function(url){ inpUrl.value = url; }); }
+                        if (window.paOpenMediaPicker) {
+                            window.paOpenMediaPicker(function(url){
+                                inpUrl.value = url;
+                                thumb.src = url || getEffectiveHeroFallbackUrl();
+                                heroSlidesTouched = true;
+                            });
+                        }
                     });
                     var del = document.createElement('button');
-                    del.type = 'button'; del.className = 'button button-small'; del.textContent = '✕';
-                    del.addEventListener('click', function(){ row.remove(); });
-                    actBox.appendChild(pick); actBox.appendChild(del);
-                    top.appendChild(inpUrl); top.appendChild(inpTitle); top.appendChild(inpLink); top.appendChild(actBox);
+                    del.type = 'button'; del.className = 'button button-small'; del.style.color = '#b91c1c'; del.title = 'Hapus slide'; del.textContent = '✕';
+                    del.addEventListener('click', function(){ row.remove(); heroSlidesTouched = true; });
+                    actBox.appendChild(bUp); actBox.appendChild(bDn); actBox.appendChild(pick); actBox.appendChild(del);
+                    top.appendChild(thumb); top.appendChild(inpUrl); top.appendChild(inpTitle); top.appendChild(inpLink); top.appendChild(actBox);
                     var bot = document.createElement('div');
                     bot.style.cssText = 'display:grid;grid-template-columns:1fr 1.6fr 0.8fr;gap:6px;';
                     var inpKick = document.createElement('input');
@@ -7495,6 +7837,7 @@ function pa_sinova_render_admin_page(): void {
                     inpCta.type = 'text'; inpCta.className = 'pa-hsl-cta'; inpCta.placeholder = 'Label Tombol (Selengkapnya)'; inpCta.value = (item && item.cta_label) || '';
                     bot.appendChild(inpKick); bot.appendChild(inpSub); bot.appendChild(inpCta);
                     row.appendChild(top); row.appendChild(bot);
+                    row.addEventListener('input', function(){ heroSlidesTouched = true; });
                     heroSlListEl.appendChild(row);
                 }
                 function renderHeroSlideEditorList(items){
@@ -7503,7 +7846,17 @@ function pa_sinova_render_admin_page(): void {
                     if (Array.isArray(items) && items.length) { items.forEach(addHeroSlideRow); }
                 }
                 var addHeroSlBtn = document.getElementById('pa-ed-hero-sl-add');
-                if (addHeroSlBtn) { addHeroSlBtn.addEventListener('click', function(){ addHeroSlideRow({}); }); }
+                if (addHeroSlBtn) { addHeroSlBtn.addEventListener('click', function(){ heroSlidesTouched = true; addHeroSlideRow({}); }); }
+                var defHeroSlBtn = document.getElementById('pa-ed-hero-sl-defaults');
+                if (defHeroSlBtn) {
+                    defHeroSlBtn.addEventListener('click', function(){
+                        if (heroSlListEl && heroSlListEl.querySelectorAll('.pa-slide-row').length > 0) {
+                            if (!confirm('Muat 3 slide bawaan Canopus ke editor? Baris slide saat ini di dialog akan digantikan.')) return;
+                        }
+                        heroSlidesTouched = true;
+                        renderHeroSlideEditorList(defaultEditorialSlides);
+                    });
+                }
                 var edOvOpInp = document.getElementById('pa-ed-ov-opacity');
                 var edOvOpLbl = document.getElementById('pa-ed-ov-opacity-val');
                 var edOvClrInp = document.getElementById('pa-ed-ov-color');
@@ -7612,20 +7965,22 @@ function pa_sinova_render_admin_page(): void {
                         globals.home_hero_title  = document.getElementById('pa-ed-htitle').value.trim();
                         globals.home_hero_lead   = document.getElementById('pa-ed-hlead').value.trim();
                         b.config.autoplay_sec    = clamp(parseInt(document.getElementById('pa-ed-hero-sl-auto').value, 10) || 0, 0, 15);
-                        var hSlides = [];
-                        if (heroSlListEl) {
-                            heroSlListEl.querySelectorAll('.pa-slide-row').forEach(function(r){
-                                var u = ((r.querySelector('.pa-hsl-url') || {}).value || '').trim();
-                                var k = ((r.querySelector('.pa-hsl-kicker') || {}).value || '').trim();
-                                var t = ((r.querySelector('.pa-hsl-title') || {}).value || '').trim();
-                                var s = ((r.querySelector('.pa-hsl-sub') || {}).value || '').trim();
-                                var c = ((r.querySelector('.pa-hsl-cta') || {}).value || '').trim();
-                                var l = ((r.querySelector('.pa-hsl-link') || {}).value || '').trim();
-                                if (u) hSlides.push({ image_url: u, kicker: k, title: t, subtitle: s, cta_label: c, link_url: l });
-                            });
+                        if (!(heroSlidesWasEmpty && !heroSlidesTouched)) {
+                            var hSlides = [];
+                            if (heroSlListEl) {
+                                heroSlListEl.querySelectorAll('.pa-slide-row').forEach(function(r){
+                                    var u = ((r.querySelector('.pa-hsl-url') || {}).value || '').trim();
+                                    var k = ((r.querySelector('.pa-hsl-kicker') || {}).value || '').trim();
+                                    var t = ((r.querySelector('.pa-hsl-title') || {}).value || '').trim();
+                                    var s = ((r.querySelector('.pa-hsl-sub') || {}).value || '').trim();
+                                    var c = ((r.querySelector('.pa-hsl-cta') || {}).value || '').trim();
+                                    var l = ((r.querySelector('.pa-hsl-link') || {}).value || '').trim();
+                                    if (u || k || t || s) hSlides.push({ image_url: u, kicker: k, title: t, subtitle: s, cta_label: c, link_url: l });
+                                });
+                            }
+                            if (hSlides.length) b.config.slides = hSlides;
+                            else delete b.config.slides;
                         }
-                        if (hSlides.length) b.config.slides = hSlides;
-                        else delete b.config.slides;
                     } else if (b.type === 'schedule') {
                         var su = document.getElementById('pa-ed-sipp-url').value.trim();
                         b.config.embed_url = su;
@@ -8259,8 +8614,23 @@ function pa_sinova_render_admin_page(): void {
                         </details>
 
                         <details class="pa-set-acc" open>
-                            <summary><span>Hero Beranda, Motif Latar &amp; Foto Gedung</span><span style="font-size:11.5px;color:#64748b;font-weight:600;">▾</span></summary>
+                            <summary><span>Tulisan Hero/Header, Foto Latar &amp; Slide Utama</span><span style="font-size:11.5px;color:#64748b;font-weight:600;">▾</span></summary>
                             <div class="pa-set-acc-body">
+                                <?php
+                                $setHomeBlocks    = function_exists('pa_sinova_get_home_blocks') ? pa_sinova_get_home_blocks() : array();
+                                $heroCustomSlides = array();
+                                foreach ($setHomeBlocks as $shb) {
+                                    if (is_array($shb) && ($shb['type'] ?? '') === 'hero_slider' && isset($shb['config']['slides']) && is_array($shb['config']['slides'])) {
+                                        $heroCustomSlides = $shb['config']['slides'];
+                                        break;
+                                    }
+                                }
+                                $hasCustomHeroSlides = !empty($heroCustomSlides);
+                                $initSetHeroSlides   = $hasCustomHeroSlides
+                                    ? $heroCustomSlides
+                                    : (function_exists('pa_sinova_default_editorial_slides') ? pa_sinova_default_editorial_slides($cfg) : array());
+                                $heroDefaultSvgUrl   = pa_sinova_asset_url('dummy-gedung-pa.svg');
+                                ?>
                                 <table class="form-table">
                                     <tr><th>Gaya Hero, Latar &amp; Scroll <?php echo pa_sinova_info_tip('Pilih gaya Hero Beranda, 9 variasi motif latar arsitektural ringan, serta animasi scroll halus berbasis GPU.', 'Info Hero & Motif'); ?></th><td>
                                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -8283,13 +8653,24 @@ function pa_sinova_render_admin_page(): void {
                                             </select>
                                         </div>
                                     </td></tr>
-                                    <tr><th>Foto Gedung Kantor (Hero) <?php echo pa_sinova_info_tip('Tampil pada Hero Split Modern di Beranda. Multi-slide diatur di Tampilan Beranda → Edit Hero.', 'Info Foto Gedung'); ?></th><td>
+                                    <tr><th>Foto Gedung Kantor (Hero Utama) <?php echo pa_sinova_info_tip('Menjadi foto utama Hero Split maupun foto latar bawaan di belakang tulisan Slider Utama (Canopus) apabila tiap slide tidak memakai foto tersendiri.', 'Info Foto Gedung'); ?></th><td>
                                         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
                                             <span class="pa-media-preview"><img id="pa-set-hero-preview" src="<?php echo esc_url($heroPrevSrc); ?>" alt="Pratinjau Foto Gedung"></span>
                                             <input type="url" id="pa-set-hero-photo" name="hero_photo_url" class="regular-text" value="<?php echo esc_attr($heroPhotoNow); ?>" placeholder="Kosongkan untuk foto gedung dummy">
                                             <button type="button" class="button pa-media-pick-btn" data-target="pa-set-hero-photo" data-preview="pa-set-hero-preview">Pilih Foto Gedung</button>
+                                            <button type="button" id="pa-set-hero-reset" class="button button-small">Reset Foto Bawaan</button>
                                         </div>
                                         <input type="text" name="hero_photo_caption" class="regular-text" value="<?php echo esc_attr($cfg['hero_photo_caption'] ?? 'Gedung Pelayanan Terpadu Satu Pintu (PTSP) & Ruang Sidang'); ?>" placeholder="Keterangan di bawah foto gedung">
+                                    </td></tr>
+                                    <tr><th>Label Atas Hero (Eyebrow)</th><td>
+                                        <input type="text" name="home_hero_kicker" class="regular-text" value="<?php echo esc_attr($cfg['home_hero_kicker'] ?? ''); ?>" placeholder="mis. PENGADILAN AGAMA ...">
+                                        <p class="description">Digunakan pada mode Hero Split/Klasik sebagai label kecil di atas judul utama.</p>
+                                    </td></tr>
+                                    <tr><th>Judul Utama Hero</th><td>
+                                        <input type="text" name="home_hero_title" class="large-text" value="<?php echo esc_attr($cfg['home_hero_title'] ?? ''); ?>" placeholder="Judul utama sambutan portal">
+                                    </td></tr>
+                                    <tr><th>Deskripsi Singkat Hero</th><td>
+                                        <textarea name="home_hero_lead" rows="2" class="large-text" placeholder="Deskripsi layanan utama di bawah judul Hero"><?php echo esc_textarea($cfg['home_hero_lead'] ?? ''); ?></textarea>
                                     </td></tr>
                                     <?php
                                     $heroOvOpNow   = max(0, min(95, (int) ($cfg['hero_overlay_opacity'] ?? 72)));
@@ -8317,6 +8698,21 @@ function pa_sinova_render_admin_page(): void {
                                                 <button type="button" id="pa-set-ov-reset" class="button button-small">Reset Bawaan (72%)</button>
                                             </div>
                                         </div>
+                                    </td></tr>
+                                    <tr><th>Edit Tulisan &amp; Foto Latar Per Slide (Slider Utama Hero) <?php echo pa_sinova_info_tip('Ubah tulisan label, judul, deskripsi, tombol CTA, tautan, maupun foto latar belakang untuk setiap slide pada Slider Utama Hero (termasuk Slide 3: Akses Keadilan Inklusif). Kosongkan URL foto bila ingin memakai Foto Gedung Utama di atas.', 'Info Slide Slider Utama'); ?></th><td>
+                                        <input type="hidden" id="pa-hero-slides-dirty" name="hero_slides_dirty" value="0">
+                                        <input type="hidden" id="pa-hero-slides-reset" name="hero_slides_reset" value="0">
+                                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                                            <span id="pa-set-hero-sl-badge" style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700;<?php echo $hasCustomHeroSlides ? 'background:#ecfdf5;border:1px solid #86efac;color:#065f46;' : 'background:#f1f5f9;border:1px solid #cbd5e1;color:#334155;'; ?>">
+                                                <?php echo $hasCustomHeroSlides ? '● Slide Kustom Aktif (' . count($heroCustomSlides) . ' slide)' : '○ Memakai 3 Slide Bawaan Canopus'; ?>
+                                            </span>
+                                            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                                <button type="button" id="pa-set-hero-sl-reset" class="button button-small">↺ Reset 3 Slide Bawaan</button>
+                                                <button type="button" id="pa-set-hero-sl-add" class="button button-small button-primary">+ Tambah Slide</button>
+                                            </div>
+                                        </div>
+                                        <div id="pa-set-hero-slides-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+                                        <p class="description" style="margin-top:6px;">Kosongkan <em>URL Foto Slide</em> agar otomatis memakai <strong>Foto Gedung Kantor (Hero Utama)</strong> di belakang tulisan. Klik <strong>Simpan Semua Pengaturan</strong> di bawah setelah menyunting.</p>
                                     </td></tr>
                                 </table>
                             </div>
@@ -8361,25 +8757,26 @@ function pa_sinova_render_admin_page(): void {
                             </div>
                         </details>
 
-                        <details class="pa-set-acc">
-                            <summary><span>Sidebar Dinamis Artikel &amp; Laman (Setara Elementor Pro)</span><span style="font-size:11.5px;color:#64748b;font-weight:600;">▾</span></summary>
+                        <details class="pa-set-acc" open>
+                            <summary><span>Sidebar Laman &amp; Post Berita (Aktifkan / Nonaktifkan)</span><span style="font-size:11.5px;color:#64748b;font-weight:600;">▾</span></summary>
                             <div class="pa-set-acc-body">
                                 <table class="form-table">
-                                    <tr><th>Posisi Sidebar Post / Berita</th><td>
+                                    <tr><th>Sidebar Post / Berita</th><td>
                                         <select name="post_sidebar_mode" class="regular-text">
-                                            <option value="right" <?php selected($cfg['post_sidebar_mode'] ?? 'right', 'right'); ?>>Sidebar di Kanan Artikel (Rekomendasi)</option>
-                                            <option value="left" <?php selected($cfg['post_sidebar_mode'] ?? 'right', 'left'); ?>>Sidebar di Kiri Artikel</option>
-                                            <option value="none" <?php selected($cfg['post_sidebar_mode'] ?? 'right', 'none'); ?>>Tanpa Sidebar (Lebar Penuh)</option>
+                                            <option value="right" <?php selected($cfg['post_sidebar_mode'] ?? 'right', 'right'); ?>>Aktif — Sidebar di Kanan Berita (Rekomendasi)</option>
+                                            <option value="left" <?php selected($cfg['post_sidebar_mode'] ?? 'right', 'left'); ?>>Aktif — Sidebar di Kiri Berita</option>
+                                            <option value="none" <?php selected($cfg['post_sidebar_mode'] ?? 'right', 'none'); ?>>Nonaktif — Tanpa Sidebar (Tampilan Lebar &amp; Fokus Baca)</option>
                                         </select>
                                     </td></tr>
-                                    <tr><th>Posisi Sidebar Laman (Page)</th><td>
+                                    <tr><th>Sidebar Laman (Page)</th><td>
                                         <select name="page_sidebar_mode" class="regular-text">
-                                            <option value="auto" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'auto'); ?>>Otomatis (Ikuti Struktur Menu Pilar)</option>
-                                            <option value="always" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'always'); ?>>Selalu Tampilkan (Termasuk Laman Mandiri)</option>
-                                            <option value="right" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'right'); ?>>Selalu di Kanan Konten</option>
-                                            <option value="left" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'left'); ?>>Selalu di Kiri Konten</option>
-                                            <option value="none" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'none'); ?>>Nonaktifkan Sidebar Laman</option>
+                                            <option value="auto" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'auto'); ?>>Aktif Otomatis — Ikuti Struktur Menu Pilar</option>
+                                            <option value="always" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'always'); ?>>Aktif — Selalu Tampilkan (Termasuk Laman Mandiri)</option>
+                                            <option value="right" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'right'); ?>>Aktif — Selalu di Kanan Konten</option>
+                                            <option value="left" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'left'); ?>>Aktif — Selalu di Kiri Konten</option>
+                                            <option value="none" <?php selected($cfg['page_sidebar_mode'] ?? 'auto', 'none'); ?>>Nonaktif — Tanpa Sidebar Laman (Lebar Penuh)</option>
                                         </select>
+                                        <p class="description">Anda juga dapat menonaktifkan atau memindahkan posisi sidebar secara khusus per berita/laman melalui kotak <strong>Tampilan Sidebar PA SINOVA</strong> pada editor WordPress.</p>
                                     </td></tr>
                                     <tr><th>Elemen Otomatis Sidebar</th><td>
                                         <input type="hidden" name="sidebar_show_search" value="0">
@@ -8825,6 +9222,193 @@ function pa_sinova_render_admin_page(): void {
                                 if (ovClr) ovClr.value = '#043927';
                                 if (ovHex) ovHex.textContent = 'Otomatis';
                             });
+                        }
+
+                        var setHeroPhotoInp = document.getElementById('pa-set-hero-photo');
+                        var setHeroPhotoPrv = document.getElementById('pa-set-hero-preview');
+                        var setHeroResetBtn = document.getElementById('pa-set-hero-reset');
+                        var setHeroDefSvg   = <?php echo wp_json_encode($heroDefaultSvgUrl); ?>;
+                        var setHeroDefSl    = <?php echo wp_json_encode(function_exists('pa_sinova_default_editorial_slides') ? pa_sinova_default_editorial_slides($cfg) : array()); ?>;
+                        var setHeroInitSl   = <?php echo wp_json_encode($initSetHeroSlides); ?>;
+                        var setSlList       = document.getElementById('pa-set-hero-slides-list');
+                        var setSlDirty      = document.getElementById('pa-hero-slides-dirty');
+                        var setSlResetFlag  = document.getElementById('pa-hero-slides-reset');
+                        var setSlBadge      = document.getElementById('pa-set-hero-sl-badge');
+                        var setSlAddBtn     = document.getElementById('pa-set-hero-sl-add');
+                        var setSlResetBtn   = document.getElementById('pa-set-hero-sl-reset');
+                        var mainSetForm     = document.getElementById('pa-settings-main-form');
+
+                        function getSetMainHeroImg(){
+                            var v = (setHeroPhotoInp && setHeroPhotoInp.value) ? setHeroPhotoInp.value.trim() : '';
+                            return v || setHeroDefSvg;
+                        }
+                        function syncSetSlideEmptyThumbs(){
+                            if (!setSlList) return;
+                            var fb = getSetMainHeroImg();
+                            setSlList.querySelectorAll('.pa-set-sl-row').forEach(function(row){
+                                var u = row.querySelector('.pa-set-sl-url');
+                                var img = row.querySelector('.pa-set-sl-thumb');
+                                if (img && (!u || !u.value.trim())) {
+                                    img.src = fb;
+                                }
+                            });
+                        }
+                        if (setHeroResetBtn && setHeroPhotoInp) {
+                            setHeroResetBtn.addEventListener('click', function(){
+                                setHeroPhotoInp.value = '';
+                                if (setHeroPhotoPrv) setHeroPhotoPrv.src = setHeroDefSvg;
+                                syncSetSlideEmptyThumbs();
+                            });
+                        }
+                        if (setHeroPhotoInp) {
+                            setHeroPhotoInp.addEventListener('input', function(){
+                                if (setHeroPhotoPrv && !setHeroPhotoInp.value.trim()) {
+                                    setHeroPhotoPrv.src = setHeroDefSvg;
+                                }
+                                syncSetSlideEmptyThumbs();
+                            });
+                        }
+                        function reindexSetHeroSlides(){
+                            if (!setSlList) return;
+                            var rows = setSlList.querySelectorAll('.pa-set-sl-row');
+                            rows.forEach(function(row, idx){
+                                var map = {
+                                    '.pa-set-sl-url': 'image_url',
+                                    '.pa-set-sl-kicker': 'kicker',
+                                    '.pa-set-sl-title': 'title',
+                                    '.pa-set-sl-sub': 'subtitle',
+                                    '.pa-set-sl-cta': 'cta_label',
+                                    '.pa-set-sl-link': 'link_url'
+                                };
+                                Object.keys(map).forEach(function(sel){
+                                    var el = row.querySelector(sel);
+                                    if (el) el.name = 'hero_slides[' + idx + '][' + map[sel] + ']';
+                                });
+                            });
+                        }
+                        function markSetHeroSlidesDirty(){
+                            if (setSlDirty) setSlDirty.value = '1';
+                            if (setSlResetFlag) setSlResetFlag.value = '0';
+                            if (setSlBadge && setSlList) {
+                                var cnt = setSlList.querySelectorAll('.pa-set-sl-row').length;
+                                setSlBadge.textContent = '● Slide Kustom Akan Disimpan (' + cnt + ' slide)';
+                                setSlBadge.style.background = '#ecfdf5';
+                                setSlBadge.style.borderColor = '#86efac';
+                                setSlBadge.style.color = '#065f46';
+                            }
+                            reindexSetHeroSlides();
+                        }
+                        function addSetHeroSlideRow(item){
+                            if (!setSlList) return;
+                            var row = document.createElement('div');
+                            row.className = 'pa-set-sl-row';
+                            row.style.cssText = 'border:1px solid #d5e6dc;border-radius:8px;padding:10px;background:#f8fbf9;';
+
+                            var head = document.createElement('div');
+                            head.style.cssText = 'display:grid;grid-template-columns:48px 1fr 1.2fr auto;gap:8px;align-items:center;margin-bottom:6px;';
+                            var imgVal = (item && item.image_url) || '';
+                            var thumb = document.createElement('img');
+                            thumb.className = 'pa-set-sl-thumb';
+                            thumb.src = imgVal || getSetMainHeroImg();
+                            thumb.alt = 'Foto Latar Slide';
+                            thumb.style.cssText = 'width:48px;height:32px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;background:#043927;display:block;';
+
+                            var inpKick = document.createElement('input');
+                            inpKick.type = 'text'; inpKick.className = 'pa-set-sl-kicker'; inpKick.placeholder = 'Eyebrow / Label Atas Slide'; inpKick.value = (item && item.kicker) || '';
+                            var inpTitle = document.createElement('input');
+                            inpTitle.type = 'text'; inpTitle.className = 'pa-set-sl-title'; inpTitle.placeholder = 'Judul Besar Slide'; inpTitle.value = (item && item.title) || '';
+
+                            var acts = document.createElement('div');
+                            acts.style.cssText = 'display:flex;gap:4px;align-items:center;';
+                            var bUp = document.createElement('button');
+                            bUp.type = 'button'; bUp.className = 'button button-small'; bUp.title = 'Naikkan'; bUp.textContent = '↑';
+                            bUp.addEventListener('click', function(){
+                                if (row.previousElementSibling) { setSlList.insertBefore(row, row.previousElementSibling); markSetHeroSlidesDirty(); }
+                            });
+                            var bDn = document.createElement('button');
+                            bDn.type = 'button'; bDn.className = 'button button-small'; bDn.title = 'Turunkan'; bDn.textContent = '↓';
+                            bDn.addEventListener('click', function(){
+                                if (row.nextElementSibling) { setSlList.insertBefore(row.nextElementSibling, row); markSetHeroSlidesDirty(); }
+                            });
+                            var bDel = document.createElement('button');
+                            bDel.type = 'button'; bDel.className = 'button button-small'; bDel.style.color = '#b91c1c'; bDel.title = 'Hapus slide'; bDel.textContent = '✕';
+                            bDel.addEventListener('click', function(){ row.remove(); markSetHeroSlidesDirty(); });
+                            acts.appendChild(bUp); acts.appendChild(bDn); acts.appendChild(bDel);
+                            head.appendChild(thumb); head.appendChild(inpKick); head.appendChild(inpTitle); head.appendChild(acts);
+
+                            var subRow = document.createElement('div');
+                            subRow.style.cssText = 'display:grid;grid-template-columns:1.5fr 0.7fr 1fr;gap:8px;margin-bottom:6px;';
+                            var inpSub = document.createElement('input');
+                            inpSub.type = 'text'; inpSub.className = 'pa-set-sl-sub'; inpSub.placeholder = 'Deskripsi singkat di bawah judul'; inpSub.value = (item && item.subtitle) || '';
+                            var inpCta = document.createElement('input');
+                            inpCta.type = 'text'; inpCta.className = 'pa-set-sl-cta'; inpCta.placeholder = 'Teks Tombol CTA'; inpCta.value = (item && item.cta_label) || '';
+                            var inpLink = document.createElement('input');
+                            inpLink.type = 'text'; inpLink.className = 'pa-set-sl-link'; inpLink.placeholder = 'Tautan CTA (/e-court/ atau https://...)'; inpLink.value = (item && item.link_url) || '';
+                            subRow.appendChild(inpSub); subRow.appendChild(inpCta); subRow.appendChild(inpLink);
+
+                            var photoRow = document.createElement('div');
+                            photoRow.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;';
+                            var inpUrl = document.createElement('input');
+                            inpUrl.type = 'url'; inpUrl.className = 'pa-set-sl-url'; inpUrl.style.cssText = 'flex:1;min-width:220px;';
+                            inpUrl.placeholder = 'Kosongkan = ikuti Foto Gedung Utama'; inpUrl.value = imgVal;
+                            inpUrl.addEventListener('input', function(){
+                                thumb.src = inpUrl.value.trim() || getSetMainHeroImg();
+                            });
+                            var bPick = document.createElement('button');
+                            bPick.type = 'button'; bPick.className = 'button button-small'; bPick.textContent = 'Pilih Foto';
+                            bPick.addEventListener('click', function(){
+                                if (window.paOpenMediaPicker) {
+                                    window.paOpenMediaPicker(function(url){
+                                        inpUrl.value = url;
+                                        thumb.src = url || getSetMainHeroImg();
+                                        markSetHeroSlidesDirty();
+                                    });
+                                }
+                            });
+                            var bFollow = document.createElement('button');
+                            bFollow.type = 'button'; bFollow.className = 'button button-small'; bFollow.textContent = 'Ikuti Utama';
+                            bFollow.addEventListener('click', function(){
+                                inpUrl.value = '';
+                                thumb.src = getSetMainHeroImg();
+                                markSetHeroSlidesDirty();
+                            });
+                            photoRow.appendChild(inpUrl); photoRow.appendChild(bPick); photoRow.appendChild(bFollow);
+
+                            row.appendChild(head); row.appendChild(subRow); row.appendChild(photoRow);
+                            row.addEventListener('input', markSetHeroSlidesDirty);
+                            setSlList.appendChild(row);
+                        }
+                        function renderSetHeroSlideList(items){
+                            if (!setSlList) return;
+                            setSlList.replaceChildren();
+                            (Array.isArray(items) && items.length ? items : [{}]).forEach(addSetHeroSlideRow);
+                            reindexSetHeroSlides();
+                        }
+                        if (setSlList) {
+                            renderSetHeroSlideList(setHeroInitSl);
+                        }
+                        if (setSlAddBtn) {
+                            setSlAddBtn.addEventListener('click', function(){
+                                addSetHeroSlideRow({});
+                                markSetHeroSlidesDirty();
+                            });
+                        }
+                        if (setSlResetBtn) {
+                            setSlResetBtn.addEventListener('click', function(){
+                                if (!confirm('Kembalikan seluruh slide ke 3 slide bawaan Canopus?')) return;
+                                if (setSlResetFlag) setSlResetFlag.value = '1';
+                                if (setSlDirty) setSlDirty.value = '0';
+                                renderSetHeroSlideList(setHeroDefSl);
+                                if (setSlBadge) {
+                                    setSlBadge.textContent = '○ Akan Direset ke 3 Slide Bawaan';
+                                    setSlBadge.style.background = '#fefce8';
+                                    setSlBadge.style.borderColor = '#fde68a';
+                                    setSlBadge.style.color = '#854d0e';
+                                }
+                            });
+                        }
+                        if (mainSetForm) {
+                            mainSetForm.addEventListener('submit', function(){ reindexSetHeroSlides(); });
                         }
                     })();
                 </script>

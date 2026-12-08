@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.1.5
+ * Version: 3.1.6
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.1.5');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261208-4');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.1.6');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261208-5');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -20,7 +20,7 @@ defined('PA_SINOVA_RELEASE_PUBKEYS_B64') || define('PA_SINOVA_RELEASE_PUBKEYS_B6
  * Pemetaan nama generasi bintang berdasarkan nomor versi mayor (Altair / Baham / Canopus / Dubhe).
  */
 function pa_sinova_version_codename(?string $version = null): string {
-    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.5')));
+    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.6')));
     if (preg_match('/^\D*(\d+)/', $ver, $m)) {
         $map = array(
             1 => 'Altair',
@@ -37,9 +37,9 @@ function pa_sinova_version_codename(?string $version = null): string {
  * Format label tampilan versi dengan codename generasi (contoh: "v3.1.1 — Canopus"), tanpa mengubah angka versi updater.
  */
 function pa_sinova_format_version_label(?string $version = null, bool $withPrefix = true): string {
-    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.5'))), 'vV');
+    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.6'))), 'vV');
     if ($ver === '') {
-        $ver = '3.1.5';
+        $ver = '3.1.6';
     }
     $code = pa_sinova_version_codename($ver);
     $head = ($withPrefix ? 'v' : '') . $ver;
@@ -375,7 +375,7 @@ function pa_sinova_telemetry_should_show_banner(): bool {
     if (get_option('pa_sinova_telemetry_optout_forever', false)) {
         return false;
     }
-    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.5';
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.6';
     $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
     return $dismissedVer !== $curVer;
 }
@@ -433,7 +433,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.5',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.6',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -481,7 +481,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.5'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.6'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -677,8 +677,9 @@ function pa_sinova_get_settings(): array {
         'sidebar_show_toc'          => '1',
         'sidebar_show_recent'       => '1',
         'sidebar_show_services'     => '1',
-        'sidebar_show_youtube'      => '1',
+        'sidebar_show_youtube'      => '0',
         'sidebar_recent_cat'        => '',
+        'sipp_list_source_mode'     => 'auto',
         'popup_enabled'             => '0',
         'popup_badge'               => 'PENGUMUMAN RESMI',
         'popup_title'               => 'Informasi Penting Pelayanan',
@@ -1406,7 +1407,7 @@ function pa_sinova_resolve_google_maps_short_url(string $rawUrl): string {
         'google.co.id',
         'www.google.co.id',
     );
-    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.5';
+    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1.6';
     for ($hop = 0; $hop < 3; $hop++) {
         $resp = wp_remote_head($cur, array(
             'timeout'     => 5,
@@ -1671,7 +1672,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.5'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.6'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -2593,11 +2594,16 @@ add_action('admin_enqueue_scripts', static function ($hook) {
  * Cari halaman terbit baik di root maupun sebagai sub-halaman (nested slug) agar tidak menduplikasi halaman WP lama.
  */
 function pa_sinova_find_existing_page(string $slug): ?WP_Post {
-    $direct = get_page_by_path($slug);
-    if ($direct instanceof WP_Post && $direct->post_status === 'publish') {
-        return $direct;
+    if (function_exists('get_page_by_path')) {
+        $direct = get_page_by_path($slug);
+        if ($direct instanceof WP_Post && $direct->post_status === 'publish') {
+            return $direct;
+        }
     }
     global $wpdb;
+    if (!isset($wpdb) || !is_object($wpdb) || empty($wpdb->posts) || !method_exists($wpdb, 'get_var') || !method_exists($wpdb, 'prepare')) {
+        return null;
+    }
     $id = (int) $wpdb->get_var($wpdb->prepare(
         "SELECT ID FROM `{$wpdb->posts}` WHERE post_type = 'page' AND post_status = 'publish' AND post_name = %s ORDER BY ID ASC LIMIT 1",
         $slug
@@ -3400,7 +3406,7 @@ function pa_sinova_capture_custom_theme_snapshot(string $label = 'Profil Kustom 
         'schema_version' => 1,
         'label'          => sanitize_text_field($label) ?: 'Profil Kustom Satker',
         'saved_at'       => pa_sinova_format_now_local('d/m/Y H:i'),
-        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.5',
+        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.6',
         'visual'         => $visualOut,
         'blocks'         => $blocks,
     );
@@ -3547,6 +3553,65 @@ function pa_sinova_home_layout_presets(): array {
             'desc'    => 'Susunan klasik generasi Baham (v2.6.5) dengan seluruh blok operasional.',
             'badge'   => 'KLASIK v2.6',
             'blocks'  => pa_sinova_default_home_blocks(),
+        ),
+    );
+}
+
+/**
+ * Sanitasi URL tujuan tombol CTA pada slide Hero (mendukung URL HTTPS/HTTP serta path internal /slug/).
+ */
+function pa_sinova_sanitize_hero_slide_link(string $rawUrl): string {
+    $u = trim(str_replace(array("\r", "\n", "\0"), '', $rawUrl));
+    if ($u === '') {
+        return '';
+    }
+    if (preg_match('/^(?:\/\/|javascript:|data:|vbscript:)/i', $u)) {
+        return '';
+    }
+    if (strpos($u, '/') === 0) {
+        $cleanPath = preg_replace('/[^a-zA-Z0-9\/_\-.?=&%#+]/', '', $u);
+        return (is_string($cleanPath) && strpos($cleanPath, '/') === 0 && strpos($cleanPath, '//') !== 0) ? $cleanPath : '';
+    }
+    return esc_url_raw($u, array('http', 'https'));
+}
+
+/**
+ * Susunan 3 slide bawaan Hero Slider Editorial (Canopus) agar langsung tampil dan dapat diedit per slide.
+ */
+function pa_sinova_default_editorial_slides(array $cfg = array()): array {
+    if (empty($cfg) && function_exists('pa_sinova_get_settings')) {
+        $cfg = pa_sinova_get_settings();
+    }
+    $satker    = trim((string) ($cfg['satker_name'] ?? '')) ?: (function_exists('get_bloginfo') ? ((string) get_bloginfo('name') ?: 'Pengadilan Agama') : 'Pengadilan Agama');
+    $heroTitle = trim((string) ($cfg['home_hero_title'] ?? '')) ?: 'Pelayanan Peradilan Cepat, Transparan & Akuntabel';
+    $heroLead  = trim((string) ($cfg['home_hero_lead'] ?? '')) ?: 'Akses informasi jadwal persidangan, pendaftaran perkara secara elektronik (e-Court), dan keterbukaan informasi publik dalam satu portal.';
+    $u = static function (string $slug): string {
+        return function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url($slug) : home_url('/' . $slug . '/');
+    };
+    return array(
+        array(
+            'image_url' => '',
+            'kicker'    => 'WEBSITE RESMI ' . strtoupper($satker),
+            'title'     => $heroTitle,
+            'subtitle'  => $heroLead,
+            'cta_label' => 'Cek Jadwal Sidang',
+            'link_url'  => $u('agenda-jadwal-persidangan'),
+        ),
+        array(
+            'image_url' => '',
+            'kicker'    => 'LAYANAN PERKARA ELEKTRONIK',
+            'title'     => 'Pendaftaran Perkara Mudah Melalui e-Court',
+            'subtitle'  => 'Daftarkan perkara, bayar panjar secara virtual, dan ikuti persidangan secara elektronik tanpa harus antre di pengadilan.',
+            'cta_label' => 'Layanan e-Court',
+            'link_url'  => $u('e-court'),
+        ),
+        array(
+            'image_url' => '',
+            'kicker'    => 'AKSES KEADILAN INKLUSIF',
+            'title'     => 'Layanan Ramah Kelompok Rentan & Disabilitas',
+            'subtitle'  => 'Kami menyediakan sarana prasarana aksesibel, pendampingan khusus, serta bantuan hukum cuma-cuma (Prodeo & Posbakum).',
+            'cta_label' => 'Prodeo & Posbakum',
+            'link_url'  => $u('biaya-prodeo'),
         ),
     );
 }
@@ -3777,17 +3842,22 @@ function pa_sinova_sanitize_home_blocks($rawBlocks): array {
                 if (!is_array($sl)) {
                     continue;
                 }
-                $sImg = esc_url_raw((string) ($sl['image_url'] ?? ''), array('http', 'https'));
-                if ($sImg === '') {
+                $sImg  = esc_url_raw(trim((string) ($sl['image_url'] ?? '')), array('http', 'https'));
+                $sKick = sanitize_text_field((string) ($sl['kicker'] ?? ''));
+                $sTitl = sanitize_text_field((string) ($sl['title'] ?? ''));
+                $sSub  = sanitize_text_field((string) ($sl['subtitle'] ?? ''));
+                $sCta  = sanitize_text_field((string) ($sl['cta_label'] ?? ''));
+                $sLink = pa_sinova_sanitize_hero_slide_link((string) ($sl['link_url'] ?? ''));
+                if ($sImg === '' && $sKick === '' && $sTitl === '' && $sSub === '') {
                     continue;
                 }
                 $cleanSlides[] = array(
                     'image_url' => $sImg,
-                    'kicker'    => sanitize_text_field((string) ($sl['kicker'] ?? '')),
-                    'title'     => sanitize_text_field((string) ($sl['title'] ?? '')),
-                    'subtitle'  => sanitize_text_field((string) ($sl['subtitle'] ?? '')),
-                    'cta_label' => sanitize_text_field((string) ($sl['cta_label'] ?? '')),
-                    'link_url'  => esc_url_raw((string) ($sl['link_url'] ?? ''), array('http', 'https')),
+                    'kicker'    => $sKick,
+                    'title'     => $sTitl,
+                    'subtitle'  => $sSub,
+                    'cta_label' => $sCta,
+                    'link_url'  => $sLink,
                 );
             }
             if (!empty($cleanSlides)) {
