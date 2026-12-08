@@ -8626,6 +8626,8 @@ html[data-pa-theme="dark"] .pa-cmdk-foot kbd { background: #182a20; border-color
 .pa-pegawai-cat.is-grp-hakim { background: #ecfdf5; color: #065f46; }
 .pa-pegawai-cat.is-grp-kepaniteraan { background: #e0f2fe; color: #075985; }
 .pa-pegawai-cat.is-grp-kesekretariatan { background: #f1f5f9; color: #334155; }
+.pa-pegawai-cat.is-grp-fungsional { background: #fef3c7; color: #92400e; }
+.pa-pegawai-cat.is-grp-pelaksana { background: #e0e7ff; color: #3730a3; }
 .pa-pegawai-cat.is-grp-ppnpn { background: #f3e8ff; color: #6b21a8; }
 .pa-pegawai-info h3 {
     margin: 0 0 4px !important;
@@ -9177,6 +9179,8 @@ html[data-pa-theme="dark"] .pa-pegawai-cat { background: rgba(245, 158, 11, 0.2)
 html[data-pa-theme="dark"] .pa-pegawai-cat.is-grp-hakim { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
 html[data-pa-theme="dark"] .pa-pegawai-cat.is-grp-kepaniteraan { background: rgba(14, 165, 233, 0.2); color: #7dd3fc; }
 html[data-pa-theme="dark"] .pa-pegawai-cat.is-grp-kesekretariatan { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-pegawai-cat.is-grp-fungsional { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
+html[data-pa-theme="dark"] .pa-pegawai-cat.is-grp-pelaksana { background: rgba(99, 102, 241, 0.24); color: #c7d2fe; }
 html[data-pa-theme="dark"] .pa-pegawai-cat.is-grp-ppnpn { background: rgba(168, 85, 247, 0.22); color: #d8b4fe; }
 html[data-pa-theme="dark"] .pa-peg-empty { background: #14241c; border-color: #355241; color: #cbd5e1; }
 html[data-pa-theme="dark"] .pa-cmdk-item small,
@@ -9998,7 +10002,7 @@ html[data-pa-tts-pick="1"] main li:hover {
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.6') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.7') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -11765,7 +11769,7 @@ if ($rvKeyOpt !== '') :
         }
         function activatePegTab(tab){
             activePegGroup = (tab.getAttribute('data-pegawai-filter') || 'Semua').toLowerCase();
-            activePegLabel = (tab.getAttribute('data-pegawai-filter') || 'Semua');
+            activePegLabel = (tab.getAttribute('data-pegawai-label') || tab.getAttribute('data-pegawai-filter') || 'Semua');
             pegTabs.forEach(function(t){
                 var on = t === tab;
                 t.classList.toggle('is-active', on);
@@ -13067,7 +13071,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.6') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.1.7') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';

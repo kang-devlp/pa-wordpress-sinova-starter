@@ -96,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.1.6', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.1.7', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.6'));
-        $this->assertSame('v3.1.6 — Canopus', pa_sinova_format_version_label('3.1.6'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.1.7'));
+        $this->assertSame('v3.1.7 — Canopus', pa_sinova_format_version_label('3.1.7'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261208-5', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261208-6', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -115,6 +115,8 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertSame('auto', $cfg['page_sidebar_mode']);
         $this->assertSame('0', $cfg['sidebar_show_youtube']);
         $this->assertSame('auto', $cfg['sipp_list_source_mode']);
+        $this->assertSame('PPNPN', $cfg['pegawai_ppnpn_label']);
+        $this->assertSame('1', $cfg['pegawai_hide_empty_groups']);
         $this->assertSame('0', $cfg['popup_enabled']);
         $this->assertSame('', $cfg['responsivevoice_api_key']);
     }
@@ -702,7 +704,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
             $this->assertTrue(pa_starter_is_blocked_ai_bot($botUa), "Expected bot block for {$botUa}");
         }
         $this->assertFalse(pa_starter_is_blocked_ai_bot('Googlebot/2.1'));
-        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.6'));
+        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.1.7'));
 
         // 4. Lazy ACO float image & conservative speculationrules
         $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
@@ -889,5 +891,83 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString('pa-hero-slides-dirty', $admSrc2);
         $this->assertStringContainsString('tpl_perkara_xlsx', $admSrc2);
         $this->assertStringContainsString('import_perkara_excel', $admSrc2);
+    }
+
+    public function testV317PegawaiGroupsSimtepaAndCetakFormImport(): void {
+        // 1. Pegawai group configuration: custom PPNPN label & group visibility
+        $gDef = pa_portal_pegawai_group_config(array());
+        $this->assertCount(7, $gDef['canonical']);
+        $this->assertTrue(in_array('Fungsional', $gDef['canonical'], true));
+        $this->assertTrue(in_array('Pelaksana', $gDef['canonical'], true));
+        $this->assertSame('PPNPN', $gDef['labels']['PPNPN']);
+        $this->assertTrue($gDef['hide_empty']);
+
+        $gCustom = pa_portal_pegawai_group_config(array(
+            'pegawai_ppnpn_label'       => 'Outsourcing',
+            'pegawai_visible_groups'    => 'Pimpinan,Hakim,Fungsional,PPNPN',
+            'pegawai_hide_empty_groups' => '0',
+        ));
+        $this->assertSame('Outsourcing', $gCustom['labels']['PPNPN']);
+        $this->assertSame(array('Pimpinan', 'Hakim', 'Fungsional', 'PPNPN'), $gCustom['visible']);
+        $this->assertFalse(isset($gCustom['visible_map']['Pelaksana']));
+        $this->assertTrue(isset($gCustom['visible_map']['Fungsional']));
+        $this->assertFalse($gCustom['hide_empty']);
+
+        // 2. SIMTEPA group inference with URL hint + Fungsional/Pelaksana distinction
+        $this->assertSame('Pelaksana', pa_portal_simtepa_infer_group('Dokumentalis Hukum', '', 'https://simtepa.mahkamahagung.go.id/share/profil_pelaksana/json/abc'));
+        $this->assertSame('Fungsional', pa_portal_simtepa_infer_group('Pranata Komputer Ahli Pertama', '', ''));
+        $this->assertSame('Fungsional', pa_portal_simtepa_infer_group('Arsiparis Terampil', '', 'https://simtepa.mahkamahagung.go.id/share/profil_pelaksana/json/abc'));
+        $this->assertSame('PPNPN', pa_portal_simtepa_infer_group('Pramubakti / Outsourcing', '', ''));
+        $this->assertSame('Kepaniteraan', pa_portal_simtepa_infer_group('Panitera Muda Hukum', '', ''));
+        $this->assertSame('Kesekretariatan', pa_portal_simtepa_infer_group('Sekretaris', '', ''));
+
+        // 3. System CA bundle helper & strict TLS enforcement in pa_portal_ssrf_safe_get()
+        $this->assertTrue(function_exists('pa_portal_find_system_ca_bundle'));
+        $feedsSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');
+        $this->assertStringContainsString("'sslverify'           => true", $feedsSrc);
+        $this->assertStringContainsString("\$retryArgs['sslverify']       = true;", $feedsSrc);
+
+        // 4. HTML XLS <br /> spacing fix & cetak_form.xls 9-column parsing + party masking + newest-first sorting
+        $sampleCetakHtml = '<html><body><div id="konten"><table border="1">'
+            . '<tr><td>No</td><td>Nomor Perkara</td><td>Tanggal Register</td><td>Klasifikasi Perkara</td><td>Para Pihak</td><td>Tahapan</td><td>Status Perkara</td><td>Lama Proses</td><td>Link</td></tr>'
+            . '<tr><td>1</td><td>60/Pdt.G/2004/PA.Pn</td><td>14 Oct 2004</td><td>Kewarisan</td><td>Penggugat:<br />1.Azwar bin Ibnu Syair<br />Tergugat:<br />1.Jainis binti Janin</td><td>Eksekusi</td><td>Penetapan Teguran Eksekusi</td><td>197</td><td>detil</td></tr>'
+            . '<tr><td>2</td><td>1019/Pdt.G/2026/PA.Pn</td><td>08 Dec 2026</td><td>Cerai Talak</td><td>Pemohon:<br />Rafdil bin Zulkifli<br />Termohon:<br />Novi binti Edison</td><td>Pendaftaran</td><td>Pendaftaran Perkara</td><td>1</td><td>detil</td></tr>'
+            . '<tr><td>3</td><td>1022/Pdt.G/2026/PA.Pn</td><td>08 Dec 2026</td><td>Cerai Gugat</td><td>Penggugat:<br />Yenti Farialisyamsi<br />Tergugat:<br />Rinaldi</td><td>Putusan</td><td>Minutasi</td><td>15</td><td>detil</td></tr>'
+            . '</table></div></body></html>';
+
+        $xlsRead = pa_portal_read_html_xls_rows($sampleCetakHtml);
+        $this->assertTrue(!empty($xlsRead['ok']));
+        $this->assertStringContainsString('Pemohon: Rafdil bin Zulkifli · Termohon: Novi binti Edison', $xlsRead['rows'][2][4] ?? '');
+
+        $maskedTxt = pa_sipp_list_perkara_mask_parties('Pemohon: Rafdil bin Zulkifli · Termohon: Novi binti Edison');
+        $this->assertSame('Pemohon: R*** bin Z*** · Termohon: N*** binti E***', $maskedTxt);
+
+        $pMasked = pa_sipp_list_perkara_parse_spreadsheet($xlsRead['rows'], 300, true);
+        $this->assertSame('ok', $pMasked['status']);
+        $this->assertSame('cetak_form', $pMasked['format']);
+        $this->assertCount(3, $pMasked['items']);
+        // Newest case on same date (1022) sorts before 1019, and 2004 is last
+        $this->assertSame('1022/Pdt.G/2026/PA.Pn', $pMasked['items'][0]['nomor']);
+        $this->assertSame('08 Des 2026', $pMasked['items'][0]['tanggal']);
+        $this->assertSame('Putusan — Minutasi', $pMasked['items'][0]['status']);
+        $this->assertSame('15 hari', $pMasked['items'][0]['lama']);
+        $this->assertSame('', $pMasked['items'][0]['detail_url']);
+        $this->assertSame('Penggugat: Y*** F*** · Tergugat: R***', $pMasked['items'][0]['pihak']);
+        $this->assertSame('1019/Pdt.G/2026/PA.Pn', $pMasked['items'][1]['nomor']);
+        $this->assertSame('60/Pdt.G/2004/PA.Pn', $pMasked['items'][2]['nomor']);
+        $this->assertSame('14 Okt 2004', $pMasked['items'][2]['tanggal']);
+
+        $pUnmasked = pa_sipp_list_perkara_parse_spreadsheet($xlsRead['rows'], 300, false);
+        $this->assertSame('Pemohon: Rafdil bin Zulkifli · Termohon: Novi binti Edison', $pUnmasked['items'][1]['pihak']);
+
+        // 5. CSS group badges & admin controls present
+        $uiSrc  = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringContainsString('.is-grp-fungsional', $uiSrc);
+        $this->assertStringContainsString('.is-grp-pelaksana', $uiSrc);
+        $this->assertStringContainsString('save_pegawai_display_settings', $admSrc);
+        $this->assertStringContainsString('pegawai_ppnpn_label', $admSrc);
+        $this->assertStringContainsString('pa-simtepa-autofill-btn', $admSrc);
+        $this->assertStringContainsString('mask_pihak', $admSrc);
     }
 }

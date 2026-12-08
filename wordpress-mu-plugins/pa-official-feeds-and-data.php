@@ -13,6 +13,22 @@ define('PA_PORTAL_RECORDS_DB_VER', '1.0');
 // 1. SSRF-SAFE REMOTE FETCHER & RSS FEED RESMI MA RI / DITJEN BADILAG
 // ============================================================================
 
+function pa_portal_find_system_ca_bundle(): string {
+    $candidates = array(
+        '/etc/pki/tls/certs/ca-bundle.crt',
+        '/etc/ssl/certs/ca-certificates.crt',
+        '/etc/ssl/cert.pem',
+        '/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem',
+        '/usr/local/etc/openssl@3/cert.pem',
+    );
+    foreach ($candidates as $caPath) {
+        if (is_file($caPath) && is_readable($caPath) && (int) @filesize($caPath) > 10000) {
+            return $caPath;
+        }
+    }
+    return '';
+}
+
 function pa_portal_is_public_ip(string $ip): bool {
     if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
         return false;
@@ -92,15 +108,28 @@ function pa_portal_ssrf_safe_get(string $url, array $allowedSuffixes = array('ma
         $reqArgs = array(
             'timeout'             => $timeout,
             'redirection'         => 0,
+            'sslverify'           => true,
             'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.6'),
+            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1.7'),
         );
         if (!empty($headers)) {
             $reqArgs['headers'] = $headers;
         }
         $resp = wp_remote_get($currentUrl, $reqArgs);
         if (is_wp_error($resp)) {
-            return array('ok' => false, 'body' => '', 'code' => 0, 'error' => $resp->get_error_message());
+            $errMsg = (string) $resp->get_error_message();
+            if (preg_match('/cURL error 60|SSL certificate|unable to get local issuer/i', $errMsg)) {
+                $sysCa = pa_portal_find_system_ca_bundle();
+                if ($sysCa !== '') {
+                    $retryArgs                    = $reqArgs;
+                    $retryArgs['sslverify']       = true;
+                    $retryArgs['sslcertificates'] = $sysCa;
+                    $resp                         = wp_remote_get($currentUrl, $retryArgs);
+                }
+            }
+            if (is_wp_error($resp)) {
+                return array('ok' => false, 'body' => '', 'code' => 0, 'error' => $resp->get_error_message());
+            }
         }
         $code = (int) wp_remote_retrieve_response_code($resp);
         if (in_array($code, array(301, 302, 303, 307, 308), true)) {
@@ -1595,7 +1624,55 @@ function pa_portal_simtepa_extract_latest_edu(string $cleanHistory): string {
     return $best !== '' ? $best : end($lines);
 }
 
-function pa_portal_simtepa_infer_group(string $jabatan, string $rawGroup = ''): string {
+function pa_portal_pegawai_group_config(array $cfg = array()): array {
+    if (empty($cfg) && function_exists('pa_sinova_get_settings')) {
+        $cfg = pa_sinova_get_settings();
+    }
+    $canonical = array('Pimpinan', 'Hakim', 'Kepaniteraan', 'Kesekretariatan', 'Fungsional', 'Pelaksana', 'PPNPN');
+    $ppnpnLbl  = sanitize_text_field((string) ($cfg['pegawai_ppnpn_label'] ?? 'PPNPN'));
+    $ppnpnLbl  = trim($ppnpnLbl);
+    if ($ppnpnLbl === '') {
+        $ppnpnLbl = 'PPNPN';
+    } else {
+        $ppnpnLbl = function_exists('mb_substr') ? mb_substr($ppnpnLbl, 0, 40, 'UTF-8') : substr($ppnpnLbl, 0, 40);
+    }
+
+    $labels = array();
+    foreach ($canonical as $cg) {
+        $labels[$cg] = ($cg === 'PPNPN') ? $ppnpnLbl : $cg;
+    }
+
+    $rawVis = $cfg['pegawai_visible_groups'] ?? implode(',', $canonical);
+    $visArr = is_array($rawVis) ? $rawVis : explode(',', (string) $rawVis);
+    $lookup = array();
+    foreach ($canonical as $cg) {
+        $lookup[strtolower($cg)] = $cg;
+    }
+    $visible = array();
+    foreach ($visArr as $vItem) {
+        $vk = strtolower(trim((string) $vItem));
+        if ($vk !== '' && isset($lookup[$vk]) && !in_array($lookup[$vk], $visible, true)) {
+            $visible[] = $lookup[$vk];
+        }
+    }
+    if (empty($visible)) {
+        $visible = $canonical;
+    }
+
+    $hideEmpty = (($cfg['pegawai_hide_empty_groups'] ?? '1') !== '0');
+    return array(
+        'canonical'   => $canonical,
+        'labels'      => $labels,
+        'visible'     => $visible,
+        'visible_map' => array_flip($visible),
+        'hide_empty'  => $hideEmpty,
+        'ppnpn_label' => $ppnpnLbl,
+    );
+}
+
+function pa_portal_simtepa_infer_group(string $jabatan, string $rawGroup = '', string $urlHint = ''): string {
+    $isFungsionalJabatan = '/pranata\s+komputer|arsiparis|pranata\s+keuangan|analis\s+pengelolaan\s+keuangan|analis\s+sdm|perencana|pustakawan|auditor|analis\s+kebijakan|analis\s+hukum|pengelola\s+pengadaan|penata\s+kelola\s+sistem|fungsional/i';
+
     $g = strtolower(trim($rawGroup));
     if ($g !== '') {
         if (strpos($g, 'pimpin') !== false || strpos($g, 'ketua') !== false) {
@@ -1607,13 +1684,45 @@ function pa_portal_simtepa_infer_group(string $jabatan, string $rawGroup = ''): 
         if (strpos($g, 'panit') !== false || strpos($g, 'jurusita') !== false) {
             return 'Kepaniteraan';
         }
+        if (strpos($g, 'fungsional') !== false || strpos($g, 'jft') !== false || strpos($g, 'jabfung') !== false) {
+            return 'Fungsional';
+        }
+        if (strpos($g, 'pelaksana') !== false || strpos($g, 'staf') !== false || strpos($g, 'klerek') !== false) {
+            return 'Pelaksana';
+        }
+        if (strpos($g, 'ppnpn') !== false || strpos($g, 'outsourc') !== false || strpos($g, 'pppk') !== false || strpos($g, 'honorer') !== false || strpos($g, 'non') !== false || strpos($g, 'kontrak') !== false || strpos($g, 'pendukung') !== false) {
+            return 'PPNPN';
+        }
         if (strpos($g, 'sekret') !== false || strpos($g, 'kasub') !== false || strpos($g, 'kesek') !== false || strpos($g, 'umum') !== false || strpos($g, 'ptip') !== false || strpos($g, 'kepeg') !== false) {
             return 'Kesekretariatan';
         }
-        if (strpos($g, 'ppnpn') !== false || strpos($g, 'pppk') !== false || strpos($g, 'honorer') !== false || strpos($g, 'non') !== false) {
+    }
+
+    $uLow = strtolower(trim($urlHint));
+    if ($uLow !== '') {
+        if (preg_match('#profil_(?:ketua|wakil|pimpinan)#', $uLow)) {
+            return 'Pimpinan';
+        }
+        if (strpos($uLow, 'profil_hakim') !== false) {
+            return 'Hakim';
+        }
+        if (preg_match('#profil_(?:kepaniteraan|panitera|panmud|pp\b|jurusita)#', $uLow)) {
+            return 'Kepaniteraan';
+        }
+        if (preg_match('#profil_(?:kesekretariatan|sekretaris|kasubbag)#', $uLow)) {
+            return 'Kesekretariatan';
+        }
+        if (preg_match('#profil_(?:fungsional|jft|jabfung|jf\b)#', $uLow)) {
+            return 'Fungsional';
+        }
+        if (strpos($uLow, 'profil_pelaksana') !== false) {
+            return preg_match($isFungsionalJabatan, $jabatan) ? 'Fungsional' : 'Pelaksana';
+        }
+        if (preg_match('#profil_(?:ppnpn|outsourc|honorer|tenaga)#', $uLow)) {
             return 'PPNPN';
         }
     }
+
     $j = strtolower(trim($jabatan));
     if (preg_match('/^(?:ketua|wakil\s+ketua)\b/i', $j) || strpos($j, 'ketua pengadilan') !== false) {
         return 'Pimpinan';
@@ -1624,7 +1733,16 @@ function pa_portal_simtepa_infer_group(string $jabatan, string $rawGroup = ''): 
     if (preg_match('/panitera|jurusita|juru\s*sita|pp\b|kepaniteraan/i', $j)) {
         return 'Kepaniteraan';
     }
-    if (preg_match('/ppnpn|pramubakti|satpam|pengemudi|supir|tenaga\s+kontrak|cleaning|security/i', $j)) {
+    if (preg_match('/sekretaris|kasubbag|kepala\s+sub\s*bagian|kesekretariatan/i', $j)) {
+        return 'Kesekretariatan';
+    }
+    if (preg_match($isFungsionalJabatan, $j)) {
+        return 'Fungsional';
+    }
+    if (preg_match('/analis\s+perkara|dokumentalis|penelaah\s+teknis|penata\s+layanan|operator\s+layanan|pengadministrasi|pengelola\s+perkara|teknisi\s+sarana|pelaksana|klerek|bendahara|verifikator|pengolah\s+data/i', $j)) {
+        return 'Pelaksana';
+    }
+    if (preg_match('/ppnpn|outsourc|pramubakti|satpam|pengemudi|supir|tenaga\s+kontrak|cleaning|security/i', $j)) {
         return 'PPNPN';
     }
     return 'Kesekretariatan';
@@ -1689,7 +1807,7 @@ function pa_portal_simtepa_normalize_row(array $raw, string $baseUrl = ''): ?arr
 
     $jabatan = sanitize_text_field($pick(array('nama_jabatan_lengkap', 'namajabatanlengkap', 'nama_jabatan', 'jabatan', 'role', 'position', 'subtitle')));
     $rawGrp  = $pick(array('kelompok', 'group', 'unit', 'unit_kerja', 'bagian', 'category', 'kategori'));
-    $group   = pa_portal_simtepa_infer_group($jabatan, $rawGrp);
+    $group   = pa_portal_simtepa_infer_group($jabatan, $rawGrp, $baseUrl);
 
     $nip     = sanitize_text_field($pick(array('nip_baru', 'nipbaru', 'nip', 'nrp', 'nik')));
     $gol     = sanitize_text_field($pick(array('pangkat_golongan', 'pangkatgolongan', 'pangkat_gol', 'gol_ruang', 'golongan', 'gol')));
@@ -2127,7 +2245,9 @@ function pa_portal_upsert_simtepa_records(array $items, string $source = 'simtep
         'Hakim'           => 20,
         'Kepaniteraan'    => 30,
         'Kesekretariatan' => 40,
-        'PPNPN'           => 50,
+        'Fungsional'      => 45,
+        'Pelaksana'       => 50,
+        'PPNPN'           => 60,
     );
 
     $saved = 0;
@@ -2254,15 +2374,26 @@ function pa_portal_sync_simtepa_remote(bool $manual = false): array {
     $seenKeys    = array();
     $urlErrors   = array();
     $lastStatus  = 'error';
-    foreach ($urls as $targetUrl) {
-        $res = pa_portal_ssrf_safe_get($targetUrl, array('mahkamahagung.go.id', 'badilag.net', 'go.id'), 12, $headers);
+    foreach ($urls as $uIdx => $targetUrl) {
+        if ($uIdx > 0) {
+            usleep(250000);
+        }
+        $res = pa_portal_ssrf_safe_get($targetUrl, array('mahkamahagung.go.id', 'badilag.net', 'go.id'), 15, $headers);
+        if (empty($res['ok'])) {
+            $retryCode = (int) ($res['code'] ?? 0);
+            $retryErr  = (string) ($res['error'] ?? '');
+            if ($retryCode >= 500 || preg_match('/cURL error 28|timed?\s*out/i', $retryErr)) {
+                usleep(600000);
+                $res = pa_portal_ssrf_safe_get($targetUrl, array('mahkamahagung.go.id', 'badilag.net', 'go.id'), 15, $headers);
+            }
+        }
         if (empty($res['ok'])) {
             $code   = (int) ($res['code'] ?? 0);
             $rawErr = (string) ($res['error'] ?? 'Gagal menghubungi endpoint SIMTEPA.');
             if (preg_match('/cURL error 60|SSL certificate|certificate has expired|unable to get local issuer/i', $rawErr)) {
                 $lastStatus  = 'ssl_error';
                 $errHost     = (string) parse_url($targetUrl, PHP_URL_HOST) ?: 'simtepa.mahkamahagung.go.id';
-                $urlErrors[] = 'Sertifikat SSL server pusat (' . $errHost . ') sedang kedaluwarsa atau belum diperbarui (cURL error 60) — bukan kendala dari website satker. Data pegawai tersimpan tetap aman; sementara waktu gunakan Impor CSV/Excel/JSON SIMTEPA atau Push API HMAC.';
+                $urlErrors[] = 'Verifikasi TLS server (' . $errHost . ') gagal di lingkungan PHP/WordPress ini (' . $rawErr . ') — bukan dari isi website. Perbarui sertifikat CA WordPress (wp-includes/certificates/ca-bundle.crt) atau gunakan Impor JSON/CSV/Excel SIMTEPA.';
             } else {
                 if ($code === 401 || $code === 403) {
                     $lastStatus = 'auth_required';
@@ -2288,7 +2419,7 @@ function pa_portal_sync_simtepa_remote(bool $manual = false): array {
     }
 
     if (!empty($mergedItems)) {
-        $saved = pa_portal_upsert_simtepa_records($mergedItems, 'simtepa', true);
+        $saved = pa_portal_upsert_simtepa_records($mergedItems, 'simtepa', empty($urlErrors));
         // Opsional: sinkronkan Ketua PA ke blok Sambutan Beranda bila diaktifkan
         if (($cfg['simtepa_sync_leader'] ?? '0') === '1' && is_array($cfg)) {
             $ketuaRow = null;
@@ -2392,34 +2523,55 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
             'limit'  => 15,
         ));
     }
-    $rows        = pa_portal_get_records('pegawai', 150);
-    $groups      = array('Semua', 'Pimpinan', 'Hakim', 'Kepaniteraan', 'Kesekretariatan', 'PPNPN');
-    $groupCounts = array_fill_keys($groups, 0);
+    $rows        = pa_portal_get_records('pegawai', 250);
+    $gCfg        = pa_portal_pegawai_group_config();
+    $canonGroups = $gCfg['canonical'];
+    $visMap      = $gCfg['visible_map'];
+    $grpLabels   = $gCfg['labels'];
+    $groupCounts = array('Semua' => 0);
+    foreach ($canonGroups as $cg) {
+        $groupCounts[$cg] = 0;
+    }
+    $visibleRows = array();
     $hasSimtepa  = false;
     foreach ($rows as $r) {
-        $groupCounts['Semua']++;
-        $gLow = strtolower((string) ($r['category'] ?? ''));
-        foreach ($groups as $g) {
-            if ($g !== 'Semua' && strpos($gLow, strtolower($g)) !== false) {
-                $groupCounts[$g]++;
-            }
+        $rawCat   = trim((string) ($r['category'] ?? ''));
+        $roleTxt  = trim((string) ($r['subtitle'] ?? ''));
+        $canonGrp = in_array($rawCat, $canonGroups, true)
+            ? $rawCat
+            : pa_portal_simtepa_infer_group($roleTxt, $rawCat);
+        if (!isset($visMap[$canonGrp])) {
+            continue;
         }
+        $groupCounts['Semua']++;
+        $groupCounts[$canonGrp]++;
         $m = json_decode((string) ($r['meta_json'] ?? ''), true);
         if (is_array($m) && in_array((string) ($m['source'] ?? ''), array('simtepa', 'simtepa_csv', 'simtepa_push'), true)) {
             $hasSimtepa = true;
         }
+        $r['_canon_group'] = $canonGrp;
+        $r['_disp_group']  = $grpLabels[$canonGrp] ?? $canonGrp;
+        $visibleRows[]     = $r;
+    }
+    $renderTabs = array('Semua');
+    foreach ($gCfg['visible'] as $vg) {
+        if (!empty($gCfg['hide_empty']) && ($groupCounts[$vg] ?? 0) === 0) {
+            continue;
+        }
+        $renderTabs[] = $vg;
     }
     ob_start();
     ?>
     <div class="pa-ops-wrap pa-pegawai-dir" id="pa-pegawai-board">
         <div class="pa-peg-toolbar">
             <div class="pa-ops-filter-tabs pa-peg-tabs" role="tablist" aria-label="Filter Kelompok Pegawai">
-                <?php foreach ($groups as $idx => $g) :
-                    $tid = 'pa-peg-tab-' . sanitize_key($g);
-                    $cnt = (int) ($groupCounts[$g] ?? 0);
+                <?php foreach ($renderTabs as $idx => $g) :
+                    $tid     = 'pa-peg-tab-' . sanitize_key($g);
+                    $cnt     = (int) ($groupCounts[$g] ?? 0);
+                    $tabText = ($g === 'Semua') ? 'Semua' : ($grpLabels[$g] ?? $g);
                 ?>
-                    <button type="button" role="tab" id="<?php echo esc_attr($tid); ?>" aria-selected="<?php echo $idx === 0 ? 'true' : 'false'; ?>" tabindex="<?php echo $idx === 0 ? '0' : '-1'; ?>" class="pa-ops-tab<?php echo $idx === 0 ? ' is-active' : ''; ?>" data-pegawai-filter="<?php echo esc_attr($g); ?>">
-                        <span><?php echo esc_html($g); ?></span>
+                    <button type="button" role="tab" id="<?php echo esc_attr($tid); ?>" aria-selected="<?php echo $idx === 0 ? 'true' : 'false'; ?>" tabindex="<?php echo $idx === 0 ? '0' : '-1'; ?>" class="pa-ops-tab<?php echo $idx === 0 ? ' is-active' : ''; ?>" data-pegawai-filter="<?php echo esc_attr($g); ?>" data-pegawai-label="<?php echo esc_attr($tabText); ?>">
+                        <span><?php echo esc_html($tabText); ?></span>
                         <span class="pa-peg-tab-cnt"><?php echo $cnt; ?></span>
                     </button>
                 <?php endforeach; ?>
@@ -2433,23 +2585,24 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
         </div>
         <p id="pa-pegawai-status" class="screen-reader-text" aria-live="polite"></p>
         <div class="pa-pegawai-grid" role="tabpanel">
-            <?php foreach ($rows as $r) :
+            <?php foreach ($visibleRows as $r) :
                 $meta = json_decode((string) ($r['meta_json'] ?? ''), true);
                 if (!is_array($meta)) {
                     $meta = array();
                 }
-                $name     = trim((string) ($r['title'] ?? ''));
-                $role     = trim((string) ($r['subtitle'] ?? ''));
-                $group    = trim((string) ($r['category'] ?? '')) ?: 'Aparatur';
-                $grpSlug  = sanitize_key($group);
-                $words    = preg_split('/\s+/', trim((string) preg_replace('/^(?:Prof\.|Dr\.|Dra\.|Drs\.|H\.|Hj\.|Ir\.|K\.H\.)\s*/i', '', $name)));
-                $initials = strtoupper(substr((string) ($words[0] ?? 'P'), 0, 1) . substr((string) ($words[1] ?? ''), 0, 1));
-                $photo    = esc_url_raw((string) ($meta['photo'] ?? ''), array('http', 'https'));
-                $nip      = trim((string) ($meta['nip'] ?? ''));
-                $gol      = trim((string) ($meta['gol'] ?? ''));
-                $edu      = trim((string) ($meta['edu'] ?? ''));
-                $tmt      = trim((string) ($meta['tmt'] ?? ''));
-                $searchHay = strtolower($name . ' ' . $role . ' ' . $group . ' ' . $nip . ' ' . $gol . ' ' . $edu);
+                $name      = trim((string) ($r['title'] ?? ''));
+                $role      = trim((string) ($r['subtitle'] ?? ''));
+                $group     = (string) ($r['_canon_group'] ?? 'Aparatur');
+                $dispGroup = (string) ($r['_disp_group'] ?? $group);
+                $grpSlug   = sanitize_key($group);
+                $words     = preg_split('/\s+/', trim((string) preg_replace('/^(?:Prof\.|Dr\.|Dra\.|Drs\.|H\.|Hj\.|Ir\.|K\.H\.)\s*/i', '', $name)));
+                $initials  = strtoupper(substr((string) ($words[0] ?? 'P'), 0, 1) . substr((string) ($words[1] ?? ''), 0, 1));
+                $photo     = esc_url_raw((string) ($meta['photo'] ?? ''), array('http', 'https'));
+                $nip       = trim((string) ($meta['nip'] ?? ''));
+                $gol       = trim((string) ($meta['gol'] ?? ''));
+                $edu       = trim((string) ($meta['edu'] ?? ''));
+                $tmt       = trim((string) ($meta['tmt'] ?? ''));
+                $searchHay = strtolower($name . ' ' . $role . ' ' . $group . ' ' . $dispGroup . ' ' . $nip . ' ' . $gol . ' ' . $edu);
             ?>
                 <article class="pa-pegawai-card" data-group="<?php echo esc_attr($group); ?>" data-grp-key="<?php echo esc_attr($grpSlug); ?>" data-search="<?php echo esc_attr($searchHay); ?>">
                     <header class="pa-peg-head">
@@ -2461,7 +2614,7 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
                             <?php endif; ?>
                         </div>
                         <div class="pa-pegawai-info">
-                            <span class="pa-pegawai-cat is-grp-<?php echo esc_attr($grpSlug); ?>"><?php echo esc_html($group); ?></span>
+                            <span class="pa-pegawai-cat is-grp-<?php echo esc_attr($grpSlug); ?>"><?php echo esc_html($dispGroup); ?></span>
                             <h3><?php echo esc_html($name); ?></h3>
                             <p class="pa-pegawai-role"><?php echo esc_html($role ?: 'Aparatur Pengadilan'); ?></p>
                         </div>
@@ -2484,14 +2637,14 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
                             <div class="pa-peg-meta-row"><dt>Kepatuhan LHKPN</dt><dd><span class="pa-peg-lhkpn-pill">Terlapor (<?php echo count($lhkpnArr); ?> berkas)</span></dd></div>
                         <?php endif; ?>
                         <?php if ($nip === '' && $gol === '' && $edu === '' && $tmt === '') : ?>
-                            <div class="pa-peg-meta-row"><dt>Unit Kerja</dt><dd><?php echo esc_html($group); ?></dd></div>
+                            <div class="pa-peg-meta-row"><dt>Unit Kerja</dt><dd><?php echo esc_html($dispGroup); ?></dd></div>
                         <?php endif; ?>
                     </dl>
                     <footer class="pa-peg-foot">
                         <button type="button" class="pa-peg-detail-btn" data-peg-detail="<?php echo esc_attr(wp_json_encode(array(
                             'name'         => $name,
                             'role'         => $role,
-                            'group'        => $group,
+                            'group'        => $dispGroup,
                             'photo'        => $photo,
                             'init'         => $initials ?: 'PA',
                             'nip'          => $nip,
@@ -5577,29 +5730,26 @@ add_shortcode('pa_struktur_organisasi', static function () {
                 <?php echo $rawHtml !== '' ? do_shortcode($rawHtml) : pa_sinova_default_struktur_html_sample($satker); ?>
             </div>
         <?php elseif ($mode === 'auto_pegawai') :
-            $staff = function_exists('pa_portal_get_records') ? pa_portal_get_records('pegawai', 80) : array();
+            $staff = function_exists('pa_portal_get_records') ? pa_portal_get_records('pegawai', 120) : array();
             if (empty($staff)) :
                 echo pa_sinova_default_struktur_html_sample($satker);
             else :
-                $groups = array('Pimpinan' => array(), 'Hakim' => array(), 'Kepaniteraan' => array(), 'Kesekretariatan' => array(), 'PPNPN' => array());
+                $gCfg   = pa_portal_pegawai_group_config();
+                $visMap = $gCfg['visible_map'];
+                $gLbls  = $gCfg['labels'];
+                $groups = array();
+                foreach ($gCfg['canonical'] as $cg) {
+                    $groups[$cg] = array();
+                }
                 foreach ($staff as $st) {
-                    $g = trim((string) ($st['category'] ?? 'Kesekretariatan'));
-                    if (stripos($g, 'pimpin') !== false) {
-                        $g = 'Pimpinan';
-                    } elseif (stripos($g, 'hakim') !== false) {
-                        $g = 'Hakim';
-                    } elseif (stripos($g, 'panit') !== false) {
-                        $g = 'Kepaniteraan';
-                    } elseif (stripos($g, 'ppnpn') !== false || stripos($g, 'non') !== false) {
-                        $g = 'PPNPN';
-                    } else {
-                        $g = 'Kesekretariatan';
-                    }
+                    $rawG = trim((string) ($st['category'] ?? 'Kesekretariatan'));
+                    $subG = trim((string) ($st['subtitle'] ?? ''));
+                    $g    = in_array($rawG, $gCfg['canonical'], true) ? $rawG : pa_portal_simtepa_infer_group($subG, $rawG);
                     $groups[$g][] = $st;
                 }
         ?>
                 <div class="pa-str-auto-tree">
-                    <?php if (!empty($groups['Pimpinan'])) : ?>
+                    <?php if (!empty($groups['Pimpinan']) && isset($visMap['Pimpinan'])) : ?>
                         <div class="pa-str-tier">
                             <?php foreach ($groups['Pimpinan'] as $p) : ?>
                                 <div class="pa-str-node is-top">
@@ -5611,17 +5761,17 @@ add_shortcode('pa_struktur_organisasi', static function () {
                         <div class="pa-str-line"></div>
                     <?php endif; ?>
                     <div class="pa-str-cols">
-                        <?php foreach (array('Hakim', 'Kepaniteraan', 'Kesekretariatan', 'PPNPN') as $grpName) :
-                            if (empty($groups[$grpName])) {
+                        <?php foreach (array('Hakim', 'Kepaniteraan', 'Kesekretariatan', 'Fungsional', 'Pelaksana', 'PPNPN') as $grpName) :
+                            if (empty($groups[$grpName]) || !isset($visMap[$grpName])) {
                                 continue;
                             }
                         ?>
                             <div class="pa-str-col">
-                                <h4><?php echo esc_html($grpName); ?> (<?php echo count($groups[$grpName]); ?>)</h4>
+                                <h4><?php echo esc_html($gLbls[$grpName] ?? $grpName); ?> (<?php echo count($groups[$grpName]); ?>)</h4>
                                 <div class="pa-str-list">
                                     <?php foreach ($groups[$grpName] as $m) : ?>
                                         <div class="pa-str-node">
-                                            <strong><?php echo esc_html((string) ($m['subtitle'] ?: $grpName)); ?></strong>
+                                            <strong><?php echo esc_html((string) ($m['subtitle'] ?: ($gLbls[$grpName] ?? $grpName))); ?></strong>
                                             <span><?php echo esc_html((string) ($m['title'] ?? '')); ?></span>
                                         </div>
                                     <?php endforeach; ?>
@@ -6064,6 +6214,7 @@ function pa_portal_read_html_xls_rows(string $rawHtml): array {
         return array('ok' => false, 'sheet' => 'HTML', 'rows' => array(), 'message' => 'Ekstensi PHP DOMDocument diperlukan untuk membaca berkas .xls HTML.');
     }
     $clean   = preg_replace('/^\xEF\xBB\xBF/', '', $rawHtml);
+    $clean   = (string) preg_replace('/<br\s*\/?>/i', ' · ', (string) $clean);
     $prevErr = libxml_use_internal_errors(true);
     $dom     = new DOMDocument();
     $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $clean, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
@@ -6094,14 +6245,20 @@ function pa_portal_read_html_xls_rows(string $rawHtml): array {
     $trs  = $xpath->query('.//tr', $bestTbl);
     if ($trs) {
         foreach ($trs as $tr) {
-            $cells = $xpath->query('./th|./td', $tr);
-            if (!$cells || $cells->length === 0) {
-                continue;
-            }
             $row        = array();
             $hasContent = false;
-            foreach ($cells as $cell) {
-                $txt = trim(preg_replace('/\s+/', ' ', (string) $cell->textContent));
+            foreach ($tr->childNodes as $child) {
+                if (!$child instanceof DOMElement) {
+                    continue;
+                }
+                $tag = strtolower($child->tagName);
+                if ($tag !== 'td' && $tag !== 'th') {
+                    continue;
+                }
+                $txt = trim((string) preg_replace('/[\x{00A0}\s]+/u', ' ', (string) $child->textContent));
+                $txt = trim((string) preg_replace('/(?:\s*·\s*){2,}/u', ' · ', $txt));
+                $txt = trim($txt, " \t\n\r\0\x0B·");
+                $txt = trim((string) preg_replace('/:\s*·\s*/u', ': ', $txt));
                 if ($txt !== '') {
                     $hasContent = true;
                 }
@@ -6160,7 +6317,7 @@ function pa_portal_read_csv_rows(string $rawCsv): array {
 /**
  * Deteksi dan baca berkas spreadsheet (.xlsx, .xls HTML SIPP, atau .csv) secara aman.
  */
-function pa_portal_read_spreadsheet_rows(string $filePath, string $origFilename, array $preferredSheets = array()): array {
+function pa_portal_read_spreadsheet_rows(string $filePath, string $origFilename, array $preferredSheets = array(), int $maxBytes = 12582912): array {
     if (!is_file($filePath) || !is_readable($filePath)) {
         return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Berkas unggahan tidak ditemukan.');
     }
@@ -6168,8 +6325,11 @@ function pa_portal_read_spreadsheet_rows(string $filePath, string $origFilename,
     if ($size <= 0) {
         return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Berkas unggahan kosong.');
     }
-    if ($size > 5 * 1024 * 1024) {
-        return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Ukuran berkas maksimal 5 MB.');
+    if ($maxBytes < 5242880) {
+        $maxBytes = 5242880;
+    }
+    if ($size > $maxBytes) {
+        return array('ok' => false, 'sheet' => '', 'rows' => array(), 'message' => 'Ukuran berkas maksimal ' . (int) round($maxBytes / 1048576) . ' MB.');
     }
 
     $fh   = fopen($filePath, 'rb');
@@ -6984,7 +7144,7 @@ function pa_portal_build_simtepa_template_xlsx(): string {
         'Petunjuk' => array(
             array('Petunjuk Impor Data Pegawai / SIMTEPA PA SINOVA'),
             array('1. Isi data pegawai pada sheet "Pegawai" mulai baris ke-2 tanpa menghapus baris header.'),
-            array('2. Kolom Kelompok boleh diisi Pimpinan, Hakim, Kepaniteraan, Kesekretariatan, atau PPNPN (atau dikosongkan agar dikelompokkan otomatis dari Jabatan).'),
+            array('2. Kolom Kelompok boleh diisi Pimpinan, Hakim, Kepaniteraan, Kesekretariatan, Fungsional, Pelaksana, atau PPNPN (atau dikosongkan agar dikelompokkan otomatis dari Jabatan).'),
             array('3. Berkas .xlsx maupun .csv dapat langsung diunggah pada SINOVA Hub -> Data Operasional -> Impor Cepat CSV / Excel / JSON SIMTEPA.'),
         ),
     );

@@ -8,8 +8,17 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.1.6`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Editor Tulisan & Foto Latar Slide Hero, Daftar Perkara LIPA 1 & Statistik, Impor SIMTEPA (CSV/Excel/JSON), Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
+| **`v3.0 – v3.1.7`** *(Aktif)* | **Canopus** | Generasi Sekarang | 4 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Custom`), Optimasi Kecepatan Publik & Proxy WebP Feed Pusat, Editor Tulisan & Foto Latar Slide Hero, Daftar Perkara `cetak_form.xls` & LIPA 1, Profil Pegawai (`Fungsional`, `Pelaksana`, Label `Outsourcing`) & Sinkronisasi SIMTEPA 6 Endpoint, Jam PTSP & Zona Waktu, Warna Kustom & Transparansi Slider, Coverflow 3D + YouTube Playlist, Sidebar Artikel + Auto-TOC, Visual Builder Pro |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.1.7] — Canopus (`build 20261208-6`) · Kelompok Fungsional/Pelaksana, Label Outsourcing, Perbaikan SIMTEPA & Impor `cetak_form.xls`
+
+### Ditambahkan & Disempurnakan
+- **Kelompok Fungsional, Pelaksana, Label `PPNPN` → `Outsourcing` & Kontrol Tampil/Sembunyikan (`00-pa-sinova-config.php`, `pa-official-feeds-and-data.php`, `pa-ui-performance-a11y.php`, `admin/pa-sinova-hub-admin.php`):** Menambahkan kelompok `Fungsional` dan `Pelaksana` beserta klasifikasi cerdas dari URL maupun jabatan SIMTEPA; menyediakan pengaturan label kustom PPNPN (mis. `Outsourcing` / `Tenaga Pendukung`) serta centang tampil/sembunyikan per kelompok dan opsi otomatis sembunyikan tab kosong di **SINOVA Hub → Data Operasional → Pejabat & Pegawai** (berlaku pula di Bagan Struktur Organisasi).
+- **Perbaikan Koneksi & Sinkronisasi Multi-Endpoint SIMTEPA (`pa-official-feeds-and-data.php`, `admin/pa-sinova-hub-admin.php`):** Menambahkan fallback CA bundle sistem (`sslverify` tetap `true`) untuk server WordPress yang CA-nya belum mengenal DigiCert G5 `*.mahkamahagung.go.id`, percobaan ulang saat timeout sementara, perlindungan data parsial agar tidak menghapus pegawai lama saat sebagian tautan gangguan, sinkronisasi kotak multi-URL SIMTEPA tanpa nilai `simtepa_url` tersembunyi yang tertinggal, serta tombol **✨ Lengkapi 6 Tautan SIMTEPA (Ketua s.d. Pelaksana)**.
+- **Dukungan Penuh Ekspor Resmi SIPP `cetak_form.xls` Daftar Perkara (`pa-sipp-list-perkara.php`, `pa-official-feeds-and-data.php`, `admin/pa-sinova-hub-admin.php`):** Mendukung berkas 9 kolom `cetak_form.xls` hingga **12 MB** (6.800+ baris perkara multi-tahun), mengurai `Tanggal Register`, mengurutkan perkara terbaru dari tanggal & nomor perkara tertinggi, memisahkan `<br />` pada `Para Pihak` tanpa teks menempel, menggabungkan `Tahapan`–`Status Perkara` dengan rapi, menolak teks polos `detil` menjadi URL rusak, serta menyamarkan nama perseorangan para pihak menjadi inisial secara baku demi privasi sesuai SK KMA 2-144/2022.
 
 ---
 

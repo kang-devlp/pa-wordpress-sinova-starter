@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.1.6
+ * Version: 3.1.7
  */
 
 defined('ABSPATH') || exit;
@@ -1256,7 +1256,6 @@ function pa_sinova_render_admin_page(): void {
         } elseif (($action === 'sync_simtepa' || $action === 'save_simtepa_settings') && in_array('data', $allowedTabs, true)) {
             $activeTab = 'data';
             $curCfg    = pa_sinova_get_settings();
-            $simUrl    = esc_url_raw(trim(wp_unslash((string) ($_POST['simtepa_url'] ?? ($curCfg['simtepa_url'] ?? '')))));
             $rawUrls   = isset($_POST['simtepa_urls']) ? sanitize_textarea_field(wp_unslash((string) $_POST['simtepa_urls'])) : (string) ($curCfg['simtepa_urls'] ?? '');
             $cleanUrlLines = array();
             foreach (preg_split('/[\r\n]+/', $rawUrls) ?: array() as $uLine) {
@@ -1266,8 +1265,9 @@ function pa_sinova_render_admin_page(): void {
                 }
             }
             $simUrlsJoined = implode("\n", array_values(array_unique($cleanUrlLines)));
-            if ($simUrl === '' && !empty($cleanUrlLines)) {
-                $simUrl = $cleanUrlLines[0];
+            $simUrl        = !empty($cleanUrlLines) ? $cleanUrlLines[0] : '';
+            if (!isset($_POST['simtepa_urls']) && isset($_POST['simtepa_url'])) {
+                $simUrl = esc_url_raw(trim(wp_unslash((string) $_POST['simtepa_url'])));
             }
             $simTokIn    = trim(sanitize_text_field(wp_unslash((string) ($_POST['simtepa_token'] ?? ''))));
             $simTok      = !empty($_POST['clear_simtepa_token']) ? '' : ($simTokIn !== '' ? $simTokIn : (string) ($curCfg['simtepa_token'] ?? ''));
@@ -1279,6 +1279,7 @@ function pa_sinova_render_admin_page(): void {
             $curCfg['simtepa_autosync']    = $simAuto;
             $curCfg['simtepa_sync_leader'] = $simLeader;
             update_option('pa_sinova_starter_settings', $curCfg, false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
             if (function_exists('pa_portal_maybe_schedule_simtepa_sync')) {
                 pa_portal_maybe_schedule_simtepa_sync();
             }
@@ -1292,6 +1293,47 @@ function pa_sinova_render_admin_page(): void {
             } else {
                 $notice = 'Pengaturan sinkronisasi SIMTEPA & jadwal WP-Cron harian berhasil disimpan.';
             }
+        } elseif ($action === 'save_pegawai_display_settings' && in_array('data', $allowedTabs, true)) {
+            $activeTab = 'data';
+            $curCfg    = pa_sinova_get_settings();
+            $canonList = array('Pimpinan', 'Hakim', 'Kepaniteraan', 'Kesekretariatan', 'Fungsional', 'Pelaksana', 'PPNPN');
+            $ppnpnLbl  = trim(sanitize_text_field(wp_unslash((string) ($_POST['pegawai_ppnpn_label'] ?? 'PPNPN'))));
+            if ($ppnpnLbl === '') {
+                $ppnpnLbl = 'PPNPN';
+            } else {
+                $ppnpnLbl = function_exists('mb_substr') ? mb_substr($ppnpnLbl, 0, 40, 'UTF-8') : substr($ppnpnLbl, 0, 40);
+            }
+            $visIn  = isset($_POST['pegawai_visible_groups']) && is_array($_POST['pegawai_visible_groups'])
+                ? wp_unslash((array) $_POST['pegawai_visible_groups'])
+                : array();
+            $visMap = array();
+            foreach ($visIn as $vg) {
+                $vgClean = sanitize_text_field((string) $vg);
+                if (in_array($vgClean, $canonList, true)) {
+                    $visMap[$vgClean] = true;
+                }
+            }
+            $visOut  = array();
+            $warnVis = '';
+            foreach ($canonList as $cg) {
+                if (isset($visMap[$cg])) {
+                    $visOut[] = $cg;
+                }
+            }
+            if (empty($visOut)) {
+                $visOut  = array('Pimpinan', 'Hakim', 'Kepaniteraan', 'Kesekretariatan');
+                $warnVis = ' (Minimal 1 kelompok wajib aktif; dialihkan ke 4 kelompok inti).';
+            }
+            $hideEmpty = !empty($_POST['pegawai_hide_empty_groups']) ? '1' : '0';
+            $curCfg['pegawai_ppnpn_label']       = $ppnpnLbl;
+            $curCfg['pegawai_visible_groups']    = implode(',', $visOut);
+            $curCfg['pegawai_hide_empty_groups'] = $hideEmpty;
+            update_option('pa_sinova_starter_settings', $curCfg, false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            if (function_exists('pa_sinova_purge_html_cache_files')) {
+                pa_sinova_purge_html_cache_files();
+            }
+            $notice = 'Tampilan kelompok Profil Pegawai berhasil disimpan (Label PPNPN: "' . $ppnpnLbl . '", ' . count($visOut) . ' kelompok aktif)' . $warnVis . '.';
         } elseif ($action === 'save_yurisdiksi_map' && in_array('data', $allowedTabs, true)) {
             $activeTab  = 'data';
             $curCfg     = pa_sinova_get_settings();
@@ -1557,29 +1599,32 @@ function pa_sinova_render_admin_page(): void {
             $fSize     = (int) ($_FILES['perkara_excel']['size'] ?? 0);
             $ext       = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
             if ($upErr === UPLOAD_ERR_NO_FILE || $tmp === '' || !is_uploaded_file($tmp)) {
-                $notice = 'Gagal: Pilih berkas LIPA 1 (.xls) atau Excel/CSV Daftar Perkara (.xlsx / .csv) terlebih dahulu.';
+                $notice = 'Gagal: Pilih berkas LIPA 1 (.xls), cetak_form SIPP (.xls), atau Excel/CSV Daftar Perkara (.xlsx / .csv) terlebih dahulu.';
             } elseif ($upErr !== UPLOAD_ERR_OK) {
                 $notice = 'Gagal: Berkas daftar perkara gagal diunggah ke server.';
-            } elseif ($fSize <= 0 || $fSize > 5 * 1024 * 1024) {
-                $notice = 'Gagal: Ukuran berkas daftar perkara maksimal 5 MB.';
+            } elseif ($fSize <= 0 || $fSize > 12 * 1024 * 1024) {
+                $notice = 'Gagal: Ukuran berkas daftar perkara maksimal 12 MB.';
             } elseif (!in_array($ext, array('xls', 'xlsx', 'csv'), true)) {
                 $notice = 'Gagal: Format berkas daftar perkara harus .xls, .xlsx, atau .csv.';
             } elseif (!function_exists('pa_portal_read_spreadsheet_rows') || !function_exists('pa_sipp_list_perkara_parse_spreadsheet') || !function_exists('pa_sipp_list_perkara_save_imported')) {
                 $notice = 'Gagal: Modul Daftar Perkara belum aktif.';
             } else {
-                $readRes = pa_portal_read_spreadsheet_rows($tmp, $orig, array('Daftar Perkara LIPA 1', 'Daftar Perkara', 'sheet0', 'laporan', 'perkara', 'lipa'));
+                $maskPihak = !isset($_POST['mask_pihak']) || !empty($_POST['mask_pihak']);
+                $readRes   = pa_portal_read_spreadsheet_rows($tmp, $orig, array('Daftar Perkara LIPA 1', 'Daftar Perkara', 'sheet0', 'laporan', 'perkara', 'lipa'), 12 * 1024 * 1024);
                 if (empty($readRes['ok'])) {
                     $notice = 'Gagal: ' . (string) ($readRes['message'] ?? 'Berkas daftar perkara tidak dapat dibaca.');
                 } else {
-                    $parsed = pa_sipp_list_perkara_parse_spreadsheet((array) ($readRes['rows'] ?? array()), 300);
+                    $parsed = pa_sipp_list_perkara_parse_spreadsheet((array) ($readRes['rows'] ?? array()), 300, $maskPihak);
                     if (($parsed['status'] ?? '') !== 'ok' || empty($parsed['items'])) {
                         $notice = 'Gagal: ' . (string) ($parsed['message'] ?? 'Tidak ada baris perkara valid pada berkas.');
                     } else {
                         $savedMeta = pa_sipp_list_perkara_save_imported($parsed, $orig);
+                        $fmtLabel  = (($parsed['format'] ?? '') === 'lipa1') ? 'Format LIPA 1' : ((($parsed['format'] ?? '') === 'cetak_form') ? 'Daftar Perkara SIPP (cetak_form)' : 'Excel/CSV');
                         $notice    = sprintf(
-                            'Berhasil mengimpor %d perkara ke Daftar Perkara (%s%s).',
+                            'Berhasil mengimpor %d perkara terbaru (%s%s%s).',
                             count((array) ($savedMeta['items'] ?? array())),
-                            ($parsed['format'] ?? '') === 'lipa1' ? 'Format LIPA 1' : 'Excel/CSV',
+                            $fmtLabel,
+                            !empty($parsed['total']) && (int) $parsed['total'] > count((array) ($savedMeta['items'] ?? array())) ? (' dari ' . (int) $parsed['total'] . ' baris') : '',
                             !empty($parsed['period']) ? (' · Periode ' . (string) $parsed['period']) : ''
                         );
                         if (!empty($_POST['also_sync_statistik']) && ($parsed['format'] ?? '') === 'lipa1'
@@ -5205,8 +5250,8 @@ function pa_sinova_render_admin_page(): void {
                         <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:18px;">
                             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
                                 <h2 style="margin:0;color:#056e4f;font-size:15.5px;">
-                                    Daftar Perkara (Live SIPP &amp; Impor Format LIPA 1)
-                                    <?php echo pa_sinova_info_tip('Menampilkan daftar perkara pada blok Beranda [pa_sipp_list_perkara]. Mendukung tarikan otomatis Live SIPP, unggahan Cetak Excel LIPA 1 SIPP (.xls), serta berkas .xlsx/.csv.', 'Info Daftar Perkara'); ?>
+                                    Daftar Perkara (Live SIPP, cetak_form.xls &amp; Format LIPA 1)
+                                    <?php echo pa_sinova_info_tip('Menampilkan daftar perkara pada blok Beranda [pa_sipp_list_perkara]. Mendukung tarikan otomatis Live SIPP, unggahan langsung cetak_form.xls (Daftar Perkara SIPP hingga 12 MB), Cetak Excel LIPA 1 SIPP (.xls), serta berkas .xlsx/.csv.', 'Info Daftar Perkara'); ?>
                                 </h2>
                                 <span style="background:#ecfdf5;color:#043927;border:1px solid #86efac;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;">Privasi LIPA 1</span>
                             </div>
@@ -5239,8 +5284,21 @@ function pa_sinova_render_admin_page(): void {
                                 <input type="hidden" name="pa_sinova_action" value="import_perkara_excel">
                                 <table class="form-table" style="margin:0 0 10px;">
                                     <tr>
-                                        <th style="padding:6px 0;width:140px;">Berkas LIPA 1 / CSV</th>
-                                        <td style="padding:6px 0;"><input type="file" name="perkara_excel" accept=".xls,.xlsx,.csv" required style="max-width:100%;"></td>
+                                        <th style="padding:6px 0;width:140px;">Berkas LIPA 1 / SIPP</th>
+                                        <td style="padding:6px 0;">
+                                            <input type="file" name="perkara_excel" accept=".xls,.xlsx,.csv" required style="max-width:100%;">
+                                            <p class="description" style="margin:3px 0 0;font-size:11px;color:#64748b;">Mendukung <code>cetak_form.xls</code> (Daftar Perkara SIPP), Cetak Excel LIPA 1 (<code>.xls</code>), serta template <code>.xlsx</code> / <code>.csv</code> (maks. 12 MB).</p>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <th style="padding:6px 0;">Privasi Para Pihak</th>
+                                        <td style="padding:6px 0;">
+                                            <input type="hidden" name="mask_pihak" value="0">
+                                            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#0f172a;cursor:pointer;">
+                                                <input type="checkbox" name="mask_pihak" value="1" checked>
+                                                Samarkan nama Para Pihak menjadi inisial otomatis (Rekomendasi — SK KMA 2-144/2022 &amp; UU PDP)
+                                            </label>
+                                        </td>
                                     </tr>
                                     <tr>
                                         <th style="padding:6px 0;">Sinkron Ganda</th>
@@ -5360,14 +5418,17 @@ function pa_sinova_render_admin_page(): void {
 
                         <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" style="margin-bottom:14px;">
                             <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
-                            <input type="hidden" name="simtepa_url" value="<?php echo esc_attr($simtepaUrlNow); ?>">
                             <table class="form-table" style="margin:0 0 10px;">
                                 <tr>
                                     <th style="padding:6px 0;width:155px;vertical-align:top;">Tautan SIMTEPA<br><small style="font-weight:400;color:#64748b;">1 tautan per baris</small></th>
                                     <td style="padding:6px 0;">
-                                        <textarea name="simtepa_urls" rows="3" class="large-text" style="width:100%;font-family:monospace;font-size:12px;" placeholder="https://simtepa.mahkamahagung.go.id/share/profil_ketua/json/..."><?php echo esc_textarea($simtepaUrlsNow); ?></textarea>
+                                        <textarea id="pa-simtepa-urls-inp" name="simtepa_urls" rows="4" class="large-text" style="width:100%;font-family:monospace;font-size:12px;" placeholder="https://simtepa.mahkamahagung.go.id/share/profil_ketua/json/..."><?php echo esc_textarea($simtepaUrlsNow); ?></textarea>
+                                        <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                            <button type="button" id="pa-simtepa-autofill-btn" class="button button-small">✨ Lengkapi 6 Tautan SIMTEPA (Ketua s.d. Pelaksana)</button>
+                                            <span style="font-size:11px;color:#64748b;">Otomatis menyusun <code>profil_ketua</code>, <code>profil_wakil</code>, <code>profil_hakim</code>, <code>profil_kepaniteraan</code>, <code>profil_kesekretariatan</code>, &amp; <code>profil_pelaksana</code> dari token URL Anda.</span>
+                                        </div>
                                         <p class="description" style="margin:4px 0 0;font-size:11.5px;color:#475569;">
-                                            <strong>Plug &amp; Play:</strong> Tempel langsung tautan <code>/share/.../json/...</code> atau <code>/share/.../html/...</code> dari SIMTEPA MA RI (contoh profil Ketua, Wakil Ketua, Hakim, atau daftar pegawai — dapat beberapa baris sekaligus). Foto resmi &amp; riwayat pendidikan/pekerjaan otomatis diurai rapi.
+                                            <strong>Plug &amp; Play:</strong> Tempel langsung tautan <code>/share/.../json/...</code> atau <code>/share/.../html/...</code> dari SIMTEPA MA RI (dapat multi-baris sekaligus). Foto resmi, riwayat pendidikan/pekerjaan, serta kelompok Fungsional &amp; Pelaksana otomatis diklasifikasikan.
                                         </p>
                                     </td>
                                 </tr>
@@ -5438,6 +5499,113 @@ function pa_sinova_render_admin_page(): void {
                                 })();
                             </script>
                         </div>
+
+                        <?php
+                        $pegGroupCfg = function_exists('pa_portal_pegawai_group_config')
+                            ? pa_portal_pegawai_group_config($cfg)
+                            : array(
+                                'canonical'   => array('Pimpinan', 'Hakim', 'Kepaniteraan', 'Kesekretariatan', 'Fungsional', 'Pelaksana', 'PPNPN'),
+                                'visible_map' => array_flip(array('Pimpinan', 'Hakim', 'Kepaniteraan', 'Kesekretariatan', 'Fungsional', 'Pelaksana', 'PPNPN')),
+                                'hide_empty'  => true,
+                                'ppnpn_label' => 'PPNPN',
+                            );
+                        ?>
+                        <div style="border-top:1px dashed #cbd5e1;padding-top:14px;margin-top:14px;">
+                            <div style="font-weight:700;font-size:13px;color:#056e4f;margin-bottom:6px;">
+                                Tampilan Kelompok Profil Pegawai (Label &amp; Tampil/Sembunyikan)
+                                <?php echo pa_sinova_info_tip('Atur penamaan kelompok PPNPN (misal diganti Outsourcing) serta pilih kelompok jabatan apa saja yang ditampilkan atau disembunyikan pada halaman Profil Pejabat & Pegawai.', 'Info Tampilan Kelompok Pegawai'); ?>
+                            </div>
+                            <form method="post" action="<?php echo esc_url($dataViewUrl); ?>">
+                                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                <input type="hidden" name="pa_sinova_action" value="save_pegawai_display_settings">
+                                <table class="form-table" style="margin:0 0 10px;">
+                                    <tr>
+                                        <th style="padding:6px 0;width:155px;">Label Kelompok PPNPN</th>
+                                        <td style="padding:6px 0;">
+                                            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                                                <input type="text" id="pa-peg-ppnpn-lbl" name="pegawai_ppnpn_label" value="<?php echo esc_attr((string) $pegGroupCfg['ppnpn_label']); ?>" maxlength="40" placeholder="PPNPN / Outsourcing" style="width:190px;">
+                                                <button type="button" class="button button-small pa-peg-lbl-pre" data-val="PPNPN">PPNPN</button>
+                                                <button type="button" class="button button-small pa-peg-lbl-pre" data-val="Outsourcing">Outsourcing</button>
+                                                <button type="button" class="button button-small pa-peg-lbl-pre" data-val="Tenaga Pendukung">Tenaga Pendukung</button>
+                                            </div>
+                                            <p class="description" style="margin:4px 0 0;font-size:11.5px;color:#475569;">Mengubah teks tab filter &amp; lencana kelompok PPNPN pada halaman publik <code>/profil-pegawai/</code>.</p>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <th style="padding:6px 0;vertical-align:top;">Kelompok Ditampilkan</th>
+                                        <td style="padding:6px 0;">
+                                            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px 10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+                                                <?php foreach ($pegGroupCfg['canonical'] as $cgKey) :
+                                                    $cgChecked = isset($pegGroupCfg['visible_map'][$cgKey]);
+                                                    $cgDisp    = ($cgKey === 'PPNPN') ? (string) $pegGroupCfg['ppnpn_label'] : $cgKey;
+                                                ?>
+                                                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#0f172a;cursor:pointer;">
+                                                        <input type="checkbox" name="pegawai_visible_groups[]" value="<?php echo esc_attr($cgKey); ?>" <?php checked($cgChecked); ?>>
+                                                        <span <?php echo $cgKey === 'PPNPN' ? 'id="pa-peg-vis-ppnpn-lbl"' : ''; ?>><?php echo esc_html($cgDisp); ?></span>
+                                                    </label>
+                                                <?php endforeach; ?>
+                                            </div>
+                                            <label style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:#334155;cursor:pointer;">
+                                                <input type="checkbox" name="pegawai_hide_empty_groups" value="1" <?php checked(!empty($pegGroupCfg['hide_empty'])); ?>>
+                                                Otomatis sembunyikan tab kelompok yang datanya kosong (0 pegawai)
+                                            </label>
+                                        </td>
+                                    </tr>
+                                </table>
+                                <button type="submit" class="button button-primary">Simpan Tampilan Kelompok Pegawai</button>
+                            </form>
+                        </div>
+
+                        <script>
+                            (function(){
+                                var afBtn = document.getElementById('pa-simtepa-autofill-btn');
+                                var urlTa = document.getElementById('pa-simtepa-urls-inp');
+                                if (afBtn && urlTa) {
+                                    afBtn.addEventListener('click', function(){
+                                        var txt = urlTa.value || '';
+                                        var m = txt.match(/simtepa\.mahkamahagung\.go\.id\/share\/[a-z0-9_-]+\/(?:html|json)\/([a-z0-9_-]+)/i);
+                                        if (!m || !m[1]) {
+                                            alert('Tempel minimal 1 tautan SIMTEPA (contoh: https://simtepa.mahkamahagung.go.id/share/profil_ketua/json/TOKEN) di kotak di atas terlebih dahulu.');
+                                            urlTa.focus();
+                                            return;
+                                        }
+                                        var tok = m[1];
+                                        var std = ['profil_ketua', 'profil_wakil', 'profil_hakim', 'profil_kepaniteraan', 'profil_kesekretariatan', 'profil_pelaksana'].map(function(ep){
+                                            return 'https://simtepa.mahkamahagung.go.id/share/' + ep + '/json/' + tok;
+                                        });
+                                        var seen = {};
+                                        var out = [];
+                                        var addUnique = function(u){
+                                            u = (u || '').trim();
+                                            if (!u) return;
+                                            var norm = u.replace(/(\/share\/[a-z0-9_-]+\/)html(\/)/i, '$1json$2').toLowerCase();
+                                            if (!seen[norm]) {
+                                                seen[norm] = true;
+                                                out.push(u.replace(/(\/share\/[a-z0-9_-]+\/)html(\/)/i, '$1json$2'));
+                                            }
+                                        };
+                                        std.forEach(addUnique);
+                                        txt.split(/[\r\n]+/).forEach(addUnique);
+                                        urlTa.value = out.join('\n');
+                                        urlTa.focus();
+                                    });
+                                }
+                                var lblInp = document.getElementById('pa-peg-ppnpn-lbl');
+                                var visLbl = document.getElementById('pa-peg-vis-ppnpn-lbl');
+                                var syncVisLbl = function(){
+                                    if (visLbl && lblInp) visLbl.textContent = (lblInp.value || '').trim() || 'PPNPN';
+                                };
+                                if (lblInp) lblInp.addEventListener('input', syncVisLbl);
+                                document.querySelectorAll('.pa-peg-lbl-pre').forEach(function(b){
+                                    b.addEventListener('click', function(){
+                                        if (lblInp) {
+                                            lblInp.value = b.getAttribute('data-val') || 'PPNPN';
+                                            syncVisLbl();
+                                        }
+                                    });
+                                });
+                            })();
+                        </script>
                     </div>
                     <?php endif; ?>
 
@@ -5807,12 +5975,14 @@ function pa_sinova_render_admin_page(): void {
                                 </datalist>
                             </td></tr>
                             <tr><th id="pa-lbl-cat">Kategori / Ruang</th><td>
-                                <input type="text" id="pa-rec-cat-inp" name="rec_category" class="regular-text" maxlength="80" aria-labelledby="pa-lbl-cat" list="<?php echo esc_attr($formRecType === 'ghaib' ? 'pa-ghaib-cat-list' : ($formRecType === 'yurisdiksi' ? 'pa-yur-rad-list' : 'pa-peg-groups-list')); ?>" value="<?php echo esc_attr($formRecCat); ?>" placeholder="<?php echo $formRecType === 'pegawai' ? 'Pimpinan / Hakim / Kepaniteraan / Kesekretariatan / PPNPN' : ($formRecType === 'ghaib' ? 'Sidang I · Pasal 27 PP 9/1975' : ($formRecType === 'yurisdiksi' ? 'Radius I / Radius II / Radius III' : '')); ?>">
+                                <input type="text" id="pa-rec-cat-inp" name="rec_category" class="regular-text" maxlength="80" aria-labelledby="pa-lbl-cat" list="<?php echo esc_attr($formRecType === 'ghaib' ? 'pa-ghaib-cat-list' : ($formRecType === 'yurisdiksi' ? 'pa-yur-rad-list' : 'pa-peg-groups-list')); ?>" value="<?php echo esc_attr($formRecCat); ?>" placeholder="<?php echo $formRecType === 'pegawai' ? 'Pimpinan / Hakim / Kepaniteraan / Kesekretariatan / Fungsional / Pelaksana / PPNPN' : ($formRecType === 'ghaib' ? 'Sidang I · Pasal 27 PP 9/1975' : ($formRecType === 'yurisdiksi' ? 'Radius I / Radius II / Radius III' : '')); ?>">
                                 <datalist id="pa-peg-groups-list">
                                     <option value="Pimpinan"></option>
                                     <option value="Hakim"></option>
                                     <option value="Kepaniteraan"></option>
                                     <option value="Kesekretariatan"></option>
+                                    <option value="Fungsional"></option>
+                                    <option value="Pelaksana"></option>
                                     <option value="PPNPN"></option>
                                 </datalist>
                                 <datalist id="pa-ghaib-cat-list">

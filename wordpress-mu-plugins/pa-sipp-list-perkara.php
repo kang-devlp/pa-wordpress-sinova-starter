@@ -116,11 +116,73 @@ if (!function_exists('pa_sipp_list_perkara_format_id_date')) {
     }
 }
 
+if (!function_exists('pa_sipp_list_perkara_mask_parties')) {
+    /**
+     * Samarkan nama perseorangan para pihak menjadi inisial untuk menjaga privasi sesuai SK KMA 2-144/2022.
+     */
+    function pa_sipp_list_perkara_mask_parties(string $raw): string {
+        $s = trim((string) preg_replace('/[\x{00A0}\s]+/u', ' ', $raw));
+        if ($s === '' || $s === '—' || $s === '-') {
+            return $s;
+        }
+        $rolesPreserve = array(
+            'penggugat', 'tergugat', 'pemohon', 'termohon', 'pelawan', 'terlawan',
+            'pembanding', 'terbanding', 'pemerkasa', 'termohon eksekusi', 'turut',
+            'kuasa', 'pihak', 'wali', 'ahli', 'waris',
+        );
+        $connPreserve = array(
+            'bin', 'binti', 'bt', 'bn', 'alias', 'als', 'a.l.', 'dkk', 'cs', 'dan',
+            'yang', 'diwakili', 'oleh', 'cq', 'c.q', 'pt', 'cv', 'ud', 'pd', 'bank',
+            'koperasi', 'yayasan', 'bpr', 'bprs',
+        );
+        $parts = preg_split('/\s+/u', $s) ?: array();
+        $out   = array();
+        foreach ($parts as $tok) {
+            if ($tok === '·' || $tok === '/' || $tok === '-') {
+                $out[] = $tok;
+                continue;
+            }
+            if (substr($tok, -1) === ':') {
+                $out[] = $tok;
+                continue;
+            }
+            $numPrefix = '';
+            $body      = $tok;
+            if (preg_match('/^(\d+[.)])(.+)$/u', $tok, $nm)) {
+                $numPrefix = $nm[1];
+                $body      = $nm[2];
+            } elseif (preg_match('/^\d+[.)]?$/', $tok)) {
+                $out[] = $tok;
+                continue;
+            }
+            $lowClean = strtolower(rtrim($body, '.,;:()'));
+            if ($lowClean === '' || in_array($lowClean, $rolesPreserve, true) || in_array($lowClean, $connPreserve, true)) {
+                $out[] = $numPrefix . $body;
+                continue;
+            }
+            if (preg_match('/^([^A-Za-zÀ-ÖØ-öø-ÿ]*)([A-Za-zÀ-ÖØ-öø-ÿ])([A-Za-zÀ-ÖØ-öø-ÿ.\'-]*)(.*)$/u', $body, $wm)) {
+                $lead = $wm[1];
+                $ch   = $wm[2];
+                $rest = $wm[3];
+                $tail = $wm[4];
+                if ($rest === '' && mb_strlen($ch, 'UTF-8') === 1 && strpos($tail, '.') !== false) {
+                    $out[] = $numPrefix . $body;
+                } else {
+                    $out[] = $numPrefix . $lead . $ch . '***' . rtrim($tail, ',;');
+                }
+            } else {
+                $out[] = $tok;
+            }
+        }
+        return trim(implode(' ', $out));
+    }
+}
+
 if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
     /**
-     * Urai berkas Daftar Perkara dari ekspor LIPA 1 SIPP (.xls HTML / .xlsx / .csv) atau template Daftar Perkara.
+     * Urai berkas Daftar Perkara dari ekspor LIPA 1 SIPP (.xls HTML / .xlsx / .csv), cetak_form.xls, atau template Daftar Perkara.
      */
-    function pa_sipp_list_perkara_parse_spreadsheet(array $rows, int $limit = 300): array {
+    function pa_sipp_list_perkara_parse_spreadsheet(array $rows, int $limit = 300, bool $maskParties = true): array {
         if (empty($rows)) {
             return array('status' => 'error', 'format' => '', 'items' => array(), 'message' => 'Berkas daftar perkara kosong.');
         }
@@ -167,7 +229,7 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
                     $m['pp'] = (int) $ci;
                 } elseif (!isset($m['pihak']) && preg_match('/^(?:para\s*pihak|pihak|majelis\s*\/\s*info)$/', $h)) {
                     $m['pihak'] = (int) $ci;
-                } elseif (!isset($m['penerimaan']) && preg_match('/^(?:(?:tgl|tanggal)\.?\s*)?(?:penerimaan|pendaftaran|daftar|tanggal)$/', $h)) {
+                } elseif (!isset($m['penerimaan']) && preg_match('/^(?:(?:tgl|tanggal)\.?\s*)?(?:penerimaan|pendaftaran|daftar|register|registrasi|tanggal)$/', $h)) {
                     $m['penerimaan'] = (int) $ci;
                 } elseif (!isset($m['pmh']) && preg_match('/^(?:(?:tgl|tanggal)\.?\s*)?pmh$/', $h)) {
                     $m['pmh'] = (int) $ci;
@@ -179,7 +241,9 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
                     $m['diputus'] = (int) $ci;
                 } elseif (!isset($m['jenis_putusan']) && preg_match('/^(?:jenis\s*putusan|amar(?:\s*putusan)?)$/', $h)) {
                     $m['jenis_putusan'] = (int) $ci;
-                } elseif (!isset($m['status']) && preg_match('/^(?:status(?:\s*perkara)?|tahapan)$/', $h)) {
+                } elseif (!isset($m['tahapan']) && preg_match('/^tahapan(?:\s*perkara)?$/', $h)) {
+                    $m['tahapan'] = (int) $ci;
+                } elseif (!isset($m['status']) && preg_match('/^status(?:\s*perkara)?$/', $h)) {
                     $m['status'] = (int) $ci;
                 } elseif (!isset($m['lama']) && preg_match('/^(?:lama(?:\s*proses|\s*perkara)?|durasi)$/', $h)) {
                     $m['lama'] = (int) $ci;
@@ -235,7 +299,7 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
                 $dataStart = $ri + 2;
                 break;
             }
-            if (isset($m['penerimaan']) || isset($m['diputus']) || isset($m['status']) || isset($m['jenis_putusan'])) {
+            if (isset($m['penerimaan']) || isset($m['diputus']) || isset($m['status']) || isset($m['tahapan']) || isset($m['jenis_putusan'])) {
                 $headerIdx = $ri;
                 $colMap    = $m;
                 $dataStart = $ri + 1;
@@ -332,20 +396,24 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
             $dSidang1     = $parseDate('sidang1');
             $dPutus       = $parseDate('diputus');
             $jenisPutusan = $cellStr('jenis_putusan');
+            $tahapanExp   = $cellStr('tahapan');
             $statusExp    = $cellStr('status');
             $lamaExp      = $cellStr('lama');
             $belumDibagi  = $cellStr('belum_dibagi');
             $belumDiputus = $cellStr('belum_diputus');
             $ket          = $cellStr('keterangan');
             $detailRaw    = $cellStr('detail_url');
-            $detailUrl    = $detailRaw !== '' ? esc_url_raw($detailRaw, array('http', 'https')) : '';
+            $detailUrl    = ($detailRaw !== '' && preg_match('#^https?://#i', $detailRaw))
+                ? esc_url_raw($detailRaw, array('http', 'https'))
+                : '';
 
             if ($kode === '') {
                 $kode = (stripos($nomor, 'Pdt.P') !== false) ? 'Permohonan' : ((stripos($nomor, 'Pdt.G') !== false) ? 'Gugatan' : 'Perkara');
             }
 
             if ($pihakExp !== '') {
-                $pihak = $pihakExp;
+                $pihakRaw = $maskParties ? pa_sipp_list_perkara_mask_parties($pihakExp) : $pihakExp;
+                $pihak    = mb_substr($pihakRaw, 0, 180, 'UTF-8');
             } elseif ($majelis !== '') {
                 $majClean = trim((string) preg_replace('/(?<=[^\s])(Hakim\s+(?:Anggota|Ketua|Tunggal))/i', ' · $1', $majelis));
                 $majClean = trim((string) preg_replace('/[\x{00A0}\s]+/u', ' ', $majClean));
@@ -358,8 +426,12 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
                 $pihak = '—';
             }
 
-            if ($statusExp !== '') {
+            if ($statusExp !== '' && $tahapanExp !== '') {
+                $status = (stripos($statusExp, $tahapanExp) !== false) ? $statusExp : ($tahapanExp . ' — ' . $statusExp);
+            } elseif ($statusExp !== '') {
                 $status = $statusExp;
+            } elseif ($tahapanExp !== '') {
+                $status = $tahapanExp;
             } elseif ($dPutus['ymd'] !== '' || $dPutus['raw'] !== '' || $jenisPutusan !== '') {
                 $status = $jenisPutusan !== '' ? ('Putus — ' . $jenisPutusan) : 'Diputus';
             } elseif ($dSidang1['ymd'] !== '' || $dSidang1['raw'] !== '') {
@@ -423,7 +495,12 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
                 }
                 return strcmp($db, $da);
             }
-            return ((int) ($a['_seq'] ?? 0)) <=> ((int) ($b['_seq'] ?? 0));
+            $numA = preg_match('/^0*(\d+)\//', (string) ($a['nomor'] ?? ''), $ma) ? (int) $ma[1] : 0;
+            $numB = preg_match('/^0*(\d+)\//', (string) ($b['nomor'] ?? ''), $mb) ? (int) $mb[1] : 0;
+            if ($numA !== $numB) {
+                return $numB <=> $numA;
+            }
+            return ((int) ($b['_seq'] ?? 0)) <=> ((int) ($a['_seq'] ?? 0));
         });
 
         $totalValid = count($items);
@@ -433,7 +510,8 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
         }
         unset($it);
 
-        $fmtCode = $isLipa1 ? 'lipa1' : 'daftar_perkara';
+        $fmtCode = $isLipa1 ? 'lipa1' : (($hasPihak && isset($colMap['tahapan'])) ? 'cetak_form' : 'daftar_perkara');
+        $fmtLbl  = ($fmtCode === 'lipa1') ? 'Format LIPA 1' : (($fmtCode === 'cetak_form') ? 'Daftar Perkara SIPP' : 'Daftar Perkara');
         return array(
             'status'    => 'ok',
             'format'    => $fmtCode,
@@ -444,9 +522,10 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
             'total'     => $totalValid,
             'skipped'   => $skipped,
             'message'   => sprintf(
-                'Berhasil membaca %d perkara (%s%s).',
+                'Berhasil membaca %d perkara terbaru dari %d baris (%s%s).',
                 count($items),
-                $fmtCode === 'lipa1' ? 'Format LIPA 1' : 'Daftar Perkara',
+                $totalValid,
+                $fmtLbl,
                 $period !== '' ? (' · Periode ' . $period) : ''
             ),
         );
@@ -862,11 +941,12 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
         if ($slpHeading === '') {
             $slpHeading = (string) $a['title'];
         }
+        $srcFmt     = (string) ($data['source_format'] ?? '');
         $badgeLabel = $isLipaImport
-            ? ((($data['source_format'] ?? '') === 'lipa1') ? '● Data LIPA 1' : '● Impor Excel')
+            ? ($srcFmt === 'lipa1' ? '● Data LIPA 1' : ($srcFmt === 'cetak_form' ? '● Daftar Perkara SIPP' : '● Impor Excel'))
             : '● Live SIPP';
         $footSource = $isLipaImport
-            ? ('Sumber: ' . ((($data['source_format'] ?? '') === 'lipa1') ? 'Laporan Keadaan Perkara (LIPA 1)' : 'Data Perkara Resmi Satker')
+            ? ('Sumber: ' . ($srcFmt === 'lipa1' ? 'Laporan Keadaan Perkara (LIPA 1)' : ($srcFmt === 'cetak_form' ? 'Daftar Perkara SIPP (Impor Resmi)' : 'Data Perkara Resmi Satker'))
                 . (!empty($data['period']) ? (' · Periode ' . (string) $data['period']) : ''))
             : 'Sumber: Sistem Informasi Penelusuran Perkara (SIPP)';
         ?>
