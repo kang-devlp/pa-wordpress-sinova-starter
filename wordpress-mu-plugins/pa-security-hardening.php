@@ -232,12 +232,16 @@ add_action('wp_loaded', static function () {
             'Pendaftaran e-Court'       => 'e-court',
             'Direktori Putusan'         => 'direktori-putusan',
             'Panjar & Radius Biaya'     => 'biaya-proses-berperkara',
-            'Panggilan Ghaib'           => 'panggilan-ghaib',
             'Pengumuman Resmi'          => 'pengumuman-resmi',
             'Wilayah Yurisdiksi'        => 'wilayah-yurisdiksi',
             'Survei Pelayanan'          => 'survei-pelayanan',
             'Zona Integritas WBK/WBBM'  => 'zona-integritas',
         );
+        if (!function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg)) {
+            $services = array_slice($services, 0, 4, true)
+                + array('Panggilan Ghaib' => 'panggilan-ghaib')
+                + array_slice($services, 4, null, true);
+        }
         foreach ($services as $lbl => $sl) {
             echo '- [' . $lbl . '](' . esc_url_raw($resolve($sl)) . ")\n";
         }
@@ -570,11 +574,75 @@ add_filter('wp_handle_upload_prefilter', static function ($file) {
 });
 
 // Layer 3: Brute-Force Login Rate Limiter (5x gagal / 15 menit) + Dual-Mode Login CAPTCHA
-function pa_starter_login_turnstile(): ?array {
-    if (!function_exists('pa_sinova_get_settings')) return null;
-    $cfg = pa_sinova_get_settings();
-    if (!empty($cfg['turnstile_site_key']) && !empty($cfg['turnstile_secret_key'])) {
-        return array('site_key' => $cfg['turnstile_site_key'], 'secret_key' => $cfg['turnstile_secret_key']);
+function pa_starter_is_valid_turnstile_key(string $key): bool {
+    $k = trim($key);
+    if ($k === '') {
+        return false;
+    }
+    // Kunci resmi Cloudflare Turnstile diawali 0x4... (produksi) atau 1x/2x/3x... (kunci uji resmi Cloudflare).
+    return (bool) preg_match('/^[0-3]x[A-Za-z0-9_-]{18,128}$/', $k);
+}
+
+function pa_starter_turnstile_disabled(?bool $override = null): bool {
+    if ($override !== null) {
+        return $override;
+    }
+    return defined('PA_DISABLE_TURNSTILE') && PA_DISABLE_TURNSTILE;
+}
+
+function pa_starter_turnstile_config_status(?array $cfgOverride = null, ?bool $disableOverride = null): array {
+    if (pa_starter_turnstile_disabled($disableOverride)) {
+        return array(
+            'status'     => 'disabled',
+            'site_key'   => '',
+            'secret_key' => '',
+            'reason'     => 'Dinonaktifkan sementara melalui konstanta PA_DISABLE_TURNSTILE di wp-config.php.',
+        );
+    }
+    $cfg = is_array($cfgOverride)
+        ? $cfgOverride
+        : (function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array());
+    $siteKey   = trim((string) ($cfg['turnstile_site_key'] ?? ''));
+    $secretKey = trim((string) ($cfg['turnstile_secret_key'] ?? ''));
+    if ($siteKey === '' && $secretKey === '') {
+        return array('status' => 'off', 'site_key' => '', 'secret_key' => '', 'reason' => '');
+    }
+    if ($siteKey === '' || $secretKey === '') {
+        return array(
+            'status'     => 'invalid',
+            'site_key'   => '',
+            'secret_key' => '',
+            'reason'     => 'Turnstile Site Key dan Secret Key harus diisi keduanya (bukan hanya salah satu).',
+        );
+    }
+    if (!pa_starter_is_valid_turnstile_key($siteKey) || !pa_starter_is_valid_turnstile_key($secretKey)) {
+        return array(
+            'status'     => 'invalid',
+            'site_key'   => '',
+            'secret_key' => '',
+            'reason'     => 'Format Turnstile Site Key / Secret Key tidak valid (kemungkinan terisi autofill username/password browser). Kunci Cloudflare Turnstile harus berawalan 0x4... dan minimal 20 karakter.',
+        );
+    }
+    if (hash_equals($siteKey, $secretKey)) {
+        return array(
+            'status'     => 'invalid',
+            'site_key'   => '',
+            'secret_key' => '',
+            'reason'     => 'Turnstile Site Key dan Secret Key tidak boleh bernilai sama.',
+        );
+    }
+    return array(
+        'status'     => 'active',
+        'site_key'   => $siteKey,
+        'secret_key' => $secretKey,
+        'reason'     => '',
+    );
+}
+
+function pa_starter_login_turnstile(?array $cfgOverride = null, ?bool $disableOverride = null): ?array {
+    $st = pa_starter_turnstile_config_status($cfgOverride, $disableOverride);
+    if (($st['status'] ?? '') === 'active') {
+        return array('site_key' => $st['site_key'], 'secret_key' => $st['secret_key']);
     }
     return null;
 }
@@ -629,8 +697,14 @@ add_filter('authenticate', static function ($user) {
             'timeout' => 8,
             'body'    => array('secret' => $ts['secret_key'], 'response' => $resp),
         ));
-        if (is_wp_error($res) || empty(json_decode((string) wp_remote_retrieve_body($res), true)['success'])) {
-            pa_starter_security_log('login-turnstile-fail', sanitize_user((string) $_POST['log']));
+        $tsJson = !is_wp_error($res) ? json_decode((string) wp_remote_retrieve_body($res), true) : null;
+        if (is_wp_error($res) || !is_array($tsJson) || empty($tsJson['success'])) {
+            $tsErr = is_wp_error($res)
+                ? ('http:' . $res->get_error_code())
+                : (!empty($tsJson['error-codes']) && is_array($tsJson['error-codes'])
+                    ? implode(',', array_map('sanitize_key', array_slice($tsJson['error-codes'], 0, 3)))
+                    : 'verify-failed');
+            pa_starter_security_log('login-turnstile-fail', sanitize_user((string) $_POST['log']) . ' (' . $tsErr . ')');
             return $reject('pa_turnstile_failed', '<strong>Keamanan:</strong> Token Turnstile tidak valid.');
         }
         return $user;
@@ -1063,6 +1137,20 @@ add_action('admin_notices', static function () {
     if ($uid > 0 && (current_user_can('manage_options') || current_user_can('pa_access_sinova_hub')) && get_user_meta($uid, 'pa_totp_enabled', true) !== '1') {
         $secUrl = admin_url('admin.php?page=pa-sinova-starter&tab=security');
         echo '<div class="notice notice-warning"><p><strong>Kebijakan Keamanan:</strong> Akun Anda belum mengaktifkan Autentikasi Dua Faktor (MFA TOTP). <a href="' . esc_url($secUrl) . '">Aktifkan MFA sekarang →</a></p></div>';
+    }
+});
+
+add_action('admin_notices', static function () {
+    if (!current_user_can('manage_options') || !function_exists('pa_starter_turnstile_config_status')) {
+        return;
+    }
+    $tsSt = pa_starter_turnstile_config_status();
+    if (($tsSt['status'] ?? '') === 'invalid') {
+        $advUrl = admin_url('admin.php?page=pa-sinova-starter&tab=advanced');
+        echo '<div class="notice notice-warning"><p><strong>Peringatan Cloudflare Turnstile (PA SINOVA):</strong> '
+            . esc_html((string) ($tsSt['reason'] ?? 'Konfigurasi Turnstile tidak valid.'))
+            . ' Demi mencegah admin terkunci, halaman login sementara dialihkan otomatis ke <strong>CAPTCHA offline bawaan</strong>. '
+            . '<a href="' . esc_url($advUrl) . '"><strong>Bersihkan atau perbarui di Pengaturan Lanjutan (IT) →</strong></a></p></div>';
     }
 });
 

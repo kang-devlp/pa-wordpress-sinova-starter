@@ -207,10 +207,15 @@ define('PA_TURNSTILE_SITE_KEY', '0x4AAAAAA...');
 define('PA_TURNSTILE_SECRET_KEY', '0x4AAAAAA...');
 ```
 
-### 3.2 Perilaku Fallback Offline / Lokal
+### 3.2 Perilaku Fallback Offline / Lokal & Pemulihan Darurat
 
-- Jika **Turnstile Site Key** atau **Turnstile Secret Key** dikosongkan, halaman login secara otomatis menggunakan **CAPTCHA aritmetika bertanda tangan HMAC-SHA256 + field Honeypot tersembunyi** yang berjalan 100% di server sendiri tanpa koneksi ke `challenges.cloudflare.com`.
+- Jika **Turnstile Site Key** atau **Turnstile Secret Key** dikosongkan — atau jika format kunci yang tersimpan tidak valid (misalnya terisi otomatis oleh *password manager* browser, salah salin, atau kedua kunci bernilai sama) — halaman login secara otomatis menggunakan **CAPTCHA aritmetika bertanda tangan HMAC-SHA256 + field Honeypot tersembunyi** yang berjalan 100% di server sendiri tanpa koneksi ke `challenges.cloudflare.com`, sehingga admin tidak terkunci.
 - Mode CSP `strict` dan `compat` bawaan PA SINOVA sudah menyertakan `https://challenges.cloudflare.com` dalam direktif `script-src`, `connect-src`, dan `frame-src`, sehingga Turnstile bekerja lancar tanpa perlu melonggarkan CSP secara global.
+- Jika format kunci `0x4...` valid namun hostname belum didaftarkan di dashboard Cloudflare atau widget dihapus, admin dapat menonaktifkan Turnstile sementara melalui `wp-config.php`:
+
+```php
+define('PA_DISABLE_TURNSTILE', true); // Nonaktifkan sementara Cloudflare Turnstile (kembali ke CAPTCHA offline)
+```
 
 ---
 
@@ -242,10 +247,11 @@ Jika admin lupa slug atau terkunci dari TOTP MFA, pulihkan sementara melalui SFT
 ```php
 define('PA_DISABLE_CUSTOM_LOGIN', true); // Nonaktifkan sementara Custom Login Slug
 define('PA_DISABLE_CUSTOM_MFA', true);   // Nonaktifkan sementara TOTP MFA jika perangkat hilang
+define('PA_DISABLE_TURNSTILE', true);    // Nonaktifkan sementara Cloudflare Turnstile jika domain/sitekey bermasalah
 ```
 
 > [!WARNING]
-> Segera hapus kedua konstanta pemulihan darurat tersebut dari `wp-config.php` begitu admin berhasil masuk kembali dan memperbarui slug atau mengatur ulang MFA.
+> Segera hapus konstanta pemulihan darurat tersebut dari `wp-config.php` begitu admin berhasil masuk kembali dan memperbarui slug, Turnstile, atau mengatur ulang MFA.
 
 ---
 

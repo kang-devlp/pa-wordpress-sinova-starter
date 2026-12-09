@@ -401,4 +401,289 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $this->assertSame(0, preg_match("/sslverify['\"]?\s*=>\s*false/i", $sippSrc));
         $this->assertStringContainsString("'sslverify'   => true", $sippSrc);
     }
+
+    public function testTurnstileValidationFallbackAntiAutofillAndEmergencyBypass(): void {
+        // 1. Key format validator accepts Cloudflare 0x4... & official test keys, rejects autofill usernames/passwords
+        $this->assertTrue(pa_starter_is_valid_turnstile_key('0x4AAAAAAA_demoSiteKey12345'));
+        $this->assertTrue(pa_starter_is_valid_turnstile_key('1x00000000000000000000AA'));
+        $this->assertTrue(pa_starter_is_valid_turnstile_key('1x0000000000000000000000000000000AA'));
+        $this->assertFalse(pa_starter_is_valid_turnstile_key(''));
+        $this->assertFalse(pa_starter_is_valid_turnstile_key('admin'));
+        $this->assertFalse(pa_starter_is_valid_turnstile_key('operator@pa-satker.go.id'));
+        $this->assertFalse(pa_starter_is_valid_turnstile_key('MySecretPassword123!'));
+        $this->assertFalse(pa_starter_is_valid_turnstile_key('0x4short'));
+
+        // 2. Corrupted browser-autofilled keys MUST safely fall back to null (offline math CAPTCHA) instead of locking out admins
+        $autofillCfg = array('turnstile_site_key' => 'admin', 'turnstile_secret_key' => 'Sup3rS3cret!Pass');
+        $autofillSt  = pa_starter_turnstile_config_status($autofillCfg, false);
+        $this->assertSame('invalid', $autofillSt['status']);
+        $this->assertSame(null, pa_starter_login_turnstile($autofillCfg, false));
+
+        // Same key pasted into both fields must be rejected
+        $sameKeyCfg = array('turnstile_site_key' => '0x4AAAAAAA_sameKey12345678', 'turnstile_secret_key' => '0x4AAAAAAA_sameKey12345678');
+        $this->assertSame('invalid', pa_starter_turnstile_config_status($sameKeyCfg, false)['status']);
+        $this->assertSame(null, pa_starter_login_turnstile($sameKeyCfg, false));
+
+        // Only one key filled must be rejected
+        $halfCfg = array('turnstile_site_key' => '0x4AAAAAAA_validSiteKey123', 'turnstile_secret_key' => '');
+        $this->assertSame('invalid', pa_starter_turnstile_config_status($halfCfg, false)['status']);
+        $this->assertSame(null, pa_starter_login_turnstile($halfCfg, false));
+
+        // Valid distinct pair activates Turnstile, and PA_DISABLE_TURNSTILE override disables it cleanly
+        $validCfg = array('turnstile_site_key' => '0x4AAAAAAA_validSiteKey123', 'turnstile_secret_key' => '0x4AAAAAAA_validSecretKey987654');
+        $validRes = pa_starter_login_turnstile($validCfg, false);
+        $this->assertTrue(is_array($validRes));
+        $this->assertSame('0x4AAAAAAA_validSiteKey123', $validRes['site_key'] ?? '');
+        $this->assertSame('disabled', pa_starter_turnstile_config_status($validCfg, true)['status']);
+        $this->assertSame(null, pa_starter_login_turnstile($validCfg, true));
+
+        // 3. Admin Advanced IT form prevents browser autofill & never echoes raw Turnstile secret key into DOM
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringContainsString('name="turnstile_secret_key" class="regular-text" value=""', $admSrc);
+        $this->assertStringContainsString('autocomplete="new-password"', $admSrc);
+        $this->assertStringContainsString('data-lpignore="true"', $admSrc);
+        $this->assertStringContainsString('name="turnstile_clear"', $admSrc);
+        $this->assertStringNotContainsString('if ($socialFeedEnabled === \'1\' && function_exists(\'pa_portal_refresh_social_feeds\'))', $admSrc);
+    }
+
+    public function testSafeCrossVersionHomepageTemplateSwitchingAndRawHtmlPublicRead(): void {
+        $origOptions = $GLOBALS['pa_test_options'];
+        $origMemo    = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        try {
+            // 1. Public frontend read preserves admin-saved raw_html while write-time sanitization still requires unfiltered_html
+            $savedBlocks = array(
+                array(
+                    'id'      => 'blk_hero',
+                    'type'    => 'hero_slider',
+                    'title'   => 'Slider Utama',
+                    'x'       => 1,
+                    'y'       => 1,
+                    'w'       => 12,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array(
+                        'autoplay_sec' => 7,
+                        'slides'       => array(
+                            array(
+                                'image_url' => 'https://pa-contoh.go.id/wp-content/uploads/gedung.jpg',
+                                'kicker'    => 'SATKER CONTOH',
+                                'title'     => 'Slide Khusus Satker',
+                                'subtitle'  => 'Pelayanan Prima',
+                                'cta_label' => 'Jadwal Sidang',
+                                'link_url'  => '/agenda-jadwal-persidangan/',
+                            ),
+                        ),
+                    ),
+                ),
+                array(
+                    'id'      => 'blk_schedule',
+                    'type'    => 'schedule',
+                    'title'   => 'Jadwal Sidang',
+                    'x'       => 1,
+                    'y'       => 2,
+                    'w'       => 12,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array('embed_url' => 'https://sipp.pa-contoh.go.id/Slide_sidang', 'default_tab' => 'sipp', 'fit_mode' => '75'),
+                ),
+                array(
+                    'id'      => 'blk_services',
+                    'type'    => 'services',
+                    'title'   => 'Layanan Satker',
+                    'x'       => 1,
+                    'y'       => 3,
+                    'w'       => 12,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array(
+                        'services_style' => 'cards',
+                        'items'          => array(
+                            array('slug' => 'e-court', 'url' => 'https://ecourt.mahkamahagung.go.id/', 'badge' => 'Kustom', 'title' => 'Layanan Kustom Satker', 'tip' => 'Tip khusus', 'icon_key' => 'monitor', 'image_url' => '', 'new_tab' => true),
+                        ),
+                    ),
+                ),
+                array(
+                    'id'      => 'blk_custom_embed',
+                    'type'    => 'iframe_embed',
+                    'title'   => 'Antrean PTSP Online',
+                    'x'       => 1,
+                    'y'       => 4,
+                    'w'       => 12,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array('embed_url' => 'https://antrean.pa-contoh.go.id/display', 'height' => 420),
+                ),
+                array(
+                    'id'      => 'blk_custom_html',
+                    'type'    => 'custom',
+                    'title'   => 'Widget Kustom Admin',
+                    'x'       => 1,
+                    'y'       => 5,
+                    'w'       => 6,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array('body' => '<div class="pa-custom-box"><button type="button">Tes</button></div>', 'raw_html' => '1'),
+                ),
+            );
+
+            // Write-time sanitize with current_user_can('unfiltered_html') === false MUST NOT keep raw_html
+            $writeSan = pa_sinova_sanitize_home_blocks($savedBlocks, false);
+            $customWrite = array_values(array_filter($writeSan, static fn ($b) => ($b['id'] ?? '') === 'blk_custom_html'));
+            $this->assertTrue(empty($customWrite[0]['config']['raw_html']));
+
+            // Read-time get_home_blocks() MUST preserve already-saved raw_html for public visitors
+            update_option('pa_sinova_home_blocks', $savedBlocks, false);
+            $readBlocks = pa_sinova_get_home_blocks();
+            $customRead = array_values(array_filter($readBlocks, static fn ($b) => ($b['id'] ?? '') === 'blk_custom_html'));
+            $this->assertSame('1', (string) ($customRead[0]['config']['raw_html'] ?? ''));
+
+            // 2. Switching across Altair -> Sirius -> Baham -> Canopus preserves satker hero slides, SIPP URL, custom service items, & extra blocks
+            update_option('pa_sinova_starter_settings', array(
+                'navbar_style'        => 'classic',
+                'header_top_style'    => 'emerald',
+                'hero_layout'         => 'classic',
+                'services_style'      => 'cards',
+                'schedule_style'      => 'classic',
+                'active_theme_preset' => 'altair',
+            ), false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+
+            $resSirius = pa_sinova_apply_theme_preset('sirius');
+            $this->assertTrue((bool) ($resSirius['ok'] ?? false));
+            $afterSiriusCfg = pa_sinova_get_settings();
+            $this->assertSame('white_auto_dark', $afterSiriusCfg['header_top_style']);
+            $this->assertSame('clean_civic', $afterSiriusCfg['services_style']);
+            $this->assertSame('clean_feed', $afterSiriusCfg['schedule_style']);
+
+            $siriusBlocks = pa_sinova_get_home_blocks();
+            $heroFound = array_values(array_filter($siriusBlocks, static fn ($b) => ($b['type'] ?? '') === 'hero_slider'));
+            $schFound  = array_values(array_filter($siriusBlocks, static fn ($b) => ($b['type'] ?? '') === 'schedule'));
+            $svcFound  = array_values(array_filter($siriusBlocks, static fn ($b) => ($b['type'] ?? '') === 'services'));
+            $embFound  = array_values(array_filter($siriusBlocks, static fn ($b) => ($b['type'] ?? '') === 'iframe_embed'));
+            $custFound = array_values(array_filter($siriusBlocks, static fn ($b) => ($b['type'] ?? '') === 'custom'));
+
+            $this->assertSame('Slide Khusus Satker', $heroFound[0]['config']['slides'][0]['title'] ?? '');
+            $this->assertSame('https://sipp.pa-contoh.go.id/Slide_sidang', $schFound[0]['config']['embed_url'] ?? '');
+            $this->assertSame('clean_feed', $schFound[0]['config']['schedule_style'] ?? '');
+            $this->assertSame('Layanan Kustom Satker', $svcFound[0]['config']['items'][0]['title'] ?? '');
+            $this->assertSame('clean_civic', $svcFound[0]['config']['services_style'] ?? '');
+            $this->assertCount(1, $embFound, 'Satker custom iframe_embed block must survive preset switches.');
+            $this->assertSame('https://antrean.pa-contoh.go.id/display', $embFound[0]['config']['embed_url'] ?? '');
+            $this->assertCount(1, $custFound, 'Satker custom HTML block must survive preset switches.');
+            $this->assertSame('1', (string) ($custFound[0]['config']['raw_html'] ?? ''));
+
+            // 3. Switch again to Canopus, then verify multi-step history & full visual+blocks restore back to Altair
+            $resCan = pa_sinova_apply_theme_preset('canopus');
+            $this->assertTrue((bool) ($resCan['ok'] ?? false));
+            $this->assertSame('ma_centered', pa_sinova_get_settings()['navbar_style']);
+            $this->assertSame('emerald', pa_sinova_get_settings()['header_top_style']);
+
+            $hist = pa_sinova_get_theme_history();
+            $this->assertGreaterThan(1, count($hist), 'Rolling theme history must keep multiple previous snapshots.');
+
+            // Restore latest backup (Sirius state — both visual & blocks!)
+            $resUndo = pa_sinova_restore_theme_backup(null);
+            $this->assertTrue((bool) ($resUndo['ok'] ?? false));
+            $this->assertTrue((bool) ($resUndo['visual_restored'] ?? false));
+            $this->assertSame('sirius', pa_sinova_get_settings()['active_theme_preset']);
+            $this->assertSame('white_auto_dark', pa_sinova_get_settings()['header_top_style']);
+
+            // Restore earlier Altair entry from history
+            $altairEntry = null;
+            foreach (pa_sinova_get_theme_history() as $hi) {
+                if (($hi['preset'] ?? '') === 'altair') {
+                    $altairEntry = $hi;
+                    break;
+                }
+            }
+            $this->assertTrue(is_array($altairEntry), 'Altair snapshot must remain recoverable in theme history.');
+            $resAltRestore = pa_sinova_restore_theme_backup((string) ($altairEntry['id'] ?? ''));
+            $this->assertTrue((bool) ($resAltRestore['ok'] ?? false));
+            $this->assertSame('altair', pa_sinova_get_settings()['active_theme_preset']);
+            $this->assertSame('classic', pa_sinova_get_settings()['hero_layout']);
+            $this->assertSame('emerald', pa_sinova_get_settings()['header_top_style']);
+
+            // 4. Legacy v2.x/v3.0 blocks-only backup restores cleanly without errors
+            update_option('pa_sinova_home_blocks_backup', array(
+                'saved_at' => '01/11/2026 10:00 WIB',
+                'blocks'   => array(
+                    array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Hero Lama', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
+                ),
+            ), false);
+            $resLeg = pa_sinova_restore_theme_backup(null);
+            $this->assertTrue((bool) ($resLeg['ok'] ?? false));
+            $this->assertFalse((bool) ($resLeg['visual_restored'] ?? true));
+            $this->assertSame('Hero Lama', pa_sinova_get_home_blocks()[0]['title'] ?? '');
+
+            // 5. Switching Sirius service items to cards/emerald_band/civic_ledger renders distinct icons (no star fallback)
+            $siriusAsCards = pa_sinova_render_home_block_item(
+                array('type' => 'services', 'title' => 'Layanan', 'w' => 12, 'config' => array('services_style' => 'cards', 'items' => pa_sinova_sirius_default_service_items())),
+                pa_sinova_get_settings()
+            );
+            $this->assertStringNotContainsString('polygon points="12 2 15.09 8.26', $siriusAsCards);
+        } finally {
+            $GLOBALS['pa_test_options']       = $origOptions;
+            $GLOBALS['pa_sinova_settings_memo'] = $origMemo;
+        }
+    }
+
+    public function testSatkerFeedbackFixesAndPtaOptions(): void {
+        if (!function_exists('pa_portal_resolve_announcement_tabs')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+        if (!function_exists('pa_sinova_render_home_block_item')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php';
+        }
+
+        // 1. PA Mimika fix: pa_sinova_timezone_info accepts string or array defensively, and admin no longer passes $cfg array
+        $tzStr = pa_sinova_timezone_info('WIT');
+        $tzArr = pa_sinova_timezone_info(array('timezone_zone' => 'WIT'));
+        $this->assertSame('Asia/Jayapura', $tzStr['tz']);
+        $this->assertSame('Asia/Jayapura', $tzArr['tz']);
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringNotContainsString('pa_sinova_timezone_info($cfg)', $admSrc);
+
+        // 2. Panggilan Ghaib & Pengumuman PTA toggles
+        $this->assertTrue(pa_sinova_is_ghaib_enabled(array('enable_panggilan_ghaib' => '1')));
+        $this->assertFalse(pa_sinova_is_ghaib_enabled(array('enable_panggilan_ghaib' => '0')));
+        $this->assertTrue(pa_sinova_is_pta_announcements_enabled(array('enable_pta_announcements' => '1', 'rss_pta_url' => 'https://pta-contoh.go.id/feed')));
+        $this->assertFalse(pa_sinova_is_pta_announcements_enabled(array('enable_pta_announcements' => '0', 'rss_pta_url' => 'https://pta-contoh.go.id/feed')));
+        $this->assertFalse(pa_sinova_is_pta_announcements_enabled(array('enable_pta_announcements' => '1', 'rss_pta_url' => '')));
+
+        $resNoGhaibNoPta = pa_portal_resolve_announcement_tabs(
+            array(
+                'satker'  => array(array('title' => 'Pengumuman 1')),
+                'ghaib'   => array(array('title' => 'Ghaib 1')),
+                'ma'      => array(array('title' => 'MA 1')),
+                'badilag' => array(array('title' => 'Badilag 1')),
+                'pta'     => array(array('title' => 'PTA 1')),
+            ),
+            'satker,ghaib,ma,badilag,pta',
+            'ghaib',
+            array('pta_label' => 'PTA Sulteng', 'pta_enabled' => false, 'pta_disabled' => true, 'ghaib_enabled' => false)
+        );
+        $keysNoGhaib = array_column($resNoGhaibNoPta['tabs'], 'key');
+        $this->assertSame(array('satker', 'ma', 'badilag'), $keysNoGhaib);
+        $this->assertSame('satker', $resNoGhaibNoPta['active_key']);
+
+        $svcNoGhaibHtml = pa_sinova_render_home_block_item(
+            array('type' => 'services', 'title' => 'Layanan', 'w' => 12, 'config' => array('services_style' => 'cards')),
+            array_merge(pa_sinova_get_settings(), array('enable_panggilan_ghaib' => '0'))
+        );
+        $this->assertStringNotContainsString('panggilan-ghaib', $svcNoGhaibHtml);
+
+        // 3. Stats widget style sanitization (compact vs wide_chart vs auto)
+        $sanStats = pa_sinova_sanitize_home_blocks(array(
+            array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Statistik', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('stats_style' => 'compact')),
+        ));
+        $this->assertSame('compact', $sanStats[0]['config']['stats_style'] ?? '');
+
+        // 4. PA Luwuk fixes: image media filter + quick upload + Custom Satker restore button + Popup poster picker
+        $this->assertStringContainsString('pa-quick-upload-btn', $admSrc);
+        $this->assertStringContainsString('pa-quick-upload-input', $admSrc);
+        $this->assertStringContainsString('library: { type: key }', $admSrc);
+        $this->assertStringContainsString('Pulihkan Potret', $admSrc);
+        $this->assertStringContainsString('pa-ed-stats-style', $admSrc);
+        $this->assertStringContainsString('pa-set-popup-img', $admSrc);
+    }
 }

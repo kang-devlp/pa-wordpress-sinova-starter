@@ -2310,7 +2310,12 @@ function pa_sinova_wp_compliance_report(): array {
         $pts    = 0;
         $note   = 'Belum ada halaman atau dokumen.';
 
-        if (strpos($mode, 'mod:') === 0) {
+        if ($slug === 'panggilan-ghaib' && function_exists('pa_sinova_is_ghaib_enabled') && !pa_sinova_is_ghaib_enabled($cfg)) {
+            $status  = 'lengkap';
+            $pts     = 10;
+            $note    = 'Fitur Panggilan Ghaib dinonaktifkan pada pengaturan Satker (Mode PTA / non-ghaib).';
+            $editUrl = admin_url('admin.php?page=pa-sinova-starter&tab=settings');
+        } elseif (strpos($mode, 'mod:') === 0) {
             $st      = $docStats[$slug] ?? array('total' => 0, 'years' => array());
             $tot     = (int) ($st['total'] ?? 0);
             $yrCount = count((array) ($st['years'] ?? array()));

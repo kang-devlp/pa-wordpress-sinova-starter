@@ -96,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.2.2', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.2.3', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.2.2'));
-        $this->assertSame('v3.2.2 — Canopus', pa_sinova_format_version_label('3.2.2'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.2.3'));
+        $this->assertSame('v3.2.3 — Canopus', pa_sinova_format_version_label('3.2.3'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261209-1', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261209-2', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -704,7 +704,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
             $this->assertTrue(pa_starter_is_blocked_ai_bot($botUa), "Expected bot block for {$botUa}");
         }
         $this->assertFalse(pa_starter_is_blocked_ai_bot('Googlebot/2.1'));
-        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.2.2'));
+        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.2.3'));
 
         // 4. Lazy ACO float image & conservative speculationrules
         $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');

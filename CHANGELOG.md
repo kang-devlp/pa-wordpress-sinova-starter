@@ -8,8 +8,18 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.2.2`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Recovery |
+| **`v3.0 – v3.2.3`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Recovery |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.2.3] — Canopus (`build 20261209-2`) · Hotfix Tab Pengaturan, Opsi PTA/Panggilan Ghaib, Upload Cepat & Pemulihan Custom Satker
+
+### Diperbaiki & Ditambahkan
+- **Hotfix Tab Identitas Satker & Footer Tidak Bisa Diklik (`admin/pa-sinova-hub-admin.php`, `00-pa-sinova-config.php`):** Memperbaiki fatal `TypeError` pada pemanggilan `pa_sinova_timezone_info($cfg)` di Tab 3 (*Integrasi & Medsos*) saat Feed Media Sosial memiliki konten aktif yang sebelumnya memotong HTML sebelum skrip pemindah tab dieksekusi, sekaligus memperkuat `pa_sinova_timezone_info()` agar menerima `string|array|null` secara defensif.
+- **Opsi Hide/Remove Panggilan Ghaib (Mode PTA) & Toggle Pengumuman PTA (`00-pa-sinova-config.php`, `pa-official-feeds-and-data.php`, `pa-ui-performance-a11y.php`, `pa-sinova-hub.php`, `pa-security-hardening.php`, `admin/pa-sinova-hub-admin.php`):** Menambahkan pengaturan `enable_panggilan_ghaib` (menyembunyikan otomatis menu navigasi publik, pintasan layanan, tab/panel pengumuman, tautan jadwal/ticker, menu Kepaniteraan admin, pencarian cepat, serta menyesuaikan kriteria kepatuhan `B2.4` untuk PTA, plus opsi hapus permanen item menu) dan pengaturan `enable_pta_announcements` untuk menampilkan/menghilangkan Pengumuman PTA Wilayah tanpa menghapus URL RSS-nya.
+- **Perbaikan Upload Logo & Favicon + Unggah Cepat + Tombol Pilih Poster Popup (`admin/pa-sinova-hub-admin.php`):** Memperbaiki `paOpenMediaPicker` agar me-reuse frame `wp.media`, menyetel `library: { type: 'image' }`, dan membatasi filter Plupload ke berkas gambar agar dialog Windows Explorer tidak hang pada `All Files`; menambahkan tombol **Unggah Cepat** native (`async-upload.php`) untuk Logo & Favicon serta tombol **Pilih Poster** pada Popup Pengumuman Beranda.
+- **Pemulihan Potret `Opsi E · Custom Satker` & Opsi Gaya Statistik Perkara (`admin/pa-sinova-hub-admin.php`, `pa-official-feeds-and-data.php`, `pa-ui-performance-a11y.php`, `00-pa-sinova-config.php`):** Memperbaiki kartu **Opsi E · Custom Satker** agar mendeteksi perbedaan terhadap potret tersimpan dan tetap memunculkan tombol **↺ Pulihkan Potret** meski berstatus `custom` (+ konfirmasi sebelum menimpa potret), serta menambahkan opsi **`stats_style`** (*Otomatis*, *Kartu Ringkas Klasik v3.1*, atau *Grafik Batang & Garis Lebar v3.2*) pada blok Statistik Perkara.
 
 ---
 

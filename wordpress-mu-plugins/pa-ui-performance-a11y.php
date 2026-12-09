@@ -1037,6 +1037,7 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
     $tzIdSched   = $tzInfoSched['tz'] ?? 'Asia/Jakarta';
     $hearingHrs  = trim((string) ($cfg['hearing_hours'] ?? ('Senin–Kamis 09.00 ' . $tzZoneSched . ' s.d. selesai')));
     $agendaUrl   = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('agenda-jadwal-persidangan') : home_url('/agenda-jadwal-persidangan/');
+    $ghaibOn     = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
     $ghaibUrl    = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
     $heading     = trim((string) $cfgAtts['title']) ?: 'Jadwal Sidang';
     $fitModeReq  = sanitize_key((string) ($cfgAtts['fit_mode'] ?? 'auto'));
@@ -1186,7 +1187,7 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
                         <?php endif; ?>
                         <a class="pa-sipp-btn-open" href="<?php echo esc_url($embedUrl); ?>" target="_blank" rel="noopener noreferrer">Layar Penuh &#8599;</a>
                     <?php else : ?>
-                        <a class="pa-sipp-btn-sec" href="<?php echo esc_url($ghaibUrl); ?>">Panggilan Ghaib</a>
+                        <?php if ($ghaibOn) : ?><a class="pa-sipp-btn-sec" href="<?php echo esc_url($ghaibUrl); ?>">Panggilan Ghaib</a><?php endif; ?>
                         <a class="pa-sipp-btn-open" href="<?php echo esc_url($agendaUrl); ?>">Lihat Semua Jadwal →</a>
                     <?php endif; ?>
                 </div>
@@ -1262,8 +1263,10 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
                 <span>Sumber resmi: <strong><?php echo esc_html($satker); ?></strong> · Persidangan terbuka untuk umum sesuai ketentuan peradilan.</span>
                 <div class="pa-sched-foot-links">
                     <a href="<?php echo esc_url($agendaUrl); ?>">Halaman Jadwal Sidang</a>
-                    <span aria-hidden="true">·</span>
-                    <a href="<?php echo esc_url($ghaibUrl); ?>">Panggilan Ghaib</a>
+                    <?php if ($ghaibOn) : ?>
+                        <span aria-hidden="true">·</span>
+                        <a href="<?php echo esc_url($ghaibUrl); ?>">Panggilan Ghaib</a>
+                    <?php endif; ?>
                     <?php if ($sippPortal !== '' && stripos($sippPortal, 'pa-contoh') === false) : ?>
                         <span aria-hidden="true">·</span>
                         <a href="<?php echo esc_url($sippPortal); ?>" target="_blank" rel="noopener noreferrer">Portal SIPP &#8599;</a>
@@ -1440,6 +1443,13 @@ function pa_sinova_render_services_judicial_registry(array $svcItems, array $cfg
         );
     };
 
+    $ghaibRegOn = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+    $infoPubItems = array();
+    if ($ghaibRegOn) {
+        $infoPubItems[] = $mkRow('panggilan-ghaib', 'Panggilan Ghaib', 'Pengumuman panggilan sidang bagi pihak yang tidak diketahui alamatnya.', 'ghaib');
+    }
+    $infoPubItems[] = $mkRow('akses-informasi', 'PPID & Pengaduan', 'Permohonan informasi publik dan penyampaian pengaduan masyarakat.', 'ppid');
+
     $groups = array(
         array(
             'label' => 'Perkara Elektronik',
@@ -1458,10 +1468,7 @@ function pa_sinova_render_services_judicial_registry(array $svcItems, array $cfg
         ),
         array(
             'label' => 'Informasi Publik',
-            'items' => array(
-                $mkRow('panggilan-ghaib', 'Panggilan Ghaib', 'Pengumuman panggilan sidang bagi pihak yang tidak diketahui alamatnya.', 'ghaib'),
-                $mkRow('akses-informasi', 'PPID & Pengaduan', 'Permohonan informasi publik dan penyampaian pengaduan masyarakat.', 'ppid'),
-            ),
+            'items' => $infoPubItems,
         ),
     );
 
@@ -1568,14 +1575,22 @@ function pa_sinova_render_services_civic_ledger(array $svcItems, string $title, 
         ? 'Akses layanan peradilan dengan mudah, cepat, dan transparan.'
         : $svcSub;
     $iconMap  = array(
-        'calendar' => 'courthouse',
-        'monitor'  => 'ecourt',
-        'book'     => 'putusan',
-        'check'    => 'prosedur',
-        'coin'     => 'panjar',
-        'bell'     => 'ghaib',
-        'users'    => 'prodeo',
-        'message'  => 'ppid',
+        'calendar'      => 'courthouse',
+        'monitor'       => 'ecourt',
+        'book'          => 'putusan',
+        'check'         => 'prosedur',
+        'coin'          => 'panjar',
+        'bell'          => 'ghaib',
+        'users'         => 'prodeo',
+        'message'       => 'ppid',
+        'bar_chart'     => 'courthouse',
+        'search_doc'    => 'courthouse',
+        'ecourt_screen' => 'ecourt',
+        'gavel_doc'     => 'putusan',
+        'banknote_coin' => 'panjar',
+        'checklist_doc' => 'prosedur',
+        'eac_badge'     => 'prodeo',
+        'siwas_badge'   => 'ppid',
     );
     ob_start();
     ?>
@@ -1820,6 +1835,7 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
     }
     $heroCap = trim((string) ($cfg['hero_photo_caption'] ?? ''));
     $hSlides = array();
+    $homeHostLower = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
     if (!empty($bCfgH['slides']) && is_array($bCfgH['slides'])) {
         foreach ($bCfgH['slides'] as $sl) {
             if (!is_array($sl)) {
@@ -1829,10 +1845,22 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
             if ($sImg === '') {
                 continue;
             }
+            $rawLnk = trim((string) ($sl['link_url'] ?? ''));
+            $cleanLnk = function_exists('pa_sinova_sanitize_hero_slide_link')
+                ? pa_sinova_sanitize_hero_slide_link($rawLnk)
+                : esc_url_raw($rawLnk, array('http', 'https'));
+            $isExtLnk = false;
+            if ($cleanLnk !== '' && strpos($cleanLnk, '/') === 0) {
+                $cleanLnk = home_url($cleanLnk);
+            } elseif ($cleanLnk !== '') {
+                $lnkHost  = strtolower((string) parse_url($cleanLnk, PHP_URL_HOST));
+                $isExtLnk = ($lnkHost !== '' && $homeHostLower !== '' && $lnkHost !== $homeHostLower);
+            }
             $hSlides[] = array(
                 'image_url' => $sImg,
                 'title'     => trim((string) ($sl['title'] ?? '')),
-                'link_url'  => esc_url_raw(trim((string) ($sl['link_url'] ?? '')), array('http', 'https')),
+                'link_url'  => $cleanLnk,
+                'is_ext'    => $isExtLnk,
             );
         }
     }
@@ -1860,7 +1888,7 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
                                 $hsAlt = $hs['title'] !== '' ? $hs['title'] : ('Gedung ' . $satker);
                             ?>
                                 <figure class="pa-hsp-slide<?php echo $hsIdx === 0 ? ' is-active' : ''; ?>" data-hs-slide="<?php echo (int) $hsIdx; ?>" <?php echo $hsIdx > 0 ? 'hidden' : ''; ?>>
-                                    <?php if ($hs['link_url'] !== '') : ?><a href="<?php echo esc_url($hs['link_url']); ?>" target="_blank" rel="noopener noreferrer"><?php endif; ?>
+                                    <?php if ($hs['link_url'] !== '') : ?><a href="<?php echo esc_url($hs['link_url']); ?>"<?php echo !empty($hs['is_ext']) ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php endif; ?>
                                     <img src="<?php echo esc_url(pa_sinova_optimize_local_image_url($hs['image_url'], 960, 80)); ?>" alt="<?php echo esc_attr($hsAlt); ?>" width="640" height="400" <?php echo $hsIdx === 0 ? 'fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"'; ?>>
                                     <?php if ($hs['link_url'] !== '') : ?></a><?php endif; ?>
                                     <span class="pa-hero-media-badge">WBK / WBBM · KIP</span>
@@ -1888,10 +1916,11 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
                     $singleImg = pa_sinova_optimize_local_image_url($singleImg, 960, 80);
                     $singleCap = (count($hSlides) === 1 && $hSlides[0]['title'] !== '') ? $hSlides[0]['title'] : $heroCap;
                     $singleLnk = count($hSlides) === 1 ? $hSlides[0]['link_url'] : '';
+                    $singleExt = count($hSlides) === 1 && !empty($hSlides[0]['is_ext']);
                 ?>
                     <figure class="pa-hero-split-media">
                         <div class="pa-hero-media-frame">
-                            <?php if ($singleLnk !== '') : ?><a href="<?php echo esc_url($singleLnk); ?>" target="_blank" rel="noopener noreferrer"><?php endif; ?>
+                            <?php if ($singleLnk !== '') : ?><a href="<?php echo esc_url($singleLnk); ?>"<?php echo $singleExt ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php endif; ?>
                             <img src="<?php echo esc_url($singleImg); ?>" alt="<?php echo esc_attr('Gedung ' . $satker); ?>" width="640" height="400" fetchpriority="high" decoding="async">
                             <?php if ($singleLnk !== '') : ?></a><?php endif; ?>
                             <span class="pa-hero-media-badge">WBK / WBBM · KIP</span>
@@ -1959,15 +1988,23 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     if ($type === 'services') {
         $svcSub   = trim((string) ($bCfg['subtitle'] ?? 'Akses langsung layanan elektronik, informasi berperkara, dan transparansi')) ?: 'Akses langsung layanan elektronik, informasi berperkara, dan transparansi';
         $svgIcons = array(
-            'calendar' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
-            'monitor'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
-            'book'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
-            'check'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2.5 2.5 0 0 1 2-2h11"/></svg>',
-            'coin'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M8 10h8M8 14h8"/></svg>',
-            'bell'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
-            'users'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>',
-            'message'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
-            'star'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+            'calendar'      => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+            'monitor'       => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+            'book'          => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+            'check'         => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2.5 2.5 0 0 1 2-2h11"/></svg>',
+            'coin'          => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M8 10h8M8 14h8"/></svg>',
+            'bell'          => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+            'users'         => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>',
+            'message'       => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+            'bar_chart'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+            'search_doc'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>',
+            'ecourt_screen' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+            'gavel_doc'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4l6 6-4 4-6-6 4-4z"/><path d="M4 20l7-7M10 14l4 4M2 20h10"/></svg>',
+            'banknote_coin' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M8 10h8M8 14h8"/></svg>',
+            'checklist_doc' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2.5 2.5 0 0 1 2-2h11"/></svg>',
+            'eac_badge'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/></svg>',
+            'siwas_badge'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4M12 16h.01"/></svg>',
+            'star'          => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
         );
         $svcItems = (!empty($bCfg['items']) && is_array($bCfg['items'])) ? $bCfg['items'] : array();
         if (empty($svcItems)) {
@@ -1981,6 +2018,16 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                 array('slug' => 'biaya-prodeo', 'badge' => 'Bantuan Hukum', 'title' => 'Prodeo & Posbakum', 'tip' => 'Pembebasan biaya & bantuan hukum', 'icon_key' => 'users'),
                 array('slug' => 'akses-informasi', 'badge' => 'Layanan Publik', 'title' => 'PPID & Pengaduan', 'tip' => 'Layanan informasi publik & pengaduan', 'icon_key' => 'message'),
             );
+        }
+        if (function_exists('pa_sinova_is_ghaib_enabled') && !pa_sinova_is_ghaib_enabled($cfg)) {
+            $svcItems = array_values(array_filter($svcItems, static function ($it) {
+                if (!is_array($it)) {
+                    return false;
+                }
+                $sl = sanitize_key((string) ($it['slug'] ?? ''));
+                $lu = strtolower(trim((string) ($it['url'] ?? '')));
+                return $sl !== 'panggilan-ghaib' && strpos($lu, '/panggilan-ghaib') === false;
+            }));
         }
         $svcStyleRaw    = (string) (!empty($bCfg['services_style']) ? $bCfg['services_style'] : ($cfg['services_style'] ?? 'cards'));
         $validSvcStyles = function_exists('pa_sinova_services_style_catalog')
@@ -2053,7 +2100,8 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     }
 
     if ($type === 'stats') {
-        return function_exists('pa_portal_render_stats_widget') ? pa_portal_render_stats_widget($title ?: 'Statistik Perkara', $w) : '';
+        $stStyle = !empty($bCfg['stats_style']) ? (string) $bCfg['stats_style'] : 'auto';
+        return function_exists('pa_portal_render_stats_widget') ? pa_portal_render_stats_widget($title ?: 'Statistik Perkara', $w, $stStyle) : '';
     }
 
     if ($type === 'statistik_pegawai') {
@@ -2066,7 +2114,11 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         $tabOrd  = (string) ($bCfg['tab_order'] ?? ($cfg['announcements_tab_order'] ?? ''));
         $annOpts = array('default_tab' => $defTab, 'tab_order' => $tabOrd);
         if ($w <= 6 && function_exists('pa_portal_render_announcements_compact')) {
-            return pa_portal_render_announcements_compact($title ?: 'Pengumuman & Panggilan Ghaib', $lim, $annOpts);
+            $ghaibOnAnn = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+            $annHeading = ($title !== '' && ($ghaibOnAnn || $title !== 'Pengumuman & Panggilan Ghaib'))
+                ? $title
+                : ($ghaibOnAnn ? 'Pengumuman & Panggilan Ghaib' : 'Pengumuman Resmi');
+            return pa_portal_render_announcements_compact($annHeading, $lim, $annOpts);
         }
         return pa_ui_safe_shortcode('pa_official_announcements', '[pa_official_announcements limit="' . $lim . '" default_tab="' . esc_attr($defTab) . '" tab_order="' . esc_attr($tabOrd) . '"]');
     }
@@ -2542,7 +2594,11 @@ function pa_sinova_render_beranda(): string {
     $tickerTxt = trim((string) ($cfg['home_ticker_text'] ?? ''));
     $tickLen   = function_exists('mb_strlen') ? mb_strlen($tickerTxt, 'UTF-8') : strlen($tickerTxt);
     $tickDur   = max(18, min(65, (int) round(max(40, $tickLen) * 0.24)));
-    $ghaibUrl  = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
+    $ghaibOn   = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+    $tickerLinkUrl = function_exists('pa_sinova_resolve_page_url')
+        ? pa_sinova_resolve_page_url($ghaibOn ? 'panggilan-ghaib' : 'pengumuman-resmi')
+        : home_url($ghaibOn ? '/panggilan-ghaib/' : '/pengumuman-resmi/');
+    $tickerLinkLbl = $ghaibOn ? 'Panggilan Ghaib →' : 'Pengumuman →';
 
     $slots              = array();
     $hasSocialFeedBlock = false;
@@ -2602,7 +2658,7 @@ function pa_sinova_render_beranda(): string {
                 </div>
             </div>
             <button type="button" class="pa-ticker-ctrl" aria-pressed="false" aria-label="Jeda teks berjalan" title="Jeda / Jalankan teks berjalan">⏸</button>
-            <a class="pa-ticker-link" href="<?php echo esc_url($ghaibUrl); ?>">Panggilan Ghaib →</a>
+            <a class="pa-ticker-link" href="<?php echo esc_url($tickerLinkUrl); ?>"><?php echo esc_html($tickerLinkLbl); ?></a>
         </div>
         <?php endif; ?>
 
@@ -10586,7 +10642,7 @@ html[data-pa-theme="dark"] .pa-promo-body p { color: #cbd5e1; }
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.2') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.3') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -13668,7 +13724,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.2') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.3') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';

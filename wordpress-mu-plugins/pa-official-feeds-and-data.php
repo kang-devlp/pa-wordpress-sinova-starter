@@ -163,7 +163,7 @@ function pa_portal_ssrf_safe_post(string $url, array $postBody = array(), array 
         'redirection'         => 0,
         'sslverify'           => true,
         'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.2'),
+        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.3'),
         'body'                => $postBody,
     );
     if (!empty($headers)) {
@@ -413,7 +413,8 @@ function pa_portal_refresh_official_feeds(): array {
     $cfg        = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $maUrl      = trim((string) ($cfg['rss_ma_url'] ?? 'https://kepaniteraan.mahkamahagung.go.id/?format=feed&type=rss'));
     $badilagUrl = trim((string) ($cfg['rss_badilag_url'] ?? 'https://badilag.mahkamahagung.go.id/pengumuman-elektronik?format=feed&type=rss'));
-    $ptaUrl     = trim((string) ($cfg['rss_pta_url'] ?? ''));
+    $ptaAllowed = function_exists('pa_sinova_is_pta_announcements_enabled') ? pa_sinova_is_pta_announcements_enabled($cfg) : (trim((string) ($cfg['rss_pta_url'] ?? '')) !== '');
+    $ptaUrl     = $ptaAllowed ? trim((string) ($cfg['rss_pta_url'] ?? '')) : '';
     $ptaLabel   = trim((string) ($cfg['rss_pta_label'] ?? 'PTA')) ?: 'PTA';
 
     $prev = get_option('pa_official_feeds_cache', array());
@@ -498,9 +499,10 @@ function pa_portal_refresh_official_feeds(): array {
 add_action('pa_official_feeds_cron_refresh', 'pa_portal_refresh_official_feeds');
 
 function pa_portal_get_official_feeds(bool $allowSyncIfEmpty = false): array {
-    $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
-    $ptaUrl   = trim((string) ($cfg['rss_pta_url'] ?? ''));
-    $ptaLabel = trim((string) ($cfg['rss_pta_label'] ?? 'PTA')) ?: 'PTA';
+    $cfg        = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $ptaAllowed = function_exists('pa_sinova_is_pta_announcements_enabled') ? pa_sinova_is_pta_announcements_enabled($cfg) : (trim((string) ($cfg['rss_pta_url'] ?? '')) !== '');
+    $ptaUrl     = $ptaAllowed ? trim((string) ($cfg['rss_pta_url'] ?? '')) : '';
+    $ptaLabel   = trim((string) ($cfg['rss_pta_label'] ?? 'PTA')) ?: 'PTA';
     $cache    = get_option('pa_official_feeds_cache', array());
     if (!is_array($cache)) {
         $cache = array();
@@ -614,6 +616,9 @@ function pa_portal_extract_post_thumb(WP_Post $post, string $size = 'medium_larg
  * Ambil daftar khusus Panggilan Ghaib dari data terstruktur maupun pos kategori panggilan-ghaib.
  */
 function pa_portal_get_ghaib_announcements(int $limit = 5): array {
+    if (function_exists('pa_sinova_is_ghaib_enabled') && !pa_sinova_is_ghaib_enabled()) {
+        return array();
+    }
     $limit     = max(1, min(15, $limit));
     $ghaibList = array();
     $ghaibUrl  = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
@@ -727,7 +732,8 @@ function pa_portal_get_satker_announcements(int $limit = 5): array {
         }
     }
 
-    if (count($satkerList) < $limit && function_exists('pa_portal_get_records')) {
+    $ghaibOn = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled();
+    if ($ghaibOn && count($satkerList) < $limit && function_exists('pa_portal_get_records')) {
         $ghaibUrl  = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
         $ghaibRecs = pa_portal_get_records('ghaib', $limit);
         foreach ($ghaibRecs as $gr) {
@@ -777,7 +783,11 @@ add_shortcode('pa_official_announcements', static function ($atts) {
         }
     }
 
-    $satkerMoreUrl = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
+    $ghaibOn       = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled();
+    $satkerMoreUrl = function_exists('pa_sinova_resolve_page_url')
+        ? pa_sinova_resolve_page_url($ghaibOn ? 'panggilan-ghaib' : 'pengumuman-resmi')
+        : home_url($ghaibOn ? '/panggilan-ghaib/' : '/pengumuman-resmi/');
+    $satkerFallbackLbl = $ghaibOn ? 'Panggilan Ghaib' : 'Pengumuman Satker';
     if ($satkerPostCnt > 0 && function_exists('get_category_by_slug') && function_exists('get_category_link')) {
         $pCat = get_category_by_slug('pengumuman');
         if ($pCat && !is_wp_error($pCat)) {
@@ -869,7 +879,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
                 </header>
                 <?php echo $renderSpotlight($satkerList, false, 'Pengumuman Resmi Satker', '📣', 'satker'); ?>
                 <ul class="pa-feed-list" id="pa-feed-list-satker">
-                    <?php echo count($satkerList) > 1 ? $renderItems(array_slice($satkerList, 1), 'Panggilan Ghaib', $satkerMoreUrl, false, '📣') : (empty($satkerList) ? $renderItems(array(), 'Panggilan Ghaib', $satkerMoreUrl, false, '📣') : ''); ?>
+                    <?php echo count($satkerList) > 1 ? $renderItems(array_slice($satkerList, 1), $satkerFallbackLbl, $satkerMoreUrl, false, '📣') : (empty($satkerList) ? $renderItems(array(), $satkerFallbackLbl, $satkerMoreUrl, false, '📣') : ''); ?>
                 </ul>
             </article>
 
@@ -3469,6 +3479,9 @@ add_shortcode('pa_jadwal_sidang', static function () {
 });
 
 add_shortcode('pa_panggilan_ghaib', static function () {
+    if (function_exists('pa_sinova_is_ghaib_enabled') && !pa_sinova_is_ghaib_enabled()) {
+        return '<p class="pa-ops-empty">Layanan Panggilan Ghaib tidak diaktifkan pada satuan kerja ini.</p>';
+    }
     $rows    = pa_portal_get_records('ghaib', 100);
     $todayTs = strtotime(wp_date('Y-m-d'));
     ob_start();
@@ -4242,7 +4255,8 @@ function pa_portal_render_sipp_tracker(string $title = 'Penelusuran Perkara Cepa
         </div>
         <form class="pa-st-form" data-pa-case-tracker="1" data-results-id="<?php echo esc_attr($uid . '-res'); ?>" role="search">
             <label class="screen-reader-text" for="<?php echo esc_attr($uid . '-q'); ?>">Cari nomor perkara, pihak, ruang sidang, atau amar putusan</label>
-            <input id="<?php echo esc_attr($uid . '-q'); ?>" type="search" class="pa-st-input" placeholder="Ketik nomor perkara (mis. 0101/Pdt.G), agenda sidang, atau nama pihak ghaib..." required minlength="2">
+            <?php $ghaibSearchOn = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled(); ?>
+            <input id="<?php echo esc_attr($uid . '-q'); ?>" type="search" class="pa-st-input" placeholder="<?php echo esc_attr($ghaibSearchOn ? 'Ketik nomor perkara (mis. 0101/Pdt.G), agenda sidang, atau nama pihak ghaib...' : 'Ketik nomor perkara (mis. 0101/Pdt.G), agenda sidang, atau putusan...'); ?>" required minlength="2">
             <button type="submit" class="pa-st-btn">Telusuri Perkara</button>
         </form>
         <div id="<?php echo esc_attr($uid . '-res'); ?>" class="pa-st-results" aria-live="polite" hidden></div>
@@ -4273,8 +4287,10 @@ add_action('rest_api_init', static function () {
             global $wpdb;
             $rTable = pa_portal_records_table();
             $like   = '%' . $wpdb->esc_like($q) . '%';
+            $ghaibLookupOn = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled();
+            $recTypeSql    = $ghaibLookupOn ? "('jadwal', 'ghaib', 'putusan')" : "('jadwal', 'putusan')";
             $rows   = $wpdb->get_results($wpdb->prepare(
-                "SELECT record_type, title, subtitle, category, event_date, meta_json FROM `{$rTable}` WHERE status = 'published' AND record_type IN ('jadwal', 'ghaib', 'putusan') AND (title LIKE %s OR subtitle LIKE %s OR category LIKE %s OR meta_json LIKE %s) ORDER BY event_date DESC, id DESC LIMIT 12",
+                "SELECT record_type, title, subtitle, category, event_date, meta_json FROM `{$rTable}` WHERE status = 'published' AND record_type IN {$recTypeSql} AND (title LIKE %s OR subtitle LIKE %s OR category LIKE %s OR meta_json LIKE %s) ORDER BY event_date DESC, id DESC LIMIT 12",
                 $like, $like, $like, $like
             ), ARRAY_A);
 
@@ -4946,16 +4962,18 @@ function pa_portal_render_statistik_svg_chart(array $yearMonthMap, int $year, in
     return $svg;
 }
 
-function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara', int $widthCols = 5): string {
-    $resolved  = pa_portal_resolve_statistik_data();
-    $sorted    = is_array($resolved['rows'] ?? null) ? $resolved['rows'] : array();
-    $yrData    = pa_portal_filter_statistik_latest_year($sorted);
-    $rows      = !empty($yrData['rows']) ? $yrData['rows'] : $sorted;
-    $activeYr  = !empty($yrData['year']) ? (int) $yrData['year'] : (int) wp_date('Y');
-    $statUrl   = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('statistik-perkara') : home_url('/statistik-perkara/');
+function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara', int $widthCols = 5, string $statsStyle = 'auto'): string {
+    $resolved   = pa_portal_resolve_statistik_data();
+    $sorted     = is_array($resolved['rows'] ?? null) ? $resolved['rows'] : array();
+    $yrData     = pa_portal_filter_statistik_latest_year($sorted);
+    $rows       = !empty($yrData['rows']) ? $yrData['rows'] : $sorted;
+    $activeYr   = !empty($yrData['year']) ? (int) $yrData['year'] : (int) wp_date('Y');
+    $statUrl    = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('statistik-perkara') : home_url('/statistik-perkara/');
+    $styleNorm  = in_array($statsStyle, array('auto', 'compact', 'wide_chart'), true) ? $statsStyle : 'auto';
+    $useWide    = ($styleNorm === 'wide_chart') || ($styleNorm === 'auto' && $widthCols >= 9);
 
-    // Tata letak lebar (>=9 kolom, mis. Sirius): tampilkan Keadaan Perkara + Grafik Perkembangan Bulanan
-    if ($widthCols >= 9 && !empty($rows)) {
+    // Tata letak lebar (>=9 kolom atau mode wide_chart): tampilkan Keadaan Perkara + Grafik Perkembangan Bulanan
+    if ($useWide && !empty($rows)) {
         $monthMap  = array();
         $monthNames = array(1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember');
         foreach ($rows as $r) {
@@ -5092,8 +5110,12 @@ function pa_portal_resolve_announcement_tabs(array $tabItemsMap, string $rawOrde
         }
     }
 
-    $ptaLabel   = trim((string) ($opts['pta_label'] ?? 'PTA')) ?: 'PTA';
-    $ptaEnabled = !empty($opts['pta_enabled']);
+    $ptaLabel     = trim((string) ($opts['pta_label'] ?? 'PTA')) ?: 'PTA';
+    $ptaEnabled   = !empty($opts['pta_enabled']);
+    $ptaDisabled  = !empty($opts['pta_disabled']);
+    $ghaibEnabled = array_key_exists('ghaib_enabled', $opts)
+        ? !empty($opts['ghaib_enabled'])
+        : (!function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled());
     $defs       = array(
         'satker'  => array('key' => 'satker',  'label' => 'Pengumuman',    'ext' => false, 'ph_ico' => '📣', 'ph_lbl' => 'Pengumuman Resmi Satker'),
         'ghaib'   => array('key' => 'ghaib',   'label' => 'Panggilan Ghaib', 'ext' => false, 'ph_ico' => '📜', 'ph_lbl' => 'Panggilan Ghaib Satker'),
@@ -5104,7 +5126,10 @@ function pa_portal_resolve_announcement_tabs(array $tabItemsMap, string $rawOrde
 
     $orderedTabs = array();
     foreach ($orderParts as $k) {
-        if ($k === 'pta' && !$ptaEnabled && empty($tabItemsMap['pta']) && $defaultTab !== 'pta') {
+        if ($k === 'ghaib' && !$ghaibEnabled) {
+            continue;
+        }
+        if ($k === 'pta' && ($ptaDisabled || (!$ptaEnabled && empty($tabItemsMap['pta']) && $defaultTab !== 'pta'))) {
             continue;
         }
         $meta           = $defs[$k];
@@ -5144,12 +5169,17 @@ function pa_portal_resolve_announcement_tabs(array $tabItemsMap, string $rawOrde
 function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & Panggilan Ghaib', int $limit = 5, array $opts = array()): string {
     $limit    = max(2, min(10, $limit));
     $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $ghaibOn  = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+    $ptaOff   = ((string) ($cfg['enable_pta_announcements'] ?? '1')) === '0';
+    if (!$ghaibOn && $heading === 'Pengumuman & Panggilan Ghaib') {
+        $heading = 'Pengumuman Resmi';
+    }
     $satkerIt = function_exists('pa_portal_get_satker_announcements') ? pa_portal_get_satker_announcements($limit) : array();
-    $ghaibIt  = function_exists('pa_portal_get_ghaib_announcements') ? pa_portal_get_ghaib_announcements($limit) : array();
+    $ghaibIt  = ($ghaibOn && function_exists('pa_portal_get_ghaib_announcements')) ? pa_portal_get_ghaib_announcements($limit) : array();
     $feeds    = function_exists('pa_portal_get_official_feeds') ? pa_portal_get_official_feeds(false) : array('ma' => array(), 'badilag' => array(), 'pta' => array(), 'pta_url' => '', 'pta_label' => 'PTA');
     $maIt     = array_slice((array) ($feeds['ma'] ?? array()), 0, $limit);
     $bdIt     = array_slice((array) ($feeds['badilag'] ?? array()), 0, $limit);
-    $ptaUrl   = trim((string) ($feeds['pta_url'] ?? ''));
+    $ptaUrl   = $ptaOff ? '' : trim((string) ($feeds['pta_url'] ?? ''));
     $ptaLabel = trim((string) ($feeds['pta_label'] ?? 'PTA')) ?: 'PTA';
     $ptaIt    = $ptaUrl !== '' ? array_slice((array) ($feeds['pta'] ?? array()), 0, $limit) : array();
     $needsHyd = (empty($maIt) && empty($bdIt)) || ($ptaUrl !== '' && empty($ptaIt));
@@ -5161,7 +5191,7 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
         array('satker' => $satkerIt, 'ghaib' => $ghaibIt, 'ma' => $maIt, 'badilag' => $bdIt, 'pta' => $ptaIt),
         $tabOrder,
         $defaultTab,
-        array('pta_label' => $ptaLabel, 'pta_enabled' => ($ptaUrl !== ''))
+        array('pta_label' => $ptaLabel, 'pta_enabled' => ($ptaUrl !== ''), 'pta_disabled' => $ptaOff, 'ghaib_enabled' => $ghaibOn)
     );
     $groups    = $resolved['tabs'];
     $activeKey = $resolved['active_key'];
@@ -6523,18 +6553,21 @@ add_action('rest_api_init', static function () {
             $ql    = strtolower($q);
             $items = array();
 
+            $ghaibQuickOn = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled();
             $quickServices = array(
                 array('Jadwal Sidang & SIPP', 'agenda-jadwal-persidangan', 'Layanan', 'Agenda persidangan harian & integrasi SIPP'),
                 array('Pendaftaran e-Court', 'e-court', 'Layanan', 'Pendaftaran perkara, pembayaran, & sidang elektronik'),
                 array('Direktori Putusan', 'direktori-putusan', 'Layanan', 'Publikasi putusan Mahkamah Agung RI'),
                 array('Panjar & Radius Biaya', 'biaya-proses-berperkara', 'Layanan', 'SK Ketua tentang taksiran panjar & radius panggilan'),
-                array('Panggilan Ghaib', 'panggilan-ghaib', 'Pengumuman', 'Panggilan pihak tidak diketahui alamatnya'),
                 array('Layanan Kelompok Rentan & Disabilitas', 'disabilitas', 'Inklusif', 'Fasilitas layanan prioritas & aksesibilitas disabilitas'),
                 array('Informasi Serta-Merta', 'informasi-serta-merta', 'KMA 2-144', 'Pemberitahuan segera kondisi layanan & utilitas'),
                 array('Layanan Pengaduan & SIWAS', 'layanan-pengaduan', 'Pengaduan', 'Saluran pengaduan masyarakat & Whistleblowing'),
                 array('Pengumuman MA RI & Badilag', 'pengumuman-resmi', 'Resmi', 'Sindikasi informasi Mahkamah Agung & Ditjen Badilag'),
                 array('Survei Pelayanan (SKM/SPAK/SPKP)', 'survei-pelayanan', 'Survei', 'Hasil indeks pelayanan publik per triwulan'),
             );
+            if ($ghaibQuickOn) {
+                array_splice($quickServices, 4, 0, array(array('Panggilan Ghaib', 'panggilan-ghaib', 'Pengumuman', 'Panggilan pihak tidak diketahui alamatnya')));
+            }
 
             foreach ($quickServices as $qs) {
                 if ($ql === '' || stripos($qs[0] . ' ' . $qs[3], $ql) !== false) {
