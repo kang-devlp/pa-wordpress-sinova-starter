@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.2.4
+ * Version: 3.2.5
  */
 
 defined('ABSPATH') || exit;

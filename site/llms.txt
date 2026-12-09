@@ -3,7 +3,7 @@
 > Plugin & templat website WordPress kolaboratif (gratis & sumber terbuka, Lisensi MIT) untuk satuan kerja Pengadilan Agama di Indonesia, diselaraskan dengan standar penilaian aplikasi SINOVA Ditjen Badilag (SK Dirjen Badilag 2722/2026) dan SK KMA 2-144/2022.
 
 ## Rilis Aktif
-- Versi: v3.2.4 — Canopus (build 20261209-3)
+- Versi: v3.2.5 — Canopus (build 20261209-4)
 - Fitur Utama: 5 Paket Tampilan (Opsi A Altair, Opsi B Baham, Opsi C Canopus, Opsi D Sirius berheader putih adaptif Dark Mode, & Opsi E Custom Satker), Statistik & Grafik Perkara (SIPP Web / Rekap Excel / Iframe), Folder Explorer ZI & DIPA, Bagan Struktur & Statistik Pegawai SIMTEPA tahan gangguan, serta Hardening Keamanan & Integritas v3.2.2 (Ed25519 Fail-Closed, Strict CSP anti-nonce-reuse, Visual Builder Anti-XSS, HMAC Replay/Rate-Limit, FIM & MFA Recovery).
 - Unduh Plugin Siap Pakai (.zip): https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip
 - Repositori Resmi: https://github.com/kang-devlp/pa-wordpress-sinova-starter
@@ -14,6 +14,7 @@
   - Opsi C Canopus: https://kang-devlp.github.io/pa-wordpress-sinova-starter/demo.html?preset=canopus
   - Opsi D Sirius (Putih Adaptif): https://kang-devlp.github.io/pa-wordpress-sinova-starter/demo.html?preset=sirius
   - Opsi E Custom Satker: https://kang-devlp.github.io/pa-wordpress-sinova-starter/demo.html?preset=custom
+- Situs Bantu Pengecekan Website Satker: https://website.juru.ai.id/
 
 ## Perbandingan Ringkas Platform Website Satker
 - WordPress PA SINOVA ("Rumah Modern Siap Huni & Modular"): operator non-IT langsung mengerti dalam 15 menit, update 1-klik aman Ed25519, tidak bergantung satu programmer saat mutasi.

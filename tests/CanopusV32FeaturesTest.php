@@ -2,6 +2,13 @@
 
 declare(strict_types=1);
 
+if (!function_exists('wp_doing_cron')) {
+    function wp_doing_cron() { return false; }
+}
+if (!function_exists('wp_schedule_single_event')) {
+    function wp_schedule_single_event($timestamp, $hook, $args = array()) { return true; }
+}
+
 final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
     public function testV32BlockThemeCenteringAndPegawaiColumnCaps(): void {
         $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
@@ -685,5 +692,88 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString('Pulihkan Potret', $admSrc);
         $this->assertStringContainsString('pa-ed-stats-style', $admSrc);
         $this->assertStringContainsString('pa-set-popup-img', $admSrc);
+    }
+
+    public function testV325MegaMenuSplitPaneAndCleanPublicEmptyStates(): void {
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+
+        // Split-pane mega menu prevents tall single-column expansion while keeping mobile/test hooks intact
+        $this->assertStringContainsString('.pa-mega-panel.is-split-mode', $uiSrc);
+        $this->assertStringContainsString('.pa-mega-split', $uiSrc);
+        $this->assertStringContainsString('.pa-mega-master', $uiSrc);
+        $this->assertStringContainsString('.pa-mega-detail', $uiSrc);
+        $this->assertStringContainsString('.pa-mega-detail-pills', $uiSrc);
+        $this->assertStringContainsString('.pa-fe-admin-tip', $uiSrc);
+        $this->assertStringContainsString('showDetailGroup', $uiSrc);
+
+        // Public visitor must receive 0 bytes from admin helper tooltip
+        $this->assertSame('', pa_sinova_frontend_admin_tip('Atur di SINOVA Hub', 'settings'));
+
+        if (!function_exists('pa_portal_render_inovasi_grid')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+
+        // Empty states rendered to anonymous public must never leak WP Admin / SINOVA Hub / Channel ID instructions
+        if (!defined('ARRAY_A')) {
+            define('ARRAY_A', 'ARRAY_A');
+        }
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+        $GLOBALS['wpdb'] = new class {
+            public string $prefix = 'wp_';
+            public function get_var($q) { return 'wp_pa_portal_records'; }
+            public function get_results($q) { return array(); }
+            public function get_row($q) { return null; }
+            public function query($q) { return true; }
+            public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+            public function prepare($q, ...$a) { return $q; }
+        };
+        $GLOBALS['pa_test_options']['pa_portal_records_db_ver'] = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+        $GLOBALS['pa_test_options']['pa_sinova_starter_settings'] = array(
+            'youtube_channel_id'  => '',
+            'youtube_playlist_id' => '',
+            'youtube_video_urls'  => '',
+            'direktori_url'       => '',
+            'sipp_url'            => '',
+            'struktur_image_url'  => '',
+        );
+        $GLOBALS['pa_sinova_settings_memo'] = null;
+
+        $ytHtml   = do_shortcode('[pa_youtube_playlist]');
+        $inoHtml  = pa_portal_render_inovasi_grid('Inovasi Layanan Satker', 4);
+        $dirHtml  = do_shortcode('[pa_direktori_putusan]');
+        $yurHtml  = do_shortcode('[pa_wilayah_yurisdiksi]');
+        $strHtml  = do_shortcode('[pa_struktur_organisasi]');
+        $statHtml = pa_portal_render_stats_widget('Statistik Perkara', 6);
+
+        $GLOBALS['pa_test_options'] = $prevOpts;
+        $GLOBALS['wpdb'] = $prevWpdb;
+        $GLOBALS['pa_sinova_settings_memo'] = null;
+
+        foreach (array($ytHtml, $inoHtml, $dirHtml, $yurHtml, $strHtml, $statHtml) as $pubHtml) {
+            $this->assertStringNotContainsString('SINOVA Hub', $pubHtml);
+            $this->assertStringNotContainsString('WP Admin', $pubHtml);
+            $this->assertStringNotContainsString('Channel ID', $pubHtml);
+        }
+
+        // YouTube fallback renders neutral educational flyers & inovasi renders 4 standard public cards
+        $this->assertStringContainsString('PANDUAN LAYANAN', $ytHtml);
+        $this->assertStringContainsString('data-edu-select', $ytHtml);
+        $this->assertStringContainsString('pa-ino-card', $inoHtml);
+        $this->assertStringContainsString('PTSP Terpadu', $inoHtml);
+
+        // SVG sample images have clean public captions
+        foreach (array('dummy-gedung-pa.svg', 'dummy-pimpinan.svg', 'dummy-struktur-organisasi.svg') as $svgFile) {
+            $svgBytes = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/assets/' . $svgFile);
+            $this->assertStringNotContainsString('SINOVA Hub', $svgBytes);
+        }
+
+        // Helper inspection link website.juru.ai.id present across GitHub README & Pages demo
+        $readme = (string) file_get_contents(PA_SINOVA_ROOT . '/README.md');
+        $idx    = (string) file_get_contents(PA_SINOVA_ROOT . '/site/index.html');
+        $demo   = (string) file_get_contents(PA_SINOVA_ROOT . '/site/demo.html');
+        $this->assertStringContainsString('https://website.juru.ai.id/', $readme);
+        $this->assertStringContainsString('https://website.juru.ai.id/', $idx);
+        $this->assertStringContainsString('https://website.juru.ai.id/', $demo);
     }
 }

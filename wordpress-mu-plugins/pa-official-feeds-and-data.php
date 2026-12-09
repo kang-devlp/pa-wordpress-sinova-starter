@@ -163,7 +163,7 @@ function pa_portal_ssrf_safe_post(string $url, array $postBody = array(), array 
         'redirection'         => 0,
         'sslverify'           => true,
         'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.4'),
+        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.5'),
         'body'                => $postBody,
     );
     if (!empty($headers)) {
@@ -1296,12 +1296,16 @@ function pa_portal_render_dirput_widget(string $title = '', int $limit = 6, stri
                 <div class="pa-dirput-fallback">
                     <div class="pa-dirput-fb-icon" aria-hidden="true">⚖</div>
                     <div class="pa-dirput-fb-body">
-                        <strong><?php echo $slug !== '' ? 'Portal Resmi Direktori Putusan ' . esc_html($courtLbl) : 'Portal Direktori Putusan Mahkamah Agung RI'; ?></strong>
+                        <strong><?php echo $slug !== '' ? 'Portal Resmi Direktori Putusan ' . esc_html($courtLbl) : 'Portal Direktori Putusan Mahkamah Agung RI'; ?><?php
+                            if ($slug === '' && function_exists('pa_sinova_frontend_admin_tip')) {
+                                echo ' ' . pa_sinova_frontend_admin_tip('Tempelkan URL profil Direktori Putusan satker pada WP Admin → SINOVA Hub → Identitas Satker.', 'settings');
+                            }
+                        ?></strong>
                         <p>
                             <?php if ($slug !== '') : ?>
                                 Daftar otomatis belum tersedia. Buka Direktori Putusan MA untuk melihat putusan satker.
                             <?php else : ?>
-                                Tempelkan URL profil Direktori Putusan satker Anda (contoh: <code>https://putusan3.mahkamahagung.go.id/pengadilan/profil/pengadilan/pa-sumedang.html</code>) pada <strong>WP Admin → SINOVA Hub → Identitas &amp; Seeder</strong>.
+                                Akses langsung salinan putusan dan informasi perkara resmi melalui Portal Direktori Putusan Mahkamah Agung Republik Indonesia.
                             <?php endif; ?>
                         </p>
                         <div class="pa-dirput-fb-links">
@@ -3819,8 +3823,12 @@ add_shortcode('pa_statistik_perkara', static function () {
             </section>
         <?php else : ?>
             <div class="pa-ops-empty-box">
-                <strong>Belum ada data statistik perkara bulanan.</strong>
-                <p>Aktifkan integrasi SIPP Web atau unggah Excel LIPA 1 di <em>WP Admin → SINOVA Hub → Data Operasional → Statistik Perkara</em>.</p>
+                <strong>Data statistik perkara belum tersedia.<?php
+                    if (function_exists('pa_sinova_frontend_admin_tip')) {
+                        echo ' ' . pa_sinova_frontend_admin_tip('Aktifkan integrasi SIPP Web atau unggah Excel LIPA 1 melalui SINOVA Hub → Data Operasional → Statistik Perkara.', 'data');
+                    }
+                ?></strong>
+                <p>Rekapitulasi statistik perkara periode berjalan sedang dalam proses pembaruan berkala.</p>
             </div>
         <?php endif; ?>
 
@@ -4174,45 +4182,81 @@ add_shortcode('pa_kpi_bar', static function ($atts = array()) {
 
 // Blok Khusus Inovasi Layanan Satker
 function pa_portal_render_inovasi_grid(string $title = 'Inovasi Layanan Satker', int $limit = 6): string {
-    $limit = max(2, min(12, $limit));
-    $rows  = pa_portal_get_records('inovasi', $limit);
+    $limit    = max(2, min(12, $limit));
+    $rows     = pa_portal_get_records('inovasi', $limit);
+    $isSample = empty($rows);
+    $adminTip = function_exists('pa_sinova_frontend_admin_tip')
+        ? pa_sinova_frontend_admin_tip(
+            $isSample
+                ? 'Menampilkan kartu layanan standar karena daftar Inovasi Layanan belum diisi. Tambahkan inovasi unggulan satker melalui SINOVA Hub → Data Operasional → Inovasi Layanan.'
+                : 'Kelola atau perbarui kartu inovasi layanan melalui SINOVA Hub → Data Operasional → Inovasi Layanan.',
+            'data'
+        )
+        : '';
+    if ($isSample) {
+        $resolveU = static function (string $slug): string {
+            return function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url($slug) : home_url('/' . ltrim($slug, '/') . '/');
+        };
+        $rows = array(
+            array(
+                'title'     => 'PTSP Terpadu & Informasi Publik',
+                'subtitle'  => 'Pelayanan administrasi perkara, pengambilan produk pengadilan, & meja informasi satu pintu.',
+                'category'  => 'Layanan Utama',
+                'meta_json' => wp_json_encode(array('app_url' => $resolveU('prosedur-berperkara'), 'badge' => 'PTSP Resmi')),
+            ),
+            array(
+                'title'     => 'Pendaftaran Perkara Online (e-Court)',
+                'subtitle'  => 'Kemudahan pendaftaran perkara, taksiran panjar elektronik (e-Payment), & e-Litigasi.',
+                'category'  => 'Layanan Elektronik',
+                'meta_json' => wp_json_encode(array('app_url' => $resolveU('e-court'), 'badge' => 'e-Court MA')),
+            ),
+            array(
+                'title'     => 'Bantuan Hukum Prodeo & Posbakum',
+                'subtitle'  => 'Layanan pembebasan biaya perkara & konsultasi hukum cuma-cuma bagi masyarakat kurang mampu.',
+                'category'  => 'Akses Keadilan',
+                'meta_json' => wp_json_encode(array('app_url' => $resolveU('prodeo-posbakum'), 'badge' => 'Prodeo & Posbakum')),
+            ),
+            array(
+                'title'     => 'Layanan Ramah Kelompok Rentan',
+                'subtitle'  => 'Sarana aksesibel, pendampingan prioritas, dan fasilitas ramah disabilitas di lingkungan pengadilan.',
+                'category'  => 'Inklusif',
+                'meta_json' => wp_json_encode(array('app_url' => $resolveU('layanan-disabilitas'), 'badge' => 'Ramah Rentan')),
+            ),
+        );
+    }
     ob_start();
     ?>
     <section class="pa-section-block pa-inovasi-sec pa-hg-flush" aria-label="<?php echo esc_attr($title ?: 'Inovasi Layanan Satker'); ?>">
-        <h2 class="pa-starter-heading"><?php echo esc_html(strtoupper($title ?: 'INOVASI LAYANAN SATKER')); ?> <span class="pa-hint-i" aria-hidden="true">i</span></h2>
+        <h2 class="pa-starter-heading"><?php echo esc_html(strtoupper($title ?: 'INOVASI LAYANAN SATKER')); ?> <span class="pa-hint-i" aria-hidden="true">i</span><?php echo $adminTip; ?></h2>
         <p class="pa-starter-sub">Inovasi Layanan Digital, Prioritas Rentan, &amp; Ciri Khas Pelayanan Satuan Kerja</p>
-        <?php if (empty($rows)) : ?>
-            <p class="pa-sched-empty">Belum ada daftar inovasi layanan. Tambahkan lewat WP Admin → SINOVA Hub → Publikasi → Inovasi Layanan.</p>
-        <?php else : ?>
-            <div class="pa-inovasi-grid">
-                <?php foreach ($rows as $r) :
-                    $m      = json_decode((string) ($r['meta_json'] ?? ''), true);
-                    $m      = is_array($m) ? $m : array();
-                    $appUrl = esc_url_raw((string) ($m['app_url'] ?? ''), array('http', 'https'));
-                    $icoUrl = esc_url_raw((string) ($m['icon_url'] ?? ''), array('http', 'https'));
-                    $badge  = trim((string) ($m['badge'] ?? ($r['category'] ?: 'Inovasi Satker')));
-                    $isExt  = ($appUrl !== '' && stripos($appUrl, home_url('/')) !== 0);
-                ?>
-                    <article class="pa-ino-card">
-                        <div class="pa-ino-top">
-                            <?php if ($icoUrl !== '') : ?>
-                                <img class="pa-ino-img" src="<?php echo esc_url($icoUrl); ?>" alt="" loading="lazy" decoding="async">
-                            <?php else : ?>
-                                <span class="pa-ino-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.6 5.3L20.5 8l-4.2 4.1L17.3 18 12 15.2 6.7 18l1-5.9L3.5 8l5.9-.7z"/></svg></span>
-                            <?php endif; ?>
-                            <span class="pa-ino-badge"><?php echo esc_html($badge); ?></span>
-                        </div>
-                        <h3><?php echo esc_html((string) $r['title']); ?></h3>
-                        <?php if (!empty($r['subtitle'])) : ?>
-                            <p><?php echo esc_html((string) $r['subtitle']); ?></p>
+        <div class="pa-inovasi-grid">
+            <?php foreach ($rows as $r) :
+                $m      = json_decode((string) ($r['meta_json'] ?? ''), true);
+                $m      = is_array($m) ? $m : array();
+                $appUrl = esc_url_raw((string) ($m['app_url'] ?? ''), array('http', 'https'));
+                $icoUrl = esc_url_raw((string) ($m['icon_url'] ?? ''), array('http', 'https'));
+                $badge  = trim((string) ($m['badge'] ?? ($r['category'] ?: 'Inovasi Satker')));
+                $isExt  = ($appUrl !== '' && stripos($appUrl, home_url('/')) !== 0);
+            ?>
+                <article class="pa-ino-card">
+                    <div class="pa-ino-top">
+                        <?php if ($icoUrl !== '') : ?>
+                            <img class="pa-ino-img" src="<?php echo esc_url($icoUrl); ?>" alt="" loading="lazy" decoding="async">
+                        <?php else : ?>
+                            <span class="pa-ino-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.6 5.3L20.5 8l-4.2 4.1L17.3 18 12 15.2 6.7 18l1-5.9L3.5 8l5.9-.7z"/></svg></span>
                         <?php endif; ?>
-                        <?php if ($appUrl !== '') : ?>
-                            <a class="pa-ino-link" href="<?php echo esc_url($appUrl); ?>"<?php echo $isExt ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>Buka Layanan <?php echo $isExt ? '↗' : '→'; ?></a>
-                        <?php endif; ?>
-                    </article>
-                <?php endforeach; ?>
-            </div>
-        <?php endif; ?>
+                        <span class="pa-ino-badge"><?php echo esc_html($badge); ?></span>
+                    </div>
+                    <h3><?php echo esc_html((string) $r['title']); ?></h3>
+                    <?php if (!empty($r['subtitle'])) : ?>
+                        <p><?php echo esc_html((string) $r['subtitle']); ?></p>
+                    <?php endif; ?>
+                    <?php if ($appUrl !== '') : ?>
+                        <a class="pa-ino-link" href="<?php echo esc_url($appUrl); ?>"<?php echo $isExt ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>Buka Layanan <?php echo $isExt ? '↗' : '→'; ?></a>
+                    <?php endif; ?>
+                </article>
+            <?php endforeach; ?>
+        </div>
     </section>
     <?php
     return (string) ob_get_clean();
@@ -5088,7 +5132,11 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara', in
                 <a href="<?php echo esc_url($statUrl); ?>">Rincian Perkara →</a>
             </div>
         <?php else : ?>
-            <p class="pa-sched-empty">Belum ada data statistik perkara bulanan. Aktifkan sinkron SIPP Web atau impor LIPA 1 di SINOVA Hub.</p>
+            <p class="pa-sched-empty">Data statistik perkara periode berjalan sedang dalam proses pembaruan berkala.<?php
+                if (function_exists('pa_sinova_frontend_admin_tip')) {
+                    echo ' ' . pa_sinova_frontend_admin_tip('Aktifkan sinkronisasi SIPP Web atau impor Excel LIPA 1 di SINOVA Hub → Data Operasional.', 'data');
+                }
+            ?></p>
         <?php endif; ?>
     </section>
     <?php
@@ -5477,11 +5525,10 @@ add_shortcode('pa_sinova_articles', static function ($atts) {
     }
 
     if (empty($posts)) {
-        if (function_exists('is_user_logged_in') && is_user_logged_in() && function_exists('current_user_can') && current_user_can('edit_posts')) {
-            $newPostUrl = admin_url('post-new.php');
-            return '<section class="pa-grid-panel pa-articles-wrap" aria-label="' . esc_attr($title) . '"><div class="pa-gp-head"><h2 class="pa-gp-title">' . esc_html($title) . '</h2><a class="pa-gp-more" href="' . esc_url($newPostUrl) . '">+ Tulis Artikel →</a></div><p class="pa-sched-empty">Belum ada artikel hukum terpublikasi. Publikasikan pos dengan kategori <strong>Artikel</strong>, <strong>Edukasi Hukum</strong>, <strong>Opini</strong>, atau <strong>Tulisan Hukum</strong> untuk mengaktifkan Tab Artikel.</p></section>';
-        }
-        return '<section class="pa-grid-panel pa-articles-wrap pa-art-empty-public" aria-label="' . esc_attr($title) . '"><div class="pa-gp-head"><div><span class="pa-art-zone-tag">POJOK EDUKASI HUKUM</span><h2 class="pa-gp-title">' . esc_html($title) . '</h2></div><a class="pa-gp-more" href="' . esc_url($moreUrl) . '">Indeks Artikel →</a></div><p class="pa-sched-empty">Belum ada publikasi artikel atau kajian hukum pada kategori ini.</p></section>';
+        $artAdminTip = function_exists('pa_sinova_frontend_admin_tip')
+            ? pa_sinova_frontend_admin_tip('Publikasikan pos dengan kategori Artikel, Edukasi Hukum, Opini, atau Tulisan Hukum melalui menu WP Admin → Posts.', '')
+            : '';
+        return '<section class="pa-grid-panel pa-articles-wrap pa-art-empty-public" aria-label="' . esc_attr($title) . '"><div class="pa-gp-head"><div><span class="pa-art-zone-tag">POJOK EDUKASI HUKUM</span><h2 class="pa-gp-title">' . esc_html($title) . $artAdminTip . '</h2></div><a class="pa-gp-more" href="' . esc_url($moreUrl) . '">Indeks Artikel →</a></div><p class="pa-sched-empty">Belum ada publikasi artikel atau kajian hukum pada kategori ini.</p></section>';
     }
 
     $renderArticleCard = static function ($p, int $idx, string $mode, bool $fb): string {
@@ -6368,7 +6415,11 @@ add_shortcode('pa_yurisdiksi_grid', static function () {
                 </thead>
                 <?php if (empty($groups)) : ?>
                     <tbody>
-                        <tr><td colspan="5">Belum ada data wilayah yurisdiksi. Isi melalui WP Admin → SINOVA Hub → Wilayah Yurisdiksi.</td></tr>
+                        <tr><td colspan="5">Informasi rincian wilayah yurisdiksi dan radius biaya perkara sedang dalam proses pembaruan. Silakan hubungi meja PTSP untuk informasi lebih lanjut.<?php
+                            if (function_exists('pa_sinova_frontend_admin_tip')) {
+                                echo ' ' . pa_sinova_frontend_admin_tip('Lengkapi daftar Kecamatan, Desa, dan Radius Biaya Panggilan melalui SINOVA Hub → Data Operasional → Wilayah Yurisdiksi.', 'data');
+                            }
+                        ?></td></tr>
                     </tbody>
                 <?php else :
                     $gIdx = 0;
@@ -7848,12 +7899,16 @@ add_shortcode('pa_struktur_organisasi', static function () {
         <div class="pa-struktur-head">
             <div>
                 <span class="pa-struktur-kicker">Profil Kelembagaan · <?php echo esc_html($satker); ?></span>
-                <h3>Struktur Organisasi Pengadilan Agama</h3>
+                <h3>Struktur Organisasi Pengadilan Agama<?php
+                    if ($isDummy && function_exists('pa_sinova_frontend_admin_tip')) {
+                        echo ' ' . pa_sinova_frontend_admin_tip('Sedang menampilkan bagan standar. Unggah bagan resmi atau sinkronkan URL SIMTEPA di SINOVA Hub → Struktur Organisasi.', 'data');
+                    }
+                ?></h3>
             </div>
             <?php if ($mode === 'image' && $imgUrl !== '') : ?>
                 <div class="pa-struktur-actions">
-                    <?php if ($isDummy) : ?>
-                        <span class="pa-struktur-dummy-pill">Contoh Bagan Bawaan</span>
+                    <?php if ($isDummy && function_exists('is_user_logged_in') && is_user_logged_in() && function_exists('current_user_can') && current_user_can('manage_options')) : ?>
+                        <span class="pa-struktur-dummy-pill">Bagan Standar</span>
                     <?php endif; ?>
                     <a href="<?php echo esc_url($imgUrl); ?>" target="_blank" rel="noopener noreferrer" class="pa-struktur-btn">Buka Penuh ↗</a>
                 </div>
@@ -7872,7 +7927,9 @@ add_shortcode('pa_struktur_organisasi', static function () {
             else :
                 $staff = function_exists('pa_portal_get_records') ? pa_portal_get_records('pegawai', 120) : array();
                 if (!empty($staff)) :
-                    echo '<p style="font-size:12.5px;color:#475569;margin-top:0;">Bagan sementara menampilkan susunan dari Data Pegawai. Tempel tautan SIMTEPA dan klik Sinkronkan di <em>SINOVA Hub → Struktur Organisasi</em>.</p>';
+                    if (function_exists('pa_sinova_frontend_admin_tip')) {
+                        echo '<p style="font-size:12px;color:#475569;margin-top:0;">Menampilkan susunan dari Data Pegawai ' . pa_sinova_frontend_admin_tip('Tempel tautan SIMTEPA dan klik Sinkronkan pada SINOVA Hub → Struktur Organisasi untuk menampilkan bagan SIMTEPA langsung.', 'data') . '</p>';
+                    }
                     $mode = 'auto_pegawai';
                 else :
                     echo pa_sinova_default_struktur_html_sample($satker);
@@ -7938,7 +7995,7 @@ add_shortcode('pa_struktur_organisasi', static function () {
                         <img src="<?php echo esc_url($imgUrl); ?>" alt="<?php echo esc_attr('Bagan Struktur Organisasi ' . $satker); ?>" loading="lazy" decoding="async">
                     </a>
                     <?php if ($caption !== '' || $isDummy) : ?>
-                        <figcaption><?php echo esc_html($caption !== '' ? $caption : 'Contoh bagan struktur organisasi standar Pengadilan Agama — unggah gambar resmi satker Anda di SINOVA Hub → Struktur Organisasi.'); ?></figcaption>
+                        <figcaption><?php echo esc_html($caption !== '' ? $caption : 'Bagan Struktur Organisasi Standar Pengadilan Agama'); ?></figcaption>
                     <?php endif; ?>
                 </figure>
             <?php else : ?>
@@ -8048,13 +8105,17 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
     $items    = $data['items'];
     $chUrl    = (string) ($data['channel_url'] ?? '');
 
+    $adminYtTip = (empty($items) && function_exists('pa_sinova_frontend_admin_tip'))
+        ? pa_sinova_frontend_admin_tip('Kanal YouTube belum dihubungkan (saat ini tampil Galeri Panduan Edukasi Layanan). Isi Channel ID, Playlist ID, atau URL YouTube satker pada SINOVA Hub → Identitas Satker → Integrasi & Medsos.', 'settings')
+        : '';
+
     ob_start();
     ?>
     <section class="pa-yt-panel" aria-label="<?php echo esc_attr($secTitle); ?>">
         <div class="pa-yt-head">
             <div>
                 <span class="pa-yt-kicker">Kanal Multimedia</span>
-                <h3><?php echo esc_html($secTitle); ?></h3>
+                <h3><?php echo esc_html($secTitle); ?><?php echo $adminYtTip; ?></h3>
             </div>
             <?php if ($chUrl !== '') : ?>
                 <a class="pa-yt-chbtn" href="<?php echo esc_url($chUrl); ?>" target="_blank" rel="noopener noreferrer">Kunjungi Kanal ↗</a>
@@ -8076,7 +8137,7 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
                     </div>
                 </div>
 
-                <div class="pa-yt-playlist" role="list" aria-label="Daftar Playlist Video <?php echo esc_attr($satker); ?>">
+                <div class="pa-yt-playlist" role="group" aria-label="Daftar Playlist Video <?php echo esc_attr($satker); ?>">
                     <div class="pa-yt-pl-bar">
                         <span>Playlist Video (<?php echo count($items); ?>)</span>
                         <span>Klik untuk memutar</span>
@@ -8084,7 +8145,6 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
                     <?php foreach ($items as $idx => $it) : ?>
                         <button type="button"
                                 class="pa-yt-item<?php echo $idx === 0 ? ' is-active' : ''; ?>"
-                                role="listitem"
                                 data-yt-select="<?php echo esc_attr($it['video_id']); ?>"
                                 data-yt-item-title="<?php echo esc_attr($it['title']); ?>"
                                 data-yt-thumb="<?php echo esc_attr($it['thumb_url']); ?>"
@@ -8099,14 +8159,67 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
                     <?php endforeach; ?>
                 </div>
             </div>
-        <?php else : ?>
-            <div class="pa-yt-empty">
-                <div class="pa-yt-empty-ico" aria-hidden="true">▶</div>
-                <h4>Kanal YouTube &amp; Playlist <?php echo esc_html($satker); ?></h4>
-                <p>Hubungkan Channel ID (`UC...`), Playlist ID (`PL...`), atau tempel URL video YouTube satker pada <strong>SINOVA Hub → Identitas Satker → Integrasi &amp; Medsos</strong> untuk menampilkan pemutar video &amp; daftar putar resmi tanpa API Key.</p>
-                <?php if ($chUrl !== '') : ?>
-                    <a class="pa-yt-chbtn" href="<?php echo esc_url($chUrl); ?>" target="_blank" rel="noopener noreferrer">Tonton Video di YouTube ↗</a>
-                <?php endif; ?>
+        <?php else :
+            $eduItems = array();
+            if (function_exists('pa_sinova_flyer_catalog') && function_exists('pa_sinova_asset_url')) {
+                foreach (pa_sinova_flyer_catalog() as $fl) {
+                    $tSlug      = (string) ($fl['target_slug'] ?? 'prosedur-berperkara');
+                    $targetLink = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url($tSlug) : home_url('/' . $tSlug . '/');
+                    $eduItems[] = array(
+                        'title' => (string) ($fl['title'] ?? 'Panduan Layanan'),
+                        'desc'  => (string) ($fl['caption'] ?? 'Panduan layanan informasi resmi peradilan untuk masyarakat pencari keadilan.'),
+                        'img'   => pa_sinova_asset_url((string) ($fl['file'] ?? 'flyer-alur-berperkara.svg')),
+                        'url'   => $targetLink,
+                    );
+                }
+            }
+            if (empty($eduItems)) {
+                $fallbackAsset = function_exists('pa_sinova_asset_url') ? pa_sinova_asset_url('flyer-alur-berperkara.svg') : '';
+                $eduItems[]    = array(
+                    'title' => 'Alur Pendaftaran & Berperkara Resmi',
+                    'desc'  => 'Panduan lengkap pendaftaran e-Court, pembayaran panjar resmi, dan jadwal persidangan.',
+                    'img'   => $fallbackAsset,
+                    'url'   => function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('prosedur-berperkara') : home_url('/prosedur-berperkara/'),
+                );
+            }
+            $firstEdu = $eduItems[0];
+        ?>
+            <div class="pa-yt-stage">
+                <div class="pa-yt-player pa-yt-edu-stage" data-edu-player>
+                    <?php if ($firstEdu['img'] !== '') : ?>
+                        <img class="pa-yt-poster" data-edu-img src="<?php echo esc_url($firstEdu['img']); ?>" alt="<?php echo esc_attr($firstEdu['title']); ?>" width="640" height="360" loading="lazy" decoding="async">
+                    <?php endif; ?>
+                    <div class="pa-yt-nowcap pa-yt-educap">
+                        <span class="pa-yt-nowtag">PANDUAN LAYANAN</span>
+                        <strong data-edu-active-title><?php echo esc_html($firstEdu['title']); ?></strong>
+                        <a class="pa-yt-edubtn" data-edu-link href="<?php echo esc_url($firstEdu['url']); ?>">Buka Panduan →</a>
+                    </div>
+                </div>
+
+                <div class="pa-yt-playlist" role="group" aria-label="Galeri Edukasi Layanan <?php echo esc_attr($satker); ?>">
+                    <div class="pa-yt-pl-bar">
+                        <span>Panduan Publik (<?php echo count($eduItems); ?>)</span>
+                        <span>Pilih topik</span>
+                    </div>
+                    <?php foreach ($eduItems as $eIdx => $eIt) : ?>
+                        <button type="button"
+                                class="pa-yt-item<?php echo $eIdx === 0 ? ' is-active' : ''; ?>"
+                                data-edu-select="<?php echo (int) $eIdx; ?>"
+                                data-edu-item-title="<?php echo esc_attr($eIt['title']); ?>"
+                                data-edu-item-img="<?php echo esc_url($eIt['img']); ?>"
+                                data-edu-item-url="<?php echo esc_url($eIt['url']); ?>"
+                                aria-pressed="<?php echo $eIdx === 0 ? 'true' : 'false'; ?>">
+                            <span class="pa-yt-num"><?php echo (int) ($eIdx + 1); ?></span>
+                            <?php if ($eIt['img'] !== '') : ?>
+                                <img class="pa-yt-ithumb" src="<?php echo esc_url($eIt['img']); ?>" alt="" width="76" height="44" loading="lazy" decoding="async">
+                            <?php endif; ?>
+                            <span class="pa-yt-imeta">
+                                <strong><?php echo esc_html($eIt['title']); ?></strong>
+                                <small>Panduan layanan publik</small>
+                            </span>
+                        </button>
+                    <?php endforeach; ?>
+                </div>
             </div>
         <?php endif; ?>
     </section>

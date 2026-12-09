@@ -8,8 +8,20 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.2.4`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Recovery |
+| **`v3.0 – v3.2.5`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Recovery |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.2.5] — Canopus (`build 20261209-4`) · Mega Menu Split-Pane, Frontend Publik Bersih + Dummy Edukasi Netral & Cek Web Juru
+
+### Diperbaiki & Ditambahkan
+- **Mega Menu Split-Pane Desktop (`pa-ui-performance-a11y.php`):** Mengganti ekspansi akordeon di dalam grid mega menu saat memiliki banyak sub-menu bertingkat (Level 3–4, misalnya Kepaniteraan / Prosedur Berperkara) menjadi tata letak **Master-Detail Split-Pane**: kolom kiri menampilkan grid 2 kolom seragam dengan tinggi tetap agar tidak memanjang ke bawah dan tidak menyisakan ruang kosong antar baris, sedangkan kolom kanan menampilkan pill switcher & rincian sub-menu saat disorot/diklik (pada layar `< 960px` tetap memakai akordeon ringkas).
+- **Frontend Publik Bersih Bebas Petunjuk Admin & Dummy Edukasi Netral (`00-pa-sinova-config.php`, `pa-official-feeds-and-data.php`, `pa-ui-performance-a11y.php`, `assets/*.svg`):**
+  - Menambahkan helper `pa_sinova_frontend_admin_tip()` agar petunjuk konfigurasi backend hanya tampil sebagai ikon `(i)` saat Administrator login & menyorot/fokus elemen (0 byte bagi pengunjung publik).
+  - Saat `[pa_youtube_playlist]` belum dihubungkan ke Channel/Video YouTube, blok beralih menampilkan **Galeri Panduan Edukasi Layanan Peradilan** (5 infografis SVG lokal bawaan yang dapat dipilih interaktif) dan membenahi atribut aksesibilitas daftar tombol playlist.
+  - Saat `Inovasi Layanan` belum diisi, menampilkan 4 kartu layanan standar peradilan yang netral (`PTSP Terpadu`, `e-Court`, `Prodeo & Posbakum`, `Layanan Ramah Kelompok Rentan`); membersihkan teks instruksi backend pada `[pa_direktori_putusan]`, `Statistik Perkara`, `[pa_wilayah_yurisdiksi]`, `[pa_struktur_organisasi]`, `Pojok Edukasi`, serta 3 berkas SVG bawaan; dan menyembunyikan blok `iframe_embed`/`image_banner`/`photo_slider` yang masih kosong dari publik.
+- **Tautan Alat Bantu Pemeriksaan Website (`README.md`, `site/index.html`, `site/demo.html`, `site/llms.txt`):** Menambahkan tautan langsung ke **https://website.juru.ai.id/** pada repositori GitHub dan halaman Demo agar admin maupun evaluator dapat memeriksa kelayakan halaman website dengan cepat.
 
 ---
 

@@ -2366,8 +2366,13 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                         <iframe class="pa-sipp-frame" src="<?php echo esc_url($embedUrl); ?>" title="<?php echo esc_attr($title ?: 'Sematan Iframe'); ?>" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen style="height:clamp(260px, 55vh, <?php echo (int) $eHeight; ?>px)"></iframe>
                     </div>
                 <?php endif; ?>
-            <?php else : ?>
-                <p class="pa-sched-empty">Tempel URL sematan HTTPS pada pengaturan blok <strong>Sematan Iframe / Aplikasi</strong>.</p>
+            <?php else :
+                if (!function_exists('is_user_logged_in') || !is_user_logged_in() || !function_exists('current_user_can') || !current_user_can('manage_options')) {
+                    ob_end_clean();
+                    return '';
+                }
+            ?>
+                <p class="pa-sched-empty">Blok Sematan Iframe belum diisi (tersembunyi dari publik). <?php echo function_exists('pa_sinova_frontend_admin_tip') ? pa_sinova_frontend_admin_tip('Tempel URL sematan HTTPS pada Editor Grid Blok ini di SINOVA Hub → Tampilan Beranda.', 'homepage') : ''; ?></p>
             <?php endif; ?>
         </section>
         <?php
@@ -2400,8 +2405,13 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                         <figcaption><?php echo esc_html((string) $bCfg['caption']); ?></figcaption>
                     <?php endif; ?>
                 </figure>
-            <?php else : ?>
-                <p class="pa-sched-empty">Pilih gambar melalui Media Library atau isi URL gambar pada pengaturan blok.</p>
+            <?php else :
+                if (!function_exists('is_user_logged_in') || !is_user_logged_in() || !function_exists('current_user_can') || !current_user_can('manage_options')) {
+                    ob_end_clean();
+                    return '';
+                }
+            ?>
+                <p class="pa-sched-empty">Blok Gambar / Poster belum diisi (tersembunyi dari publik). <?php echo function_exists('pa_sinova_frontend_admin_tip') ? pa_sinova_frontend_admin_tip('Pilih gambar melalui Media Library pada pengaturan blok Gambar ini di SINOVA Hub → Tampilan Beranda.', 'homepage') : ''; ?></p>
             <?php endif; ?>
         </section>
         <?php
@@ -2471,8 +2481,13 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                         </div>
                     <?php endif; ?>
                 </div>
-            <?php else : ?>
-                <p class="pa-sched-empty">Tambahkan gambar slide pada pengaturan blok <strong>Slider Gambar / Infografis</strong>.</p>
+            <?php else :
+                if (!function_exists('is_user_logged_in') || !is_user_logged_in() || !function_exists('current_user_can') || !current_user_can('manage_options')) {
+                    ob_end_clean();
+                    return '';
+                }
+            ?>
+                <p class="pa-sched-empty">Blok Slider Gambar belum diisi (tersembunyi dari publik). <?php echo function_exists('pa_sinova_frontend_admin_tip') ? pa_sinova_frontend_admin_tip('Tambahkan gambar slide pada pengaturan blok Slider Gambar di SINOVA Hub → Tampilan Beranda.', 'homepage') : ''; ?></p>
             <?php endif; ?>
         </section>
         <?php
@@ -5144,6 +5159,119 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
 .pa-mega-sub3-toggle:hover,
 .pa-mega-sub3-toggle:focus-visible {
     background: rgba(var(--pa-green-rgb, 5, 110, 79), 0.14) !important;
+}
+/* Master-Detail Split-Pane Mega Menu (mencegah kolom memanjang ke bawah saat banyak sub-menu) */
+.pa-mega-split {
+    display: block;
+}
+.pa-mega-detail {
+    display: none;
+}
+@media (min-width: 960px) {
+    .pa-mega-panel.is-split-mode {
+        width: min(95vw, 960px) !important;
+    }
+    .pa-mega-panel.is-split-mode .pa-mega-split {
+        display: grid;
+        grid-template-columns: minmax(0, 1.38fr) minmax(290px, 0.96fr);
+        gap: 14px;
+        align-items: start;
+    }
+    .pa-mega-panel.is-split-mode .pa-mega-master {
+        max-height: min(60vh, 430px);
+        overflow-y: auto;
+        padding-right: 4px;
+        scrollbar-width: thin;
+    }
+    .pa-mega-panel.is-split-mode .pa-mega-master > .pa-mega-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .pa-mega-panel.is-split-mode .pa-mega-master .pa-mega-subwrap {
+        display: none !important;
+    }
+    .pa-mega-panel.is-split-mode .pa-mega-group-card.is-detail-active {
+        border-color: rgba(var(--pa-green-rgb, 5, 110, 79), 0.48);
+        background: #f2fbf7;
+        box-shadow: 0 8px 18px -12px rgba(2, 44, 34, 0.25), inset 3px 0 0 var(--pa-gold, #C9A227);
+    }
+    .pa-mega-panel.is-split-mode .pa-mega-group-card.is-detail-active .pa-mega-chev {
+        color: var(--pa-green, #056e4f);
+        transform: translateX(2px);
+    }
+    .pa-mega-panel.is-split-mode .pa-mega-detail {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        max-height: min(60vh, 430px);
+        overflow-y: auto;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: #f6faf8;
+        border: 1px solid rgba(var(--pa-green-rgb, 5, 110, 79), 0.16);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        scrollbar-width: thin;
+    }
+    .pa-mega-detail-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+    }
+    .pa-mega-detail-pill {
+        appearance: none !important;
+        -webkit-appearance: none !important;
+        padding: 4px 9px !important;
+        border-radius: 999px !important;
+        border: 1px solid rgba(var(--pa-green-rgb, 5, 110, 79), 0.18) !important;
+        background: #ffffff !important;
+        color: #334155 !important;
+        font: 700 11px/1.2 var(--pa-font, 'Inter', system-ui, sans-serif) !important;
+        cursor: pointer !important;
+        transition: all 0.14s ease !important;
+    }
+    .pa-mega-detail-pill:hover,
+    .pa-mega-detail-pill.is-active {
+        background: var(--pa-green, #056e4f) !important;
+        border-color: var(--pa-green, #056e4f) !important;
+        color: #ffffff !important;
+    }
+    .pa-mega-detail-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .pa-mega-detail-title {
+        margin: 0;
+        font-size: 13.5px;
+        font-weight: 800;
+        color: var(--pa-green-dark, #043927);
+        line-height: 1.3;
+    }
+    .pa-mega-detail-direct {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--pa-green, #056e4f);
+        text-decoration: none;
+    }
+    .pa-mega-detail-direct:hover {
+        text-decoration: underline;
+    }
+    .pa-mega-detail-list {
+        list-style: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 3px !important;
+    }
+    .pa-mega-detail-list > li {
+        list-style: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
 }
 .pa-mega-panel > li.pa-mega-foot {
     padding: 8px 15px 9px !important;
@@ -8156,6 +8284,33 @@ html[data-pa-theme="dark"] body.pa-sinova-classic-shell #ast-desktop-header .mai
     background: #1d382b !important;
     color: #E5C158 !important;
 }
+html[data-pa-theme="dark"] .pa-mega-panel.is-split-mode .pa-mega-group-card.is-detail-active {
+    background: #1f3c2f !important;
+    border-color: #E5C158 !important;
+}
+html[data-pa-theme="dark"] .pa-mega-panel.is-split-mode .pa-mega-detail {
+    background: #10241b;
+    border-color: #2c4c3b;
+    box-shadow: none;
+}
+html[data-pa-theme="dark"] .pa-mega-detail-pills {
+    border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+html[data-pa-theme="dark"] .pa-mega-detail-pill {
+    background: #162a21 !important;
+    border-color: #2c4c3b !important;
+    color: #dbe7e0 !important;
+}
+html[data-pa-theme="dark"] .pa-mega-detail-pill:hover,
+html[data-pa-theme="dark"] .pa-mega-detail-pill.is-active {
+    background: #056e4f !important;
+    border-color: #E5C158 !important;
+    color: #fde68a !important;
+}
+html[data-pa-theme="dark"] .pa-mega-detail-title,
+html[data-pa-theme="dark"] .pa-mega-detail-direct {
+    color: #E5C158;
+}
 html[data-pa-theme="dark"] .pa-shell-menu > li > a,
 html[data-pa-theme="dark"] .pa-shell-submenu a,
 html[data-pa-theme="dark"] .pa-ticker-link,
@@ -10258,6 +10413,66 @@ html[data-pa-theme="dark"] .pa-yt-item { background: #182a20; border-color: #355
 html[data-pa-theme="dark"] .pa-yt-item.is-active { background: #1a3a2b; border-color: #C9A227; }
 html[data-pa-theme="dark"] .pa-yt-empty { background: #182a20; border-color: #355241; color: #cbd5e1; }
 html[data-pa-theme="dark"] .pa-yt-empty h4 { color: #E5C158; }
+.pa-yt-edu-stage { background: #f8fafc; }
+.pa-yt-edu-stage .pa-yt-poster { object-fit: contain; padding: 10px; background: #ffffff; }
+.pa-yt-educap { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.pa-yt-edubtn { display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; background: #E5C158; color: #022c22 !important; font-size: 11.5px; font-weight: 800; text-decoration: none !important; }
+.pa-yt-edubtn:hover { background: #fde68a; }
+html[data-pa-theme="dark"] .pa-yt-edu-stage .pa-yt-poster { background: #0f2018; }
+
+/* Tooltip Bantuan (i) Khusus Admin Login di Frontend (Tersembunyi Total bagi Publik) */
+.pa-fe-admin-tip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    margin-left: 6px;
+    border-radius: 999px;
+    background: #fef3c7;
+    border: 1px solid #d97706;
+    color: #92400e;
+    font-size: 11px;
+    font-weight: 800;
+    font-style: normal;
+    line-height: 1;
+    vertical-align: middle;
+    cursor: help;
+}
+.pa-fe-admin-pop {
+    display: none;
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 7px);
+    transform: translateX(-50%);
+    width: min(320px, 78vw);
+    padding: 9px 11px;
+    border-radius: 9px;
+    background: #022c22;
+    color: #f8fafc;
+    border: 1px solid #E5C158;
+    box-shadow: 0 12px 26px rgba(2, 44, 34, 0.35);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.45;
+    text-align: left;
+    text-transform: none;
+    letter-spacing: normal;
+    z-index: 9990;
+}
+.pa-fe-admin-pop a {
+    display: inline-block;
+    margin-top: 4px;
+    color: #fde68a !important;
+    font-weight: 700;
+    text-decoration: underline !important;
+}
+.pa-fe-admin-tip:hover .pa-fe-admin-pop,
+.pa-fe-admin-tip:focus .pa-fe-admin-pop,
+.pa-fe-admin-tip:focus-within .pa-fe-admin-pop {
+    display: block;
+}
 
 /* Blok Pro KangDevlp Builder Frontend (Tabs, Counter, Timeline, Alert, Gallery) */
 .pa-kd-tabs-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; border-bottom: 1px solid #d5e6dc; padding-bottom: 8px; }
@@ -10642,7 +10857,7 @@ html[data-pa-theme="dark"] .pa-promo-body p { color: #cbd5e1; }
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.4') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.5') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -11617,19 +11832,22 @@ if ($rvKeyOpt !== '') :
 
                 while(sub.firstChild){ sub.removeChild(sub.firstChild); }
                 sub.classList.add('pa-mega-panel');
-                var panelSize = 'lg';
-                var cols = hasNested ? '3' : '4';
-                if(groups.length <= 4){
-                    panelSize = 'xs';
-                    cols = '1';
-                    li.classList.add('pa-mega-anchor-self');
-                } else if(groups.length <= 8){
-                    panelSize = 'sm';
-                    cols = '2';
-                    li.classList.add('pa-mega-anchor-self');
-                } else if(groups.length <= 15){
-                    panelSize = 'md';
-                    cols = '3';
+                if(hasNested) sub.classList.add('is-split-mode');
+                var panelSize = hasNested ? (groups.length <= 4 ? 'sm' : 'split') : 'lg';
+                var cols = hasNested ? (groups.length <= 4 ? '1' : '2') : '4';
+                if(!hasNested){
+                    if(groups.length <= 4){
+                        panelSize = 'xs';
+                        cols = '1';
+                        li.classList.add('pa-mega-anchor-self');
+                    } else if(groups.length <= 8){
+                        panelSize = 'sm';
+                        cols = '2';
+                        li.classList.add('pa-mega-anchor-self');
+                    } else if(groups.length <= 15){
+                        panelSize = 'md';
+                        cols = '3';
+                    }
                 }
                 sub.setAttribute('data-mega-size', panelSize);
 
@@ -11650,7 +11868,7 @@ if ($rvKeyOpt !== '') :
 
                 var headHint = document.createElement('span');
                 headHint.className = 'pa-mega-head-hint';
-                headHint.textContent = hasNested ? 'Sorot atau klik sub-kategori untuk rincian' : 'Klik item untuk membuka layanan';
+                headHint.textContent = hasNested ? 'Sorot sub-kategori di kiri untuk melihat rincian di kanan' : 'Klik item untuk membuka layanan';
 
                 headLi.appendChild(headLeft);
                 headLi.appendChild(headHint);
@@ -11699,6 +11917,119 @@ if ($rvKeyOpt !== '') :
                 }
 
                 var subGroupResets = [];
+                var nestedEntries = [];
+                var detailPane = null;
+                var detailPills = null;
+                var detailHead = null;
+                var detailList = null;
+
+                function isDesktopSplit(){
+                    var mobileBp = navUl.classList.contains('pa-shell-menu') ? 960 : 921;
+                    return hasNested && window.innerWidth >= mobileBp;
+                }
+
+                function showDetailGroup(targetIdx){
+                    if(!nestedEntries.length || !detailHead || !detailList) return;
+                    var chosen = nestedEntries[targetIdx] || nestedEntries[0];
+                    nestedEntries.forEach(function(ne, nIdx){
+                        var on = (ne === chosen);
+                        if(ne.box) ne.box.classList.toggle('is-detail-active', on);
+                        if(ne.pill) ne.pill.classList.toggle('is-active', on);
+                    });
+                    while(detailHead.firstChild) detailHead.removeChild(detailHead.firstChild);
+                    while(detailList.firstChild) detailList.removeChild(detailList.firstChild);
+
+                    var hTitle = document.createElement('h4');
+                    hTitle.className = 'pa-mega-detail-title';
+                    hTitle.textContent = chosen.group.node.label + ' (' + chosen.group.children.length + ')';
+                    detailHead.appendChild(hTitle);
+
+                    if(isNavigableHref(chosen.group.node.href)){
+                        var directA = buildAnchorEl('pa-mega-detail-direct', chosen.group.node, 'Buka halaman →');
+                        detailHead.appendChild(directA);
+                    }
+
+                    var detailResets = [];
+                    chosen.group.children.forEach(function(ch){
+                        var dLi = document.createElement('li');
+                        if(!ch.children || !ch.children.length){
+                            if(isNavigableHref(ch.node.href)){
+                                var da = buildAnchorEl('pa-mega-sublink', ch.node, ch.node.label);
+                                dLi.appendChild(da);
+                                bindCrumb(da, chosen.group.node.label + ' › ' + ch.node.label + '  —  ' + shortUrlPath(ch.node.href));
+                            } else {
+                                var ds = document.createElement('span');
+                                ds.className = 'pa-mega-sublink';
+                                ds.textContent = ch.node.label;
+                                dLi.appendChild(ds);
+                            }
+                        } else {
+                            var dl4Box = document.createElement('div');
+                            dl4Box.className = 'pa-mega-sub3-group';
+                            var dl4Head = document.createElement('div');
+                            dl4Head.className = 'pa-mega-sub3-head';
+                            var dl4Btn = null;
+                            if(isNavigableHref(ch.node.href)){
+                                var dl4Link = buildAnchorEl('pa-mega-sublink', ch.node, ch.node.label);
+                                dl4Head.appendChild(dl4Link);
+                                bindCrumb(dl4Link, chosen.group.node.label + ' › ' + ch.node.label + '  —  ' + shortUrlPath(ch.node.href));
+                                dl4Btn = document.createElement('button');
+                                dl4Btn.type = 'button';
+                                dl4Btn.className = 'pa-mega-sub3-toggle';
+                                dl4Btn.setAttribute('aria-expanded', 'false');
+                                dl4Btn.setAttribute('aria-label', 'Tampilkan sub-menu ' + ch.node.label);
+                                dl4Btn.appendChild(makeChevronSvg());
+                                dl4Head.appendChild(dl4Btn);
+                            } else {
+                                dl4Btn = document.createElement('button');
+                                dl4Btn.type = 'button';
+                                dl4Btn.className = 'pa-mega-sub3-trigger';
+                                dl4Btn.setAttribute('aria-expanded', 'false');
+                                var dl4Txt = document.createElement('span');
+                                dl4Txt.className = 'pa-mega-card-label';
+                                dl4Txt.textContent = ch.node.label;
+                                var dl4Meta = document.createElement('span');
+                                dl4Meta.className = 'pa-mega-group-meta';
+                                var dl4Cnt = document.createElement('span');
+                                dl4Cnt.className = 'pa-mega-group-cnt';
+                                dl4Cnt.textContent = String(ch.children.length);
+                                dl4Meta.appendChild(dl4Cnt);
+                                dl4Meta.appendChild(makeChevronSvg());
+                                dl4Btn.appendChild(dl4Txt);
+                                dl4Btn.appendChild(dl4Meta);
+                                dl4Head.appendChild(dl4Btn);
+                            }
+                            var dl4Wrap = document.createElement('div');
+                            dl4Wrap.className = 'pa-mega-subwrap';
+                            dl4Wrap.setAttribute('aria-hidden', 'true');
+                            var dl4Inner = document.createElement('div');
+                            dl4Inner.className = 'pa-mega-subwrap-inner';
+                            var dl4Ul = document.createElement('ul');
+                            dl4Ul.className = 'pa-mega-sublist is-level4';
+                            ch.children.forEach(function(gg){
+                                var ggLi = document.createElement('li');
+                                if(isNavigableHref(gg.href)){
+                                    var ggA = buildAnchorEl('pa-mega-sublink', gg, gg.label);
+                                    ggLi.appendChild(ggA);
+                                    bindCrumb(ggA, ch.node.label + ' › ' + gg.label + '  —  ' + shortUrlPath(gg.href));
+                                } else {
+                                    var ggS = document.createElement('span');
+                                    ggS.className = 'pa-mega-sublink';
+                                    ggS.textContent = gg.label;
+                                    ggLi.appendChild(ggS);
+                                }
+                                dl4Ul.appendChild(ggLi);
+                            });
+                            dl4Inner.appendChild(dl4Ul);
+                            dl4Wrap.appendChild(dl4Inner);
+                            dl4Box.appendChild(dl4Head);
+                            dl4Box.appendChild(dl4Wrap);
+                            bindCollapsibleGroup(dl4Box, dl4Btn, dl4Wrap, detailList, ':scope > li > .pa-mega-sub3-group.is-sub-open', detailResets);
+                            dLi.appendChild(dl4Box);
+                        }
+                        detailList.appendChild(dLi);
+                    });
+                }
 
                 groups.forEach(function(g){
                     var cardLi = document.createElement('li');
@@ -11857,6 +12188,21 @@ if ($rvKeyOpt !== '') :
                         grpBox.appendChild(grpHead);
                         grpBox.appendChild(subWrap);
                         bindCollapsibleGroup(grpBox, grpBtn, subWrap, grid, ':scope > li > .pa-mega-group-card.is-sub-open', subGroupResets);
+
+                        var nIdx = nestedEntries.length;
+                        nestedEntries.push({ group: g, box: grpBox, pill: null });
+                        grpBox.addEventListener('mouseenter', function(){
+                            if(isDesktopSplit()) showDetailGroup(nIdx);
+                        });
+                        grpBox.addEventListener('focusin', function(){
+                            if(isDesktopSplit()) showDetailGroup(nIdx);
+                        });
+                        if(grpBtn){
+                            grpBtn.addEventListener('click', function(){
+                                if(isDesktopSplit()) showDetailGroup(nIdx);
+                            });
+                        }
+
                         cardLi.appendChild(grpBox);
                     }
                     grid.appendChild(cardLi);
@@ -11866,7 +12212,44 @@ if ($rvKeyOpt !== '') :
                     crumbTxt.textContent = defaultCrumb;
                 });
 
-                bodyLi.appendChild(grid);
+                if(hasNested && nestedEntries.length){
+                    var splitBox = document.createElement('div');
+                    splitBox.className = 'pa-mega-split';
+                    var masterCol = document.createElement('div');
+                    masterCol.className = 'pa-mega-master';
+                    masterCol.appendChild(grid);
+
+                    detailPane = document.createElement('div');
+                    detailPane.className = 'pa-mega-detail';
+                    detailPane.setAttribute('aria-label', 'Rincian sub-menu');
+
+                    detailPills = document.createElement('div');
+                    detailPills.className = 'pa-mega-detail-pills';
+                    nestedEntries.forEach(function(ne, pIdx){
+                        var pillBtn = document.createElement('button');
+                        pillBtn.type = 'button';
+                        pillBtn.className = 'pa-mega-detail-pill';
+                        pillBtn.textContent = ne.group.node.label + ' (' + ne.group.children.length + ')';
+                        pillBtn.addEventListener('mouseenter', function(){ showDetailGroup(pIdx); });
+                        pillBtn.addEventListener('click', function(){ showDetailGroup(pIdx); });
+                        ne.pill = pillBtn;
+                        detailPills.appendChild(pillBtn);
+                    });
+                    detailHead = document.createElement('div');
+                    detailHead.className = 'pa-mega-detail-head';
+                    detailList = document.createElement('ul');
+                    detailList.className = 'pa-mega-detail-list';
+
+                    detailPane.appendChild(detailPills);
+                    detailPane.appendChild(detailHead);
+                    detailPane.appendChild(detailList);
+                    splitBox.appendChild(masterCol);
+                    splitBox.appendChild(detailPane);
+                    bodyLi.appendChild(splitBox);
+                    showDetailGroup(0);
+                } else {
+                    bodyLi.appendChild(grid);
+                }
 
                 sub.appendChild(headLi);
                 sub.appendChild(bodyLi);
@@ -11894,6 +12277,7 @@ if ($rvKeyOpt !== '') :
                     alignViewport: alignMegaViewport,
                     resetSubGroups: function(){
                         subGroupResets.forEach(function(fn){ fn(); });
+                        if(hasNested && nestedEntries.length) showDetailGroup(0);
                     }
                 };
                 megaEntries.push(entry);
@@ -13612,6 +13996,27 @@ if ($rvKeyOpt !== '') :
                     loadYtEmbed(panel, item.getAttribute('data-yt-select') || '', item.getAttribute('data-yt-item-title') || '');
                 });
             });
+            panel.querySelectorAll('[data-edu-select]').forEach(function(item){
+                item.addEventListener('click', function(){
+                    panel.querySelectorAll('[data-edu-select]').forEach(function(b){
+                        var on = (b === item);
+                        b.classList.toggle('is-active', on);
+                        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                    });
+                    var eduTitle = panel.querySelector('[data-edu-active-title]');
+                    var eduImg   = panel.querySelector('[data-edu-img]');
+                    var eduLink  = panel.querySelector('[data-edu-link]');
+                    var nxtTitle = item.getAttribute('data-edu-item-title') || '';
+                    var nxtImg   = item.getAttribute('data-edu-item-img') || '';
+                    var nxtUrl   = item.getAttribute('data-edu-item-url') || '';
+                    if(eduTitle && nxtTitle) eduTitle.textContent = nxtTitle;
+                    if(eduImg && nxtImg){
+                        eduImg.setAttribute('src', nxtImg);
+                        if(nxtTitle) eduImg.setAttribute('alt', nxtTitle);
+                    }
+                    if(eduLink && nxtUrl) eduLink.setAttribute('href', nxtUrl);
+                });
+            });
         });
     });
 
@@ -13724,7 +14129,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.4') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.5') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';
