@@ -774,6 +774,26 @@ button { font: inherit; color: inherit; }
   font-weight: 700;
 }
 .m-sipp-live { color: #f3d678; }
+.m-sipp-right { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.m-full-link {
+  display: inline-flex; align-items: center;
+  padding: 3px 9px; border-radius: 999px;
+  background: #f3d678; color: #022c22;
+  font-weight: 800; font-size: 0.66rem; text-decoration: none;
+}
+.m-full-link:hover { background: #fde68a; }
+.preset-quick-links {
+  margin-top: 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  font-size: 0.72rem;
+}
+.preset-quick-links span { color: var(--ink-muted); font-weight: 700; }
+.preset-quick-links a {
+  padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--surface);
+  color: var(--emerald); text-decoration: none; font-weight: 700;
+}
+.preset-quick-links a:hover { background: var(--emerald); color: #ffffff; border-color: var(--emerald); }
 
 /* Sections Shared */
 .section {

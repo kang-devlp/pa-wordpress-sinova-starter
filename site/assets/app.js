@@ -129,9 +129,11 @@
     var z2TitleEl = document.getElementById('m-z2-title');
     var badgeEl = document.getElementById('m-preset-badge');
 
+    var fullDemoEl = document.getElementById('preview-open-full-demo');
+
     var PRESET_META = {
       altair: {
-        url: 'pa-satker.go.id · Opsi A Altair',
+        url: 'pa-contoh.go.id · Opsi A Altair',
         pill: 'Navbar Klasik Zamrud-Emas',
         kicker: 'Opsi A · Altair · Minimalis Publik',
         title: 'The Judicial Registry — Portal Formal',
@@ -143,7 +145,7 @@
         badge: 'Style: Altair →'
       },
       baham: {
-        url: 'pa-satker.go.id · Opsi B Baham',
+        url: 'pa-contoh.go.id · Opsi B Baham',
         pill: 'Navbar Klasik Zamrud-Oranye',
         kicker: 'Opsi B · Baham · Bento Produktif',
         title: 'Ledger Layanan 01–08 & Live PTSP',
@@ -155,7 +157,7 @@
         badge: 'Style: Baham →'
       },
       canopus: {
-        url: 'pa-satker.go.id · Opsi C Canopus',
+        url: 'pa-contoh.go.id · Opsi C Canopus',
         pill: 'Logo Tengah · Khusus Canopus',
         kicker: 'Opsi C · Canopus · Editorial Slider',
         title: 'Slider Editorial & Band Zamrud Layanan',
@@ -167,7 +169,7 @@
         badge: 'Style: Canopus →'
       },
       sirius: {
-        url: 'wp.pa-bintuhan.go.id · Opsi D Sirius',
+        url: 'pa-contoh.go.id · Opsi D Sirius',
         pill: 'Header Putih (Hijau di Dark Mode)',
         kicker: 'Opsi D · Sirius · Default Baru v3.2',
         title: 'Bar Atas Putih Bersih, 8 Kartu Dwi-Warna & Feed Jadwal',
@@ -179,7 +181,7 @@
         badge: 'Default: Sirius ✓'
       },
       custom: {
-        url: 'pa-satker.go.id · Opsi E Custom Satker',
+        url: 'pa-contoh.go.id · Opsi E Custom Satker',
         pill: 'Warna & Susunan Bebas Diubah',
         kicker: 'Opsi E · Custom Satker · Tahan Update',
         title: 'Tata Letak & Palet Warna Pilihan Satuan Kerja',
@@ -208,6 +210,7 @@
       if (z1c2) z1c2.textContent = m.z1c2;
       if (z2TitleEl) z2TitleEl.textContent = m.z2Title;
       if (badgeEl) badgeEl.textContent = m.badge;
+      if (fullDemoEl) fullDemoEl.setAttribute('href', './demo.html?preset=' + encodeURIComponent(key));
     }
 
     presetBtns.forEach(function (btn) {

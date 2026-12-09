@@ -7,8 +7,13 @@
 - Fitur Utama: 5 Paket Tampilan (Opsi A Altair, Opsi B Baham, Opsi C Canopus, Opsi D Sirius berheader putih adaptif Dark Mode, & Opsi E Custom Satker), Statistik & Grafik Perkara (SIPP Web / Rekap Excel / Iframe), Folder Explorer ZI & DIPA, Bagan Struktur & Statistik Pegawai SIMTEPA tahan gangguan, serta Hardening Keamanan & Integritas v3.2.2 (Ed25519 Fail-Closed, Strict CSP anti-nonce-reuse, Visual Builder Anti-XSS, HMAC Replay/Rate-Limit, FIM & MFA Recovery).
 - Unduh Plugin Siap Pakai (.zip): https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip
 - Repositori Resmi: https://github.com/kang-devlp/pa-wordpress-sinova-starter
-- Demo Interaktif 5 Opsi Tampilan: https://kang-devlp.github.io/pa-wordpress-sinova-starter/
-- Implementasi Live (Sirius Putih Adaptif): https://wp.pa-bintuhan.go.id/
+- Demo Interaktif 5 Opsi Tampilan (Landing): https://kang-devlp.github.io/pa-wordpress-sinova-starter/
+- Live Demo Layar Penuh (Semua Template): https://kang-devlp.github.io/pa-wordpress-sinova-starter/demo.html
+  - Opsi A Altair: https://kang-devlp.github.io/pa-wordpress-sinova-starter/demo.html?preset=altair
+  - Opsi B Baham: https://kang-devlp.github.io/pa-wordpress-sinova-starter/demo.html?preset=baham
+  - Opsi C Canopus: https://kang-devlp.github.io/pa-wordpress-sinova-starter/demo.html?preset=canopus
+  - Opsi D Sirius (Putih Adaptif): https://kang-devlp.github.io/pa-wordpress-sinova-starter/demo.html?preset=sirius
+  - Opsi E Custom Satker: https://kang-devlp.github.io/pa-wordpress-sinova-starter/demo.html?preset=custom
 
 ## Perbandingan Ringkas Platform Website Satker
 - WordPress PA SINOVA ("Rumah Modern Siap Huni & Modular"): operator non-IT langsung mengerti dalam 15 menit, update 1-klik aman Ed25519, tidak bergantung satu programmer saat mutasi.

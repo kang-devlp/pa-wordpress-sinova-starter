@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="id" data-tone="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live Demo 5 Paket Tampilan · PA SINOVA Edition (v3.2.4 — Canopus)</title>
+  <meta name="description" content="Pratinjau langsung layar penuh 5 Paket Tampilan PA SINOVA Edition (Altair, Baham, Canopus, Sirius Putih Adaptif, dan Custom Satker) langsung di GitHub Pages.">
+  <meta name="theme-color" content="#056e4f">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./assets/demo.css">
+  <script src="./assets/demo.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#demo-portal-main">Lewati ke pratinjau portal</a>
+
+  <!-- Sticky Preview Studio Bar -->
+  <header id="studio-bar" class="studio-bar" aria-label="Bilah kendali pratinjau template">
+    <div class="sb-inner">
+      <div class="sb-left">
+        <a class="sb-back" href="./index.html">&#8592; Beranda</a>
+        <div class="sb-brand">
+          <strong>Live Demo PA SINOVA</strong>
+          <span id="sb-active-label">Opsi D · Sirius (Putih Adaptif)</span>
+        </div>
+      </div>
+
+      <div class="sb-presets" role="group" aria-label="Pilih paket tampilan PA SINOVA">
+        <button type="button" class="sb-preset-btn" data-demo-preset="altair" aria-pressed="false">Opsi A · Altair</button>
+        <button type="button" class="sb-preset-btn" data-demo-preset="baham" aria-pressed="false">Opsi B · Baham</button>
+        <button type="button" class="sb-preset-btn" data-demo-preset="canopus" aria-pressed="false">Opsi C · Canopus</button>
+        <button type="button" class="sb-preset-btn" data-demo-preset="sirius" aria-pressed="true">Opsi D · Sirius ★</button>
+        <button type="button" class="sb-preset-btn" data-demo-preset="custom" aria-pressed="false">Opsi E · Custom</button>
+      </div>
+
+      <div class="sb-tools">
+        <div class="sb-switch" role="group" aria-label="Ukuran layar pratinjau">
+          <button type="button" data-demo-vp="desktop" aria-pressed="true">Desktop</button>
+          <button type="button" data-demo-vp="tablet" aria-pressed="false">Tablet</button>
+          <button type="button" data-demo-vp="mobile" aria-pressed="false">Ponsel</button>
+        </div>
+        <div class="sb-switch" role="group" aria-label="Mode siang atau malam">
+          <button type="button" data-demo-tone="light" aria-pressed="true">Terang</button>
+          <button type="button" data-demo-tone="dark" aria-pressed="false">Gelap</button>
+        </div>
+        <button id="demo-copy-link" type="button" class="sb-action" title="Salin tautan preset aktif">Salin Link</button>
+        <a class="sb-download" data-sinova-download href="https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip">Unduh <span data-sinova-version data-prefix-v="true">v3.2.4</span></a>
+      </div>
+    </div>
+
+    <!-- Custom Satker Toolbar (shown only for Opsi E · Custom) -->
+    <div id="demo-custom-bar" class="custom-bar" hidden>
+      <div class="custom-bar-inner">
+        <div class="cb-group">
+          <span>Palet Aksen:</span>
+          <button type="button" data-custom-accent="emerald" aria-pressed="true">Zamrud Emas</button>
+          <button type="button" data-custom-accent="blue" aria-pressed="false">Biru Samudra</button>
+          <button type="button" data-custom-accent="maroon" aria-pressed="false">Marun Resmi</button>
+          <button type="button" data-custom-accent="orange" aria-pressed="false">Zamrud Oranye</button>
+        </div>
+        <div class="cb-group">
+          <span>Bar Atas:</span>
+          <button type="button" data-custom-hdr="white_auto_dark" aria-pressed="true">Putih Adaptif</button>
+          <button type="button" data-custom-hdr="emerald" aria-pressed="false">Hijau Zamrud</button>
+        </div>
+        <div class="cb-group">
+          <span>Navbar:</span>
+          <button type="button" data-custom-nav="classic" aria-pressed="true">Klasik</button>
+          <button type="button" data-custom-nav="ma_centered" aria-pressed="false">Logo Tengah</button>
+        </div>
+        <div class="cb-group">
+          <span>Gaya Layanan:</span>
+          <button type="button" data-custom-svc="clean_civic" aria-pressed="true">Clean Civic</button>
+          <button type="button" data-custom-svc="emerald_band" aria-pressed="false">Band Zamrud</button>
+          <button type="button" data-custom-svc="judicial_registry" aria-pressed="false">Judicial Registry</button>
+          <button type="button" data-custom-svc="cards" aria-pressed="false">Kartu Klasik</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Viewport Frame Wrapper -->
+  <div id="demo-stage" class="demo-stage" data-vp="desktop">
+    <div id="demo-portal" class="portal" data-preset="sirius" data-hdr="white_auto_dark" data-nav="classic" data-hero="editorial_slider" data-svc="clean_civic" data-accent="emerald">
+
+      <!-- Simulated Portal Topbar -->
+      <div id="dp-topbar" class="dp-topbar">
+        <div class="dp-container dp-topbar-inner">
+          <div class="dp-top-meta">
+            <span>Portal Resmi: <strong>pa-contoh.go.id</strong></span>
+            <span class="dp-sep" aria-hidden="true">|</span>
+            <span id="dp-clock">WIB · 2026</span>
+            <span class="dp-ptsp-pill">&#9679; PTSP LAYANAN AKTIF</span>
+          </div>
+          <div class="dp-top-tools">
+            <span class="dp-hdr-tag" id="dp-hdr-mode-tag">Mode Header: Putih Adaptif</span>
+            <button id="dp-portal-tone-btn" type="button" class="dp-mini-btn" aria-pressed="false">Dark Mode</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Simulated Portal Navbar -->
+      <header id="dp-navbar" class="dp-navbar">
+        <div class="dp-container dp-nav-inner">
+          <a href="#demo-portal-main" class="dp-brand">
+            <svg class="dp-crest" width="42" height="42" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <rect x="4" y="4" width="56" height="56" rx="14" fill="#056e4f" stroke="#d4af37" stroke-width="3"/>
+              <path d="M32 14L48 22V26H16V22L32 14Z" fill="#f3d678"/>
+              <path d="M20 29H25V44H20V29ZM29.5 29H34.5V44H29.5V29ZM39 29H44V44H39V29Z" fill="#ffffff"/>
+              <rect x="16" y="46" width="32" height="4" rx="2" fill="#d4af37"/>
+            </svg>
+            <div>
+              <strong>Pengadilan Agama Contoh</strong>
+              <span>Kelas IA · Mahkamah Agung Republik Indonesia</span>
+            </div>
+          </a>
+
+          <nav class="dp-menu" aria-label="Navigasi contoh portal Pengadilan Agama">
+            <a href="#demo-portal-main" class="is-active">Beranda</a>
+            <a href="#dp-welcome">Profil Pengadilan</a>
+            <a href="#dp-services-sec">Layanan Hukum</a>
+            <a href="#dp-zi-sec">Transparansi</a>
+            <a href="#dp-sched-sec">Layanan Publik &amp; Pengaduan</a>
+            <a href="#dp-news-sec">Berita &amp; Publikasi</a>
+          </nav>
+
+          <div class="dp-nav-right">
+            <button id="dp-search-pill" type="button" class="dp-search-pill">Cari layanan... <kbd>Ctrl K</kbd></button>
+            <button id="dp-mobile-menu-btn" type="button" class="dp-hamburger" aria-expanded="false" aria-label="Menu seluler">Menu &#9776;</button>
+          </div>
+        </div>
+        <div id="dp-mobile-menu-drawer" class="dp-mobile-drawer" hidden>
+          <a href="#demo-portal-main">Beranda</a>
+          <a href="#dp-welcome">Profil Pengadilan</a>
+          <a href="#dp-services-sec">Layanan Hukum</a>
+          <a href="#dp-zi-sec">Transparansi &amp; Zona Integritas</a>
+          <a href="#dp-sched-sec">Layanan Publik &amp; Pengaduan</a>
+          <a href="#dp-news-sec">Berita &amp; Publikasi</a>
+        </div>
+      </header>
+
+      <!-- Info Ticker Bar -->
+      <div class="dp-ticker" aria-label="Informasi layanan berjalan">
+        <div class="dp-container dp-ticker-inner">
+          <span class="dp-ticker-badge">INFO RESMI</span>
+          <div class="dp-ticker-text" id="dp-ticker-text">
+            Pendaftaran perkara e-Court buka 24 jam · Bebas biaya melalui Posbakum &amp; Prodeo · Layanan prioritas disabilitas tersedia di meja PTSP.
+          </div>
+          <button id="dp-ticker-next" type="button" class="dp-mini-btn">Berikutnya &rarr;</button>
+        </div>
+      </div>
+
+      <!-- Main Content -->
+      <main id="demo-portal-main" class="dp-main">
+        <!-- Hero Zone -->
+        <section id="dp-hero-sec" class="dp-hero-sec">
+          <div class="dp-container">
+            <!-- Hero Preset Container populated dynamically per preset -->
+            <div id="dp-hero-mount"></div>
+            <!-- Baham KPI Strip (rendered in Baham preset) -->
+            <div id="dp-kpi-mount"></div>
+          </div>
+        </section>
+
+        <!-- Pintasan Layanan Utama -->
+        <section id="dp-services-sec" class="dp-section">
+          <div class="dp-container">
+            <div class="dp-sec-head">
+              <div>
+                <span class="dp-kicker">Zona 1 · Akses Layanan Elektronik</span>
+                <h2 id="dp-svc-heading">Pintasan Layanan Utama</h2>
+              </div>
+              <span class="dp-tag-pill" id="dp-svc-style-pill">Gaya: Clean Civic</span>
+            </div>
+            <div id="dp-services-mount"></div>
+          </div>
+        </section>
+
+        <!-- Live SIPP Daftar Perkara (Baham / Canopus / Custom option) -->
+        <section id="dp-sipp-sec" class="dp-section dp-section-tint" hidden>
+          <div class="dp-container" id="dp-sipp-mount"></div>
+        </section>
+
+        <!-- Jadwal Sidang & Statistik Perkara -->
+        <section id="dp-sched-sec" class="dp-section dp-section-alt">
+          <div class="dp-container" id="dp-sched-stats-mount"></div>
+        </section>
+
+        <!-- Sambutan Ketua & Maklumat Pelayanan -->
+        <section id="dp-welcome" class="dp-section">
+          <div class="dp-container dp-welcome-grid">
+            <div class="dp-card dp-welcome-card">
+              <div class="dp-welcome-avatar" aria-hidden="true">
+                <svg width="86" height="86" viewBox="0 0 96 96" fill="none">
+                  <rect width="96" height="96" rx="18" fill="#ecf3f0"/>
+                  <circle cx="48" cy="36" r="16" fill="#056e4f"/>
+                  <path d="M22 82C22 66 33 58 48 58C63 58 74 66 74 82" fill="#056e4f"/>
+                  <path d="M40 58L48 68L56 58" stroke="#f3d678" stroke-width="3" fill="none"/>
+                </svg>
+              </div>
+              <div>
+                <span class="dp-kicker">Sambutan Pimpinan</span>
+                <h2>Drs. H. Ahmad Fauzi, S.H., M.H.</h2>
+                <p class="dp-role-sub">Ketua Pengadilan Agama Contoh · Kelas IA</p>
+                <p>Assalamu&apos;alaikum Wr. Wb. Portal informasi digital ini kami hadirkan untuk menjamin transparansi layanan peradilan, kemudahan akses e-Court, informasi jadwal sidang, serta akuntabilitas kinerja sesuai SK KMA 2-144/2022 dan standar SINOVA Ditjen Badilag.</p>
+              </div>
+            </div>
+            <div class="dp-card dp-maklumat-card">
+              <span class="dp-kicker">Maklumat Pelayanan</span>
+              <h3>Komitmen Zona Integritas WBK / WBBM</h3>
+              <p>&ldquo;Dengan ini kami menyatakan sanggup menyelenggarakan pelayanan sesuai standar pelayanan yang telah ditetapkan secara transparan, akuntabel, bebas pungli, dan ramah kelompok rentan.&rdquo;</p>
+              <div class="dp-badge-row">
+                <span>Jam PTSP: Sen–Kam 08.00–16.30</span>
+                <span>Jumat: 08.00–17.00</span>
+                <span>WhatsApp Info: (0812) 0000-1234</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Berita & Pengumuman -->
+        <section id="dp-news-sec" class="dp-section dp-section-alt">
+          <div class="dp-container dp-news-layout">
+            <div>
+              <div class="dp-sec-head">
+                <div>
+                  <span class="dp-kicker">Zona 2 · Kabar Satker</span>
+                  <h2>Berita &amp; Kegiatan Terkini</h2>
+                </div>
+                <span class="dp-tag-pill">Otomatis WebP</span>
+              </div>
+              <div class="dp-news-grid" id="dp-news-mount"></div>
+            </div>
+
+            <aside class="dp-card dp-ann-card" aria-label="Pengumuman resmi dan panggilan ghaib">
+              <div class="dp-ann-head">
+                <h2>Pengumuman &amp; Ghaib</h2>
+                <span>5 Entri Terbaru</span>
+              </div>
+              <div class="dp-tab-row" role="tablist" aria-label="Sumber pengumuman">
+                <button type="button" class="dp-tab-btn" data-ann-tab="satker" aria-selected="true">Satker</button>
+                <button type="button" class="dp-tab-btn" data-ann-tab="ghaib" aria-selected="false">Ghaib</button>
+                <button type="button" class="dp-tab-btn" data-ann-tab="ma" aria-selected="false">MA RI</button>
+                <button type="button" class="dp-tab-btn" data-ann-tab="badilag" aria-selected="false">Badilag</button>
+              </div>
+              <ul id="dp-ann-list" class="dp-ann-list"></ul>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Pimpinan + YouTube Channel -->
+        <section class="dp-section">
+          <div class="dp-container dp-leader-yt-grid">
+            <div class="dp-card">
+              <div class="dp-sec-head dp-compact-head">
+                <div>
+                  <span class="dp-kicker">Profil Pejabat · Sync SIMTEPA</span>
+                  <h2 id="dp-leader-heading">Pimpinan Pengadilan Agama</h2>
+                </div>
+                <div id="dp-cf-controls" class="dp-cf-controls">
+                  <button id="dp-cf-prev" type="button" class="dp-mini-btn" aria-label="Pimpinan sebelumnya">&#8592;</button>
+                  <button id="dp-cf-next" type="button" class="dp-mini-btn" aria-label="Pimpinan berikutnya">&#8594;</button>
+                </div>
+              </div>
+              <div id="dp-leader-mount"></div>
+            </div>
+
+            <div class="dp-card">
+              <div class="dp-sec-head dp-compact-head">
+                <div>
+                  <span class="dp-kicker">Kanal Multimedia</span>
+                  <h2>Video &amp; Edukasi Hukum</h2>
+                </div>
+                <span class="dp-tag-pill">Lazy Poster Facade</span>
+              </div>
+              <div id="dp-yt-mount" class="dp-yt-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Indeks Kepuasan & Explorer Dokumen / ZI -->
+        <section id="dp-zi-sec" class="dp-section dp-section-alt">
+          <div class="dp-container dp-survey-zi-grid">
+            <div class="dp-card">
+              <span class="dp-kicker">Akuntabilitas Publik</span>
+              <h2>Indeks Kepuasan Masyarakat</h2>
+              <div class="dp-survey-cards">
+                <div class="dp-skm-card">
+                  <span>SKM Triwulan IV</span>
+                  <strong>96,40</strong>
+                  <small>Mutu: A (Sangat Baik)</small>
+                </div>
+                <div class="dp-skm-card is-gold">
+                  <span>SPAK Anti-Korupsi</span>
+                  <strong>97,85</strong>
+                  <small>Mutu: A (Bersih Melayani)</small>
+                </div>
+              </div>
+              <p class="dp-muted">Sinkron otomatis dari sistem survei PTSP &amp; tampil di blok Beranda tanpa input manual berulang.</p>
+            </div>
+
+            <div class="dp-card">
+              <div class="dp-sec-head dp-compact-head">
+                <div>
+                  <span class="dp-kicker">Zona 4 · Explorer Dokumen</span>
+                  <h2>Zona Integritas &amp; Dokumen KIP</h2>
+                </div>
+                <input id="dp-zi-search" type="search" class="dp-zi-search" placeholder="Cari folder LIPA / ZI..." aria-label="Cari folder dokumen">
+              </div>
+              <div class="dp-tab-row" role="tablist" aria-label="Filter Area ZI">
+                <button type="button" class="dp-tab-btn" data-zi-area="all" aria-selected="true">Semua</button>
+                <button type="button" class="dp-tab-btn" data-zi-area="area1" aria-selected="false">Area I</button>
+                <button type="button" class="dp-tab-btn" data-zi-area="area6" aria-selected="false">Area VI</button>
+                <button type="button" class="dp-tab-btn" data-zi-area="kip" aria-selected="false">DIPA &amp; LIPA</button>
+              </div>
+              <ul id="dp-zi-list" class="dp-zi-list"></ul>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Portal Footer -->
+      <footer class="dp-footer">
+        <div class="dp-container dp-footer-grid">
+          <div>
+            <h3>Pengadilan Agama Contoh · Kelas IA</h3>
+            <p>Jl. Keadilan No. 1, Kompleks Perkantoran Pemerintah, Kota Contoh 12345.</p>
+            <p>Telp: (021) 555-0100 · PTSP Online · pa-contoh.go.id</p>
+          </div>
+          <div>
+            <h4>Layanan Hukum</h4>
+            <ul>
+              <li><a href="#dp-services-sec">Pendaftaran e-Court</a></li>
+              <li><a href="#dp-sched-sec">Jadwal Sidang &amp; SIPP</a></li>
+              <li><a href="#dp-services-sec">Kalkulator Panjar Biaya</a></li>
+              <li><a href="#dp-services-sec">Posbakum &amp; Prodeo</a></li>
+            </ul>
+          </div>
+          <div>
+            <h4>Transparansi</h4>
+            <ul>
+              <li><a href="#dp-zi-sec">LRA &amp; DIPA Tahun Berjalan</a></li>
+              <li><a href="#dp-zi-sec">LKJiP, IKU &amp; Renstra</a></li>
+              <li><a href="#dp-zi-sec">Zona Integritas 6 Area</a></li>
+              <li><a href="#dp-news-sec">Pengumuman &amp; Ghaib</a></li>
+            </ul>
+          </div>
+          <div>
+            <h4>Template Portal</h4>
+            <p>Demo ini dirender murni dari data simulasi di GitHub Pages agar admin satker dapat membandingkan langsung 5 gaya PA SINOVA sebelum memasang plugin di WordPress.</p>
+          </div>
+        </div>
+        <div class="dp-container dp-footer-bottom">
+          <span>Demo PA SINOVA Edition · <span data-sinova-version data-prefix-v="true">v3.2.4</span> — <span data-sinova-codename>Canopus</span> · Data simulasi pa-contoh.go.id</span>
+          <span>Kolaborasi pengembang TI Peradilan Agama: PA Bintuhan, PA Talu, PA Muarateweh, PA Painan, PA Sumedang, PA Mimika, PA Kuningan, dll &amp; komunitas (<a href="https://github.com/kang-devlp" target="_blank" rel="noopener noreferrer">kang-devlp</a>)</span>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <div id="demo-toast" class="demo-toast" role="status" aria-live="polite"></div>
+</body>
+</html>
