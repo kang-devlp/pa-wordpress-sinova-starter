@@ -1,0 +1,107 @@
+services:
+  db:
+    image: mariadb:11.4
+    container_name: pa-sinova-db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:-pa_sinova_wp}
+      MARIADB_USER: ${DB_USER:-sinova_user}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-sinova_dev_pass}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-sinova_root_pass}
+      TZ: Asia/Jakarta
+    ports:
+      - "127.0.0.1:${DB_PORT:-33060}:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  wordpress:
+    build:
+      context: ./docker/wordpress
+    container_name: pa-sinova-wp
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${WP_PORT:-8080}:80"
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_NAME: ${DB_NAME:-pa_sinova_wp}
+      WORDPRESS_DB_USER: ${DB_USER:-sinova_user}
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD:-sinova_dev_pass}
+      WORDPRESS_TABLE_PREFIX: ${WP_TABLE_PREFIX:-wp_}
+      WORDPRESS_DEBUG: "1"
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_ENVIRONMENT_TYPE', 'local');
+        define('WP_DEBUG_LOG', true);
+        define('WP_DEBUG_DISPLAY', false);
+        // Cache HTML publik diperpendek (15 detik) agar perubahan kode di lokal cepat terlihat
+        if (!defined('PA_HOME_CACHE_FRESH_TTL')) {
+            define('PA_HOME_CACHE_FRESH_TTL', 15);
+        }
+      TZ: Asia/Jakarta
+    volumes:
+      - wp_data:/var/www/html
+      - ./wordpress-mu-plugins:/var/www/html/wp-content/mu-plugins
+      - ./wordpress-templates:/var/www/html/wp-content/wordpress-templates:ro
+      - ./docker/php/local.ini:/usr/local/etc/php/conf.d/zz-sinova-local.ini:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost/wp-includes/version.php >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: pa-sinova-pma
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PMA_PORT:-8081}:80"
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+      PMA_USER: ${DB_USER:-sinova_user}
+      PMA_PASSWORD: ${DB_PASSWORD:-sinova_dev_pass}
+      UPLOAD_LIMIT: 64M
+
+  wpcli:
+    image: wordpress:cli-php8.3
+    container_name: pa-sinova-wpcli
+    profiles: ["tools"]
+    user: "33:33"
+    depends_on:
+      db:
+        condition: service_healthy
+      wordpress:
+        condition: service_started
+    environment:
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_NAME: ${DB_NAME:-pa_sinova_wp}
+      WORDPRESS_DB_USER: ${DB_USER:-sinova_user}
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD:-sinova_dev_pass}
+      WORDPRESS_TABLE_PREFIX: ${WP_TABLE_PREFIX:-wp_}
+      WP_URL: ${WP_URL:-http://localhost:8080}
+      WP_TITLE: ${WP_TITLE:-Pengadilan Agama SINOVA (Dev Lokal)}
+      WP_LOCALE: ${WP_LOCALE:-id_ID}
+      WP_ADMIN_USER: ${WP_ADMIN_USER:-admin}
+      WP_ADMIN_PASSWORD: ${WP_ADMIN_PASSWORD:-SinovaDev!2026}
+      WP_ADMIN_EMAIL: ${WP_ADMIN_EMAIL:-admin@pa-sinova.local}
+    volumes:
+      - wp_data:/var/www/html
+      - ./wordpress-mu-plugins:/var/www/html/wp-content/mu-plugins
+      - ./wordpress-templates:/var/www/html/wp-content/wordpress-templates:ro
+      - ./docker/wpcli/wp-cli.yml:/var/www/html/wp-cli.yml:ro
+      - ./docker/scripts/bootstrap.sh:/usr/local/bin/sinova-bootstrap.sh:ro
+
+volumes:
+  db_data:
+  wp_data:

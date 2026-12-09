@@ -10,12 +10,32 @@ defined('ABSPATH') || exit;
 if (!function_exists('pa_sinova_mm_get_primary_menu')) {
     function pa_sinova_mm_get_primary_menu(): ?WP_Term {
         $locs = get_nav_menu_locations();
-        foreach (array('primary', 'primary_menu', 'main-menu', 'header-menu') as $lk) {
+        if (!is_array($locs)) {
+            $locs = array();
+        }
+        $candidates = function_exists('pa_sinova_primary_menu_location_candidates')
+            ? pa_sinova_primary_menu_location_candidates()
+            : array('primary', 'primary_menu', 'primary-menu', 'menu-1', 'main-menu', 'header-menu', 'top', 'header', 'main', 'navigation');
+
+        foreach ($candidates as $lk) {
             if (!empty($locs[$lk])) {
                 $t = wp_get_nav_menu_object((int) $locs[$lk]);
                 if ($t instanceof WP_Term) {
                     return $t;
                 }
+            }
+        }
+        foreach ($locs as $locKey => $menuId) {
+            if (empty($menuId)) {
+                continue;
+            }
+            $locKeyStr = (string) $locKey;
+            if (function_exists('pa_sinova_is_non_primary_menu_location') && pa_sinova_is_non_primary_menu_location($locKeyStr)) {
+                continue;
+            }
+            $t = wp_get_nav_menu_object((int) $menuId);
+            if ($t instanceof WP_Term) {
+                return $t;
             }
         }
         $byName = wp_get_nav_menu_object('Menu Utama SINOVA');
@@ -324,7 +344,7 @@ if (!function_exists('pa_sinova_mm_create_iframe_page')) {
 
 if (!function_exists('pa_sinova_mm_assign_locations')) {
     /**
-     * Mengikat ID menu WordPress ke seluruh lokasi navigasi tema (primary, secondary_menu, mobile_menu).
+     * Mengikat ID menu WordPress ke seluruh lokasi navigasi utama tema aktif tanpa menimpa lokasi footer/sosial.
      */
     function pa_sinova_mm_assign_locations(int $menuId): void {
         if ($menuId <= 0) {
@@ -334,7 +354,10 @@ if (!function_exists('pa_sinova_mm_assign_locations')) {
         if (!is_array($locations)) {
             $locations = array();
         }
-        foreach (array('primary', 'secondary_menu', 'mobile_menu') as $locKey) {
+        $targetLocs = function_exists('pa_sinova_resolve_theme_primary_locations')
+            ? pa_sinova_resolve_theme_primary_locations()
+            : array('primary', 'secondary_menu', 'mobile_menu');
+        foreach ($targetLocs as $locKey) {
             $locations[$locKey] = $menuId;
         }
         set_theme_mod('nav_menu_locations', $locations);
@@ -382,11 +405,13 @@ if (!function_exists('pa_sinova_mm_export_snapshot')) {
                 'embed'      => $embed,
             );
         }
+        $curLocations = get_theme_mod('nav_menu_locations', array());
         return array(
             'saved_at'  => function_exists('wp_date') ? (wp_date('d/m/Y H:i') . ' WIB') : gmdate('Y-m-d H:i') . ' UTC',
             'menu_id'   => $menuId,
             'menu_name' => $term instanceof WP_Term ? (string) $term->name : 'Menu Utama',
             'count'     => count($snapItems),
+            'locations' => is_array($curLocations) ? $curLocations : array(),
             'items'     => $snapItems,
         );
     }
@@ -471,6 +496,26 @@ if (!function_exists('pa_sinova_mm_restore_snapshot')) {
         }
 
         pa_sinova_mm_assign_locations($menuId);
+        if (!empty($snap['locations']) && is_array($snap['locations'])) {
+            $curLocs = get_theme_mod('nav_menu_locations', array());
+            if (!is_array($curLocs)) {
+                $curLocs = array();
+            }
+            $origSnapMenuId = (int) ($snap['menu_id'] ?? 0);
+            foreach ($snap['locations'] as $locKey => $locMenuId) {
+                $locKeyStr = (string) $locKey;
+                $locIdInt  = (int) $locMenuId;
+                if ($locKeyStr === '' || $locIdInt <= 0) {
+                    continue;
+                }
+                if ($origSnapMenuId > 0 && $locIdInt === $origSnapMenuId) {
+                    $curLocs[$locKeyStr] = $menuId;
+                } elseif (empty($curLocs[$locKeyStr])) {
+                    $curLocs[$locKeyStr] = $locIdInt;
+                }
+            }
+            set_theme_mod('nav_menu_locations', $curLocs);
+        }
         pa_sinova_mm_purge_caches();
         $okCount = count(array_filter($newIdByIdx));
         return array('ok' => $okCount > 0, 'restored' => $okCount);
@@ -527,10 +572,10 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
             if (!function_exists('pa_sinova_run_starter_seeder')) {
                 return 'Gagal: Modul Seeder menu belum dimuat.';
             }
-            $res = pa_sinova_run_starter_seeder(false, true);
+            $res = pa_sinova_run_starter_seeder(null, true, true);
             pa_sinova_mm_purge_caches();
             return sprintf(
-                'Struktur 6 Menu Default berhasil dipulihkan (%d item).%s',
+                'Struktur 6 Menu Default berhasil dipulihkan (%d item, halaman Beranda/post eksisting aman tidak diubah).%s',
                 (int) ($res['menu_items'] ?? 0),
                 $hadSnap ? ' Susunan menu Anda sebelumnya otomatis dicadangkan — gunakan "Pulihkan Cadangan Menu" jika ingin kembali.' : ''
             );
@@ -1266,7 +1311,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                             <button type="submit" class="button button-secondary button-small">Cadangkan</button>
                         </form>
                     <?php endif; ?>
-                    <form method="post" style="margin:0;" onsubmit="return confirm('Kembalikan tampilan navigasi ke 6 Menu Default PA SINOVA? Susunan saat ini otomatis dicadangkan.');">
+                    <form method="post" style="margin:0;" onsubmit="return confirm('Kembalikan tampilan navigasi ke 6 Menu Default PA SINOVA? Susunan menu saat ini otomatis dicadangkan dan halaman Beranda serta post/laman eksisting tidak akan ditimpa.');">
                         <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                         <input type="hidden" name="pa_sinova_action" value="mm_reset_default">
                         <button type="submit" class="button button-secondary button-small">↺ 6 Menu Default</button>

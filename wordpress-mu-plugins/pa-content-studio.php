@@ -51,7 +51,23 @@ if (!function_exists('pa_sinova_cs_is_eligible_view')) {
         if (is_front_page()) {
             return false;
         }
-        return is_singular(array('post', 'page'));
+        // Jangan ubah DOM / injeksi CSS Content Studio saat Mode Adopsi aktif atau laman dibangun dengan Elementor/page builder
+        if (function_exists('pa_sinova_is_adoption_mode') && pa_sinova_is_adoption_mode()) {
+            return false;
+        }
+        if (!is_singular(array('post', 'page'))) {
+            return false;
+        }
+        $qid = function_exists('get_queried_object_id') ? (int) get_queried_object_id() : (int) get_the_ID();
+        if ($qid > 0) {
+            if ((string) get_post_meta($qid, '_elementor_edit_mode', true) === 'builder') {
+                return false;
+            }
+            if ((string) get_post_meta($qid, '_et_pb_use_builder', true) === 'on' || (string) get_post_meta($qid, '_fl_builder_enabled', true) === '1') {
+                return false;
+            }
+        }
+        return true;
     }
 }
 

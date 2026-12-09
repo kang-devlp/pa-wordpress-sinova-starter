@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.2.3
+ * Version: 3.2.4
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.2.3');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261209-2');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.2.4');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261209-3');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -20,7 +20,7 @@ defined('PA_SINOVA_RELEASE_PUBKEYS_B64') || define('PA_SINOVA_RELEASE_PUBKEYS_B6
  * Pemetaan nama generasi bintang berdasarkan nomor versi mayor (Altair / Baham / Canopus / Dubhe).
  */
 function pa_sinova_version_codename(?string $version = null): string {
-    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.3')));
+    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.4')));
     if (preg_match('/^\D*(\d+)/', $ver, $m)) {
         $map = array(
             1 => 'Altair',
@@ -37,9 +37,9 @@ function pa_sinova_version_codename(?string $version = null): string {
  * Format label tampilan versi dengan codename generasi (contoh: "v3.1.1 — Canopus"), tanpa mengubah angka versi updater.
  */
 function pa_sinova_format_version_label(?string $version = null, bool $withPrefix = true): string {
-    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.3'))), 'vV');
+    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.4'))), 'vV');
     if ($ver === '') {
-        $ver = '3.2.3';
+        $ver = '3.2.4';
     }
     $code = pa_sinova_version_codename($ver);
     $head = ($withPrefix ? 'v' : '') . $ver;
@@ -374,7 +374,7 @@ function pa_sinova_telemetry_should_show_banner(): bool {
     if (get_option('pa_sinova_telemetry_optout_forever', false)) {
         return false;
     }
-    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.3';
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.4';
     $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
     return $dismissedVer !== $curVer;
 }
@@ -432,7 +432,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.3',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.4',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -480,7 +480,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.3'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.4'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -1490,7 +1490,7 @@ function pa_sinova_resolve_google_maps_short_url(string $rawUrl): string {
         'google.co.id',
         'www.google.co.id',
     );
-    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.3';
+    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.4';
     for ($hop = 0; $hop < 3; $hop++) {
         $resp = wp_remote_head($cur, array(
             'timeout'     => 5,
@@ -1755,7 +1755,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.3'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.4'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -2951,6 +2951,189 @@ function pa_starter_fim_status(): array {
 }
 
 /**
+ * Daftar prioritas key lokasi menu tema WordPress lama maupun modern.
+ */
+function pa_sinova_primary_menu_location_candidates(): array {
+    return array(
+        'primary',
+        'primary_menu',
+        'primary-menu',
+        'menu-1',
+        'main-menu',
+        'main_menu',
+        'header-menu',
+        'header_menu',
+        'header',
+        'top',
+        'top-menu',
+        'top_menu',
+        'main',
+        'navigation',
+        'primary_navigation',
+        'primary-navigation',
+        'desktop',
+        'expanded',
+    );
+}
+
+/**
+ * Mengidentifikasi lokasi menu non-utama (footer/sosial) yang tidak boleh ditimpa saat mengaitkan menu utama.
+ */
+function pa_sinova_is_non_primary_menu_location(string $locKey): bool {
+    return (bool) preg_match('/(?:^|[-_])(footer|social|legal|bottom|widget|sidebar|sitemap)(?:$|[-_])/i', $locKey);
+}
+
+/**
+ * Menentukan seluruh lokasi navigasi utama/header/mobile relevan pada tema aktif saat ini.
+ */
+function pa_sinova_resolve_theme_primary_locations(): array {
+    $candidates = pa_sinova_primary_menu_location_candidates();
+    $registered = function_exists('get_registered_nav_menus') ? get_registered_nav_menus() : array();
+    $assigned   = function_exists('get_nav_menu_locations') ? get_nav_menu_locations() : array();
+    if (!is_array($registered)) {
+        $registered = array();
+    }
+    if (!is_array($assigned)) {
+        $assigned = array();
+    }
+
+    $allKeys = array_unique(array_merge(array_keys($registered), array_keys($assigned)));
+    $out     = array();
+
+    foreach ($candidates as $cand) {
+        if (in_array($cand, $allKeys, true) && !in_array($cand, $out, true)) {
+            $out[] = $cand;
+        }
+    }
+    foreach ($allKeys as $locKey) {
+        $kStr = (string) $locKey;
+        if ($kStr === '' || in_array($kStr, $out, true) || pa_sinova_is_non_primary_menu_location($kStr)) {
+            continue;
+        }
+        if (preg_match('/(primary|main|header|top|mobile|secondary|nav|mega)/i', $kStr) || !empty($assigned[$kStr])) {
+            $out[] = $kStr;
+        }
+    }
+
+    if (empty($out)) {
+        return array('primary', 'secondary_menu', 'mobile_menu');
+    }
+    foreach (array('primary', 'mobile_menu') as $defKey) {
+        if (in_array($defKey, $allKeys, true) && !in_array($defKey, $out, true)) {
+            $out[] = $defKey;
+        }
+    }
+    return $out;
+}
+
+/**
+ * Deteksi awal yang aman & idempoten untuk mengaktifkan Mode Adopsi Situs Lama baik pada mode MU-Plugin maupun Plugin Standar.
+ * Berjalan paling banyak satu kali dan tidak pernah menimpa pilihan manual admin yang sudah ada.
+ */
+function pa_sinova_maybe_auto_enable_adoption(?array $probeOverride = null): array {
+    $flag = get_option('pa_sinova_adoption_autochecked', '');
+    if ($flag !== '' && $flag !== false) {
+        return array('checked' => false, 'enabled' => false, 'reason' => 'already_checked');
+    }
+
+    $rawOpt = get_option('pa_sinova_starter_settings', null);
+    if (is_array($rawOpt) && array_key_exists('preserve_existing_design', $rawOpt)) {
+        update_option('pa_sinova_adoption_autochecked', 'manual', false);
+        return array(
+            'checked' => true,
+            'enabled' => ((string) $rawOpt['preserve_existing_design'] === '1'),
+            'reason'  => 'existing_choice',
+        );
+    }
+
+    $builders = array();
+    if (is_array($probeOverride) && isset($probeOverride['builders']) && is_array($probeOverride['builders'])) {
+        $builders = array_values(array_filter(array_map('strval', $probeOverride['builders'])));
+    } else {
+        $activePlugins = get_option('active_plugins', array());
+        $pluginStr     = is_array($activePlugins) ? implode("\n", $activePlugins) : '';
+        if (defined('ELEMENTOR_VERSION') || class_exists('\Elementor\Plugin') || stripos($pluginStr, 'elementor/') !== false) {
+            $builders[] = 'Elementor';
+        }
+        if (defined('ET_BUILDER_VERSION') || stripos($pluginStr, 'divi-builder') !== false) {
+            $builders[] = 'Divi Builder';
+        }
+        if (defined('WPB_VC_VERSION') || stripos($pluginStr, 'js_composer/') !== false) {
+            $builders[] = 'WPBakery';
+        }
+        if (class_exists('FLBuilder') || stripos($pluginStr, 'beaver-builder') !== false) {
+            $builders[] = 'Beaver Builder';
+        }
+        if (defined('BRICKS_VERSION')) {
+            $builders[] = 'Bricks';
+        }
+    }
+
+    if (is_array($probeOverride) && isset($probeOverride['posts'])) {
+        $pubPosts = max(0, (int) $probeOverride['posts']);
+    } else {
+        $postCnt  = function_exists('wp_count_posts') ? wp_count_posts('post') : null;
+        $pubPosts = (is_object($postCnt) && isset($postCnt->publish)) ? (int) $postCnt->publish : 0;
+    }
+    if (is_array($probeOverride) && isset($probeOverride['pages'])) {
+        $pubPages = max(0, (int) $probeOverride['pages']);
+    } else {
+        $pageCnt  = function_exists('wp_count_posts') ? wp_count_posts('page') : null;
+        $pubPages = (is_object($pageCnt) && isset($pageCnt->publish)) ? (int) $pageCnt->publish : 0;
+    }
+
+    update_option('pa_sinova_adoption_autochecked', gmdate('Y-m-d H:i:s') . ' UTC', false);
+
+    if ($pubPosts <= 2 && $pubPages <= 3 && empty($builders)) {
+        return array(
+            'checked'  => true,
+            'enabled'  => false,
+            'posts'    => $pubPosts,
+            'pages'    => $pubPages,
+            'builders' => array(),
+            'reason'   => 'fresh_install',
+        );
+    }
+
+    $baseCfg = is_array($rawOpt) ? $rawOpt : (function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array());
+    $baseCfg['preserve_existing_design'] = '1';
+    if (empty($baseCfg['csp_mode']) || (string) $baseCfg['csp_mode'] === 'strict') {
+        $baseCfg['csp_mode'] = 'compat';
+    }
+    update_option('pa_sinova_starter_settings', $baseCfg, false);
+    $GLOBALS['pa_sinova_settings_memo'] = null;
+
+    set_transient('pa_sinova_auto_adoption_notice', array(
+        'posts'        => $pubPosts,
+        'pages'        => $pubPages,
+        'builders'     => $builders,
+        'runtime_mode' => defined('PA_SINOVA_RUNTIME_MODE') ? (string) PA_SINOVA_RUNTIME_MODE : 'mu-plugin',
+    ), 14 * DAY_IN_SECONDS);
+
+    return array(
+        'checked'  => true,
+        'enabled'  => true,
+        'posts'    => $pubPosts,
+        'pages'    => $pubPages,
+        'builders' => $builders,
+        'reason'   => 'legacy_detected',
+    );
+}
+
+add_action('admin_init', static function () {
+    if (
+        (function_exists('wp_installing') && wp_installing())
+        || (function_exists('wp_doing_ajax') && wp_doing_ajax())
+        || (defined('DOING_CRON') && DOING_CRON)
+        || (defined('WP_CLI') && WP_CLI)
+        || (function_exists('current_user_can') && !current_user_can('manage_options'))
+    ) {
+        return;
+    }
+    pa_sinova_maybe_auto_enable_adoption();
+}, 6);
+
+/**
  * Konfigurasi Astra Free secara otomatis (full-width tanpa sidebar mengganggu).
  */
 function pa_sinova_apply_astra_defaults(int $frontPageId = 0): void {
@@ -2976,9 +3159,9 @@ function pa_sinova_apply_astra_defaults(int $frontPageId = 0): void {
 
 /**
  * Seeder 1-Klik: membuat halaman modul & wajib yang belum ada.
- * Jika mode adopsi situs lama aktif ($forcePreserve = true), tema, menu eksisting, dan Beranda lama tidak diubah.
+ * Jika mode adopsi situs lama aktif ($forcePreserve = true) atau $menuOnly = true, Beranda/tema/show_on_front tetap tidak diubah.
  */
-function pa_sinova_run_starter_seeder(?bool $forcePreserve = null, bool $rebuildMenu = false): array {
+function pa_sinova_run_starter_seeder(?bool $forcePreserve = null, bool $rebuildMenu = false, bool $menuOnly = false): array {
     $cfg      = pa_sinova_get_settings();
     $preserve = $forcePreserve ?? (!empty($cfg['preserve_existing_design']) && (string) $cfg['preserve_existing_design'] === '1');
     $seeded   = get_option('pa_sinova_seeded_pages', array());
@@ -3092,7 +3275,7 @@ function pa_sinova_run_starter_seeder(?bool $forcePreserve = null, bool $rebuild
 
     // Siapkan halaman arsip Berita (/berita/) & hubungkan ke page_for_posts agar tautan "Berita & Artikel" selalu menampilkan daftar berita
     $newsPageId = (int) get_option('page_for_posts', 0);
-    if (!$preserve && ($newsPageId <= 0 || get_post_status($newsPageId) !== 'publish')) {
+    if (!$preserve && !$menuOnly && ($newsPageId <= 0 || get_post_status($newsPageId) !== 'publish')) {
         $newsPageId = $upsertPage('static:berita', 'Berita & Artikel', 'berita', '');
         if ($newsPageId > 0) {
             update_option('page_for_posts', $newsPageId);
@@ -3174,14 +3357,15 @@ function pa_sinova_run_starter_seeder(?bool $forcePreserve = null, bool $rebuild
             if (!is_array($locations)) {
                 $locations = array();
             }
-            foreach (array('primary', 'secondary_menu', 'mobile_menu') as $locKey) {
+            $primaryLocs = pa_sinova_resolve_theme_primary_locations();
+            foreach ($primaryLocs as $locKey) {
                 $locations[$locKey] = $menuId;
             }
             set_theme_mod('nav_menu_locations', $locations);
         }
     }
 
-    if (!$preserve) {
+    if (!$preserve && !$menuOnly) {
 
         $frontSlug = 'beranda';
         $frontHtml = "<!-- wp:shortcode -->\n[pa_sinova_beranda]\n<!-- /wp:shortcode -->";
@@ -3790,7 +3974,7 @@ function pa_sinova_capture_current_theme_state(string $label = 'Potret Tampilan 
         'label'          => sanitize_text_field($label) ?: 'Potret Tampilan Satker',
         'preset'         => $presetKey,
         'saved_at'       => pa_sinova_format_now_local('d/m/Y H:i'),
-        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.3',
+        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.4',
         'visual'         => $visualOut,
         'blocks'         => $blocks,
     );
@@ -4449,7 +4633,7 @@ function pa_sinova_get_home_blocks(): array {
 }
 
 /**
- * Diagnostik kesiapan halaman depan agar Tab Tampilan Beranda mendeteksi override Elementor, Reading Settings, atau builder lain.
+ * Diagnostik kesiapan halaman depan & halaman dalam Elementor / builder pihak ketiga saat migrasi.
  */
 function pa_sinova_front_page_diagnostics(): array {
     $showOnFront = (string) get_option('show_on_front', 'posts');
@@ -4473,6 +4657,44 @@ function pa_sinova_front_page_diagnostics(): array {
         }
     }
 
+    $elInnerCount = 0;
+    $elInnerPages = array();
+    global $wpdb;
+    if (isset($wpdb) && is_object($wpdb) && !empty($wpdb->posts) && !empty($wpdb->postmeta) && method_exists($wpdb, 'prepare')) {
+        $excludeId = ($frontPost instanceof WP_Post) ? (int) $frontPost->ID : 0;
+        $sqlCnt    = $wpdb->prepare(
+            "SELECT COUNT(DISTINCT p.ID) FROM `{$wpdb->posts}` p INNER JOIN `{$wpdb->postmeta}` pm ON pm.post_id = p.ID WHERE p.post_type = 'page' AND p.post_status = 'publish' AND p.ID <> %d AND pm.meta_key = '_elementor_edit_mode' AND pm.meta_value = 'builder'",
+            $excludeId
+        );
+        $elInnerCount = (int) $wpdb->get_var($sqlCnt);
+        if ($elInnerCount > 0) {
+            $sqlRows = $wpdb->prepare(
+                "SELECT DISTINCT p.ID, p.post_title FROM `{$wpdb->posts}` p INNER JOIN `{$wpdb->postmeta}` pm ON pm.post_id = p.ID WHERE p.post_type = 'page' AND p.post_status = 'publish' AND p.ID <> %d AND pm.meta_key = '_elementor_edit_mode' AND pm.meta_value = 'builder' ORDER BY p.post_title ASC LIMIT 10",
+                $excludeId
+            );
+            $rows = $wpdb->get_results($sqlRows);
+            if (is_array($rows)) {
+                foreach ($rows as $row) {
+                    $rid = (int) ($row->ID ?? 0);
+                    if ($rid > 0) {
+                        $elInnerPages[] = array(
+                            'id'       => $rid,
+                            'title'    => (string) ($row->post_title ?? ('Laman #' . $rid)),
+                            'edit_url' => admin_url('post.php?post=' . $rid . '&action=edit'),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    $berandaBackup   = get_option('pa_sinova_beranda_backup_v1', array());
+    $hasBerandaBak   = is_array($berandaBackup) && !empty($berandaBackup['post_id']) && array_key_exists('post_content', $berandaBackup);
+    if (!$hasBerandaBak && $frontPost instanceof WP_Post) {
+        $metaBak = get_post_meta($frontPost->ID, '_pa_sinova_beranda_backup', true);
+        $hasBerandaBak = is_array($metaBak) && array_key_exists('post_content', $metaBak);
+    }
+
     $pageTpl   = ($frontPost instanceof WP_Post) ? (string) get_post_meta($frontPost->ID, '_wp_page_template', true) : '';
     $canvasTpl = in_array($pageTpl, array('elementor_canvas', 'elementor_header_footer'), true);
     $cfg       = pa_sinova_get_settings();
@@ -4481,30 +4703,90 @@ function pa_sinova_front_page_diagnostics(): array {
     $isActive  = ($showOnFront === 'page' && $frontPost instanceof WP_Post && $hasSc && !$elOverride && $otherBuilder === '');
 
     return array(
-        'is_active'          => $isActive,
-        'show_on_front'      => $showOnFront,
-        'front_id'           => ($frontPost instanceof WP_Post) ? (int) $frontPost->ID : 0,
-        'front_title'        => ($frontPost instanceof WP_Post) ? (string) $frontPost->post_title : '',
-        'front_edit_url'     => ($frontPost instanceof WP_Post) ? admin_url('post.php?post=' . (int) $frontPost->ID . '&action=edit') : '',
-        'has_shortcode'      => $hasSc,
-        'elementor_override' => $elOverride,
-        'other_builder'      => $otherBuilder,
-        'canvas_template'    => $canvasTpl,
-        'adoption_mode'      => $adoption,
-        'is_block_theme'     => function_exists('wp_is_block_theme') && wp_is_block_theme(),
+        'is_active'             => $isActive,
+        'show_on_front'         => $showOnFront,
+        'front_id'              => ($frontPost instanceof WP_Post) ? (int) $frontPost->ID : 0,
+        'front_title'           => ($frontPost instanceof WP_Post) ? (string) $frontPost->post_title : '',
+        'front_edit_url'        => ($frontPost instanceof WP_Post) ? admin_url('post.php?post=' . (int) $frontPost->ID . '&action=edit') : '',
+        'has_shortcode'         => $hasSc,
+        'elementor_override'    => $elOverride,
+        'other_builder'         => $otherBuilder,
+        'canvas_template'       => $canvasTpl,
+        'adoption_mode'         => $adoption,
+        'elementor_inner_count' => $elInnerCount,
+        'elementor_inner_pages' => $elInnerPages,
+        'has_beranda_backup'    => $hasBerandaBak,
+        'is_block_theme'        => function_exists('wp_is_block_theme') && wp_is_block_theme(),
     );
 }
 
 /**
- * Aktifkan atau migrasi 1-klik halaman Beranda ke mode Dinamis [pa_sinova_beranda] (tanpa kehilangan berita/dokumen).
+ * Diagnostik plugin pihak ketiga / page builder aktif untuk panduan CSP & transisi migrasi tanpa mematahkan plugin lama.
+ */
+function pa_sinova_third_party_migration_diagnostics(?array $activePluginsOverride = null): array {
+    $plugins = $activePluginsOverride !== null ? $activePluginsOverride : get_option('active_plugins', array());
+    if (!is_array($plugins)) {
+        $plugins = array();
+    }
+    $thirdParty = array();
+    $builders   = array();
+    $sensitive  = array();
+    foreach ($plugins as $pFile) {
+        $pStr = trim((string) $pFile);
+        if ($pStr === '' || strpos($pStr, 'pa-sinova-starter/') === 0 || $pStr === 'pa-sinova-starter.php') {
+            continue;
+        }
+        $thirdParty[] = $pStr;
+        if (preg_match('/(?:elementor|divi-builder|js_composer|beaver-builder|bricks)/i', $pStr)) {
+            $builders[] = $pStr;
+        }
+        if (preg_match('/(?:ml-slider|gtranslate|wp-popups|tabs-responsive|revslider|tidio|fg-joomla|contact-form-7|wpforms|popup-maker)/i', $pStr)) {
+            $sensitive[] = $pStr;
+        }
+    }
+    if ((defined('ELEMENTOR_VERSION') || class_exists('\Elementor\Plugin')) && !in_array('elementor/elementor.php', $builders, true)) {
+        $builders[] = 'elementor/elementor.php';
+    }
+    if (defined('ET_BUILDER_VERSION') && empty($builders)) {
+        $builders[] = 'divi-builder';
+    }
+    if (defined('WPB_VC_VERSION') && empty($builders)) {
+        $builders[] = 'js_composer';
+    }
+    if (class_exists('FLBuilder') && empty($builders)) {
+        $builders[] = 'beaver-builder';
+    }
+
+    $cfg          = pa_sinova_get_settings();
+    $cfgCsp       = strtolower((string) ($cfg['csp_mode'] ?? 'strict'));
+    $effCsp       = pa_starter_effective_csp_mode();
+    $totalThird   = count($thirdParty);
+    $recommendCmp = (!empty($builders) || !empty($sensitive) || $totalThird >= 3);
+
+    return array(
+        'total_third_party'    => $totalThird,
+        'plugins'              => $thirdParty,
+        'builders'             => array_values(array_unique($builders)),
+        'sensitive_plugins'    => array_values(array_unique($sensitive)),
+        'has_builders'         => !empty($builders),
+        'configured_csp_mode'  => $cfgCsp,
+        'effective_csp_mode'   => $effCsp,
+        'recommend_csp_compat' => $recommendCmp,
+    );
+}
+
+/**
+ * Aktifkan atau migrasi 1-klik halaman Beranda ke mode Dinamis [pa_sinova_beranda] dengan mencadangkan isi, template, & meta halaman depan sebelumnya.
  */
 function pa_sinova_activate_dynamic_beranda(): array {
     $seeded = get_option('pa_sinova_seeded_pages', array());
     if (!is_array($seeded)) {
         $seeded = array();
     }
-    $content = "<!-- wp:shortcode -->\n[pa_sinova_beranda]\n<!-- /wp:shortcode -->";
-    $frontId = (int) get_option('page_on_front', 0);
+    $prevShowOnFront = (string) get_option('show_on_front', 'posts');
+    $prevPageOnFront = (int) get_option('page_on_front', 0);
+    $content         = "<!-- wp:shortcode -->\n[pa_sinova_beranda]\n<!-- /wp:shortcode -->";
+    $frontId         = $prevPageOnFront;
     if ($frontId <= 0 || get_post_status($frontId) !== 'publish') {
         $frontId = !empty($seeded['static:beranda']) ? (int) $seeded['static:beranda'] : 0;
     }
@@ -4515,7 +4797,29 @@ function pa_sinova_activate_dynamic_beranda(): array {
         }
     }
 
+    $backupSaved  = false;
+    $hadElementor = false;
     if ($frontId > 0 && get_post_status($frontId) === 'publish') {
+        $existingFront = get_post($frontId);
+        $oldContent    = ($existingFront instanceof WP_Post) ? (string) $existingFront->post_content : '';
+        $hadElementor  = ((string) get_post_meta($frontId, '_elementor_edit_mode', true) === 'builder');
+        if ($existingFront instanceof WP_Post && strpos($oldContent, '[pa_sinova_beranda') === false) {
+            $backupPayload = array(
+                'saved_at'            => pa_sinova_format_now_local('d/m/Y H:i'),
+                'post_id'             => $frontId,
+                'post_title'          => (string) $existingFront->post_title,
+                'post_content'        => $oldContent,
+                'page_template'       => (string) get_post_meta($frontId, '_wp_page_template', true),
+                'elementor_edit_mode' => (string) get_post_meta($frontId, '_elementor_edit_mode', true),
+                'et_pb_use_builder'   => (string) get_post_meta($frontId, '_et_pb_use_builder', true),
+                'fl_builder_enabled'  => get_post_meta($frontId, '_fl_builder_enabled', true),
+                'show_on_front'       => $prevShowOnFront,
+                'page_on_front'       => $prevPageOnFront,
+            );
+            update_post_meta($frontId, '_pa_sinova_beranda_backup', $backupPayload);
+            update_option('pa_sinova_beranda_backup_v1', $backupPayload, false);
+            $backupSaved = true;
+        }
         wp_update_post(array(
             'ID'           => $frontId,
             'post_content' => $content,
@@ -4532,11 +4836,12 @@ function pa_sinova_activate_dynamic_beranda(): array {
         $mode = 'created';
     }
 
-    $hadElementor = false;
     if ($frontId > 0) {
-        $hadElementor = ((string) get_post_meta($frontId, '_elementor_edit_mode', true) === 'builder');
+        if (!$hadElementor) {
+            $hadElementor = ((string) get_post_meta($frontId, '_elementor_edit_mode', true) === 'builder');
+        }
         // Lepas mode Elementor / page builder pada halaman Beranda agar [pa_sinova_beranda] tidak tertimpa,
-        // sambil mempertahankan _elementor_data sebagai cadangan jika suatu saat ingin dikembalikan.
+        // sambil mempertahankan _elementor_data & backup penuh _pa_sinova_beranda_backup jika ingin dikembalikan.
         delete_post_meta($frontId, '_elementor_edit_mode');
         delete_post_meta($frontId, '_et_pb_use_builder');
         delete_post_meta($frontId, '_fl_builder_enabled');
@@ -4550,7 +4855,9 @@ function pa_sinova_activate_dynamic_beranda(): array {
         update_option('show_on_front', 'page');
         update_option('page_on_front', $frontId);
         pa_sinova_apply_astra_defaults($frontId);
-        clean_post_cache($frontId);
+        if (function_exists('clean_post_cache')) {
+            clean_post_cache($frontId);
+        }
     }
     pa_sinova_purge_html_cache_files();
 
@@ -4559,6 +4866,75 @@ function pa_sinova_activate_dynamic_beranda(): array {
         'post_id'           => $frontId,
         'mode'              => $mode,
         'elementor_cleared' => $hadElementor,
+        'backup_saved'      => $backupSaved,
+    );
+}
+
+/**
+ * Pulihkan isi, template, & pengaturan halaman Beranda lama dari cadangan sebelum aktivasi Beranda Dinamis.
+ */
+function pa_sinova_restore_previous_beranda(): array {
+    $bak = get_option('pa_sinova_beranda_backup_v1', array());
+    if (!is_array($bak) || empty($bak['post_id'])) {
+        $frontId = (int) get_option('page_on_front', 0);
+        if ($frontId > 0) {
+            $metaBak = get_post_meta($frontId, '_pa_sinova_beranda_backup', true);
+            if (is_array($metaBak) && !empty($metaBak['post_id'])) {
+                $bak = $metaBak;
+            }
+        }
+    }
+    if (!is_array($bak) || empty($bak['post_id']) || !array_key_exists('post_content', $bak)) {
+        return array('ok' => false, 'message' => 'Gagal: Cadangan halaman Beranda lama tidak ditemukan.');
+    }
+
+    $pid = (int) $bak['post_id'];
+    if ($pid <= 0 || get_post_status($pid) === false) {
+        return array('ok' => false, 'message' => 'Gagal: Halaman Beranda lama (#' . $pid . ') sudah dihapus permanen.');
+    }
+
+    wp_update_post(array(
+        'ID'           => $pid,
+        'post_content' => (string) $bak['post_content'],
+    ));
+
+    $oldTpl = (string) ($bak['page_template'] ?? '');
+    if ($oldTpl !== '') {
+        update_post_meta($pid, '_wp_page_template', $oldTpl);
+    } else {
+        delete_post_meta($pid, '_wp_page_template');
+    }
+
+    $oldElMode = (string) ($bak['elementor_edit_mode'] ?? '');
+    if ($oldElMode !== '') {
+        update_post_meta($pid, '_elementor_edit_mode', $oldElMode);
+    } else {
+        delete_post_meta($pid, '_elementor_edit_mode');
+    }
+
+    $oldDivi = (string) ($bak['et_pb_use_builder'] ?? '');
+    if ($oldDivi !== '') {
+        update_post_meta($pid, '_et_pb_use_builder', $oldDivi);
+    }
+    if (!empty($bak['fl_builder_enabled'])) {
+        update_post_meta($pid, '_fl_builder_enabled', $bak['fl_builder_enabled']);
+    }
+
+    if (!empty($bak['show_on_front'])) {
+        update_option('show_on_front', (string) $bak['show_on_front']);
+    }
+    if (array_key_exists('page_on_front', $bak)) {
+        update_option('page_on_front', max(0, (int) $bak['page_on_front']));
+    }
+    if (function_exists('clean_post_cache')) {
+        clean_post_cache($pid);
+    }
+    pa_sinova_purge_html_cache_files();
+
+    return array(
+        'ok'      => true,
+        'post_id' => $pid,
+        'message' => sprintf('Konten & konfigurasi halaman Beranda lama ("%s", #%d) berhasil dipulihkan dari cadangan.', (string) ($bak['post_title'] ?: 'Beranda'), $pid),
     );
 }
 
@@ -4650,6 +5026,84 @@ function pa_sinova_resolve_page_url(string $slug, string $fallbackPath = ''): st
 }
 
 /**
+ * Ekstrak HTML & tautan secara rekursif dari struktur JSON _elementor_data (editor, button, icon_list, image_box, cta, tabs/accordion, repeater).
+ */
+function pa_sinova_extract_elementor_links_html(array $elDecoded): string {
+    $elHtml      = '';
+    $richFields  = array('editor', 'tab_content', 'description', 'description_text', 'content', 'html', 'alert_description', 'text_editor', 'caption');
+    $linkKeys    = array('link', 'url', 'button_link', 'title_link', 'cta_link', 'item_link', 'banner_link');
+    $directUrlK  = array('pdf_url', 'document_url', 'file_url', 'embed_url');
+
+    $pickLabel = static function (array $arr, array $parentSettings = array()): string {
+        foreach (array('text', 'button_text', 'title', 'title_text', 'tab_title', 'heading', 'label', 'caption', 'ribbon_title') as $k) {
+            if (!empty($arr[$k]) && is_string($arr[$k])) {
+                $lbl = trim(wp_strip_all_tags($arr[$k]));
+                if ($lbl !== '') {
+                    return $lbl;
+                }
+            }
+        }
+        foreach (array('title_text', 'title', 'heading', 'text') as $pk) {
+            if (!empty($parentSettings[$pk]) && is_string($parentSettings[$pk])) {
+                $lbl = trim(wp_strip_all_tags($parentSettings[$pk]));
+                if ($lbl !== '') {
+                    return $lbl;
+                }
+            }
+        }
+        return 'Dokumen';
+    };
+
+    $extractFromSettings = static function (array $s, array $parent = array()) use (&$extractFromSettings, &$elHtml, $richFields, $linkKeys, $directUrlK, $pickLabel) {
+        foreach ($richFields as $rf) {
+            if (!empty($s[$rf]) && is_string($s[$rf])) {
+                $elHtml .= "\n" . $s[$rf];
+            }
+        }
+        foreach ($linkKeys as $lk) {
+            if (!empty($s[$lk]) && is_array($s[$lk]) && !empty($s[$lk]['url']) && is_string($s[$lk]['url'])) {
+                $elHtml .= "\n<a href=\"" . esc_attr((string) $s[$lk]['url']) . '">' . esc_html($pickLabel($s, $parent)) . '</a>';
+            } elseif (!empty($s[$lk]) && is_string($s[$lk]) && preg_match('#^(?:https?://|/)#i', trim($s[$lk]))) {
+                $elHtml .= "\n<a href=\"" . esc_attr(trim($s[$lk])) . '">' . esc_html($pickLabel($s, $parent)) . '</a>';
+            }
+        }
+        foreach ($directUrlK as $dk) {
+            if (!empty($s[$dk]) && is_string($s[$dk])) {
+                $elHtml .= "\n<a href=\"" . esc_attr(trim($s[$dk])) . '">' . esc_html($pickLabel($s, $parent)) . '</a>';
+            }
+        }
+        foreach (array('tabs', 'icon_list', 'slides', 'items', 'list_items', 'cards', 'buttons', 'features_list') as $repKey) {
+            if (!empty($s[$repKey]) && is_array($s[$repKey])) {
+                foreach ($s[$repKey] as $repItem) {
+                    if (is_array($repItem)) {
+                        $extractFromSettings($repItem, $s);
+                    }
+                }
+            }
+        }
+    };
+
+    $walkEl = static function ($node) use (&$walkEl, $extractFromSettings) {
+        if (!is_array($node)) {
+            return;
+        }
+        if (isset($node['settings']) && is_array($node['settings'])) {
+            $extractFromSettings($node['settings']);
+        }
+        foreach ($node as $key => $v) {
+            if ($key === 'settings') {
+                continue;
+            }
+            if (is_array($v)) {
+                $walkEl($v);
+            }
+        }
+    };
+    $walkEl($elDecoded);
+    return $elHtml;
+}
+
+/**
  * Ekstrak tautan dokumen (PDF / Google Drive / URL arsip) dari konten halaman atau pos lama.
  */
 function pa_sinova_extract_links_from_post(int $postId, string $modSlug = '', int $defaultYear = 0, string $defaultSub = ''): array {
@@ -4667,40 +5121,12 @@ function pa_sinova_extract_links_from_post(int $postId, string $modSlug = '', in
     $defaultPer   = !empty($modPeriods) ? (string) array_key_first($modPeriods) : 'TAHUNAN';
 
     $content = (string) $post->post_content;
-    // Turut pindai tautan dari meta _elementor_data (tombol/widget/tabel Elementor pada WordPress lama)
+    // Turut pindai tautan dari meta _elementor_data (editor, tombol, icon_list, image_box, cta, accordion/tabs Elementor)
     $elRaw = get_post_meta($postId, '_elementor_data', true);
-    if (is_string($elRaw) && $elRaw !== '' && strpos($elRaw, 'http') !== false) {
+    if (is_string($elRaw) && $elRaw !== '' && (strpos($elRaw, 'http') !== false || strpos($elRaw, 'href') !== false || strpos($elRaw, '/') !== false)) {
         $elDecoded = json_decode($elRaw, true);
         if (is_array($elDecoded)) {
-            $elHtml = '';
-            $walkEl = static function ($node) use (&$walkEl, &$elHtml) {
-                if (!is_array($node)) {
-                    return;
-                }
-                if (isset($node['settings']) && is_array($node['settings'])) {
-                    $s = $node['settings'];
-                    if (!empty($s['editor']) && is_string($s['editor'])) {
-                        $elHtml .= "\n" . $s['editor'];
-                    }
-                    if (!empty($s['link']['url']) && is_string($s['link']['url'])) {
-                        $lbl = (string) ($s['text'] ?? ($s['title'] ?? ($s['title_text'] ?? 'Dokumen')));
-                        $elHtml .= "\n<a href=\"" . esc_attr($s['link']['url']) . '">' . esc_html($lbl) . '</a>';
-                    }
-                    if (!empty($s['tabs']) && is_array($s['tabs'])) {
-                        foreach ($s['tabs'] as $tb) {
-                            if (is_array($tb) && !empty($tb['tab_content'])) {
-                                $elHtml .= "\n" . (string) $tb['tab_content'];
-                            }
-                        }
-                    }
-                }
-                foreach ($node as $v) {
-                    if (is_array($v)) {
-                        $walkEl($v);
-                    }
-                }
-            };
-            $walkEl($elDecoded);
+            $elHtml = pa_sinova_extract_elementor_links_html($elDecoded);
             if ($elHtml !== '') {
                 $content .= "\n" . $elHtml;
             }

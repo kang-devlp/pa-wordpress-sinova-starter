@@ -163,7 +163,7 @@ function pa_portal_ssrf_safe_post(string $url, array $postBody = array(), array 
         'redirection'         => 0,
         'sslverify'           => true,
         'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.3'),
+        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.4'),
         'body'                => $postBody,
     );
     if (!empty($headers)) {

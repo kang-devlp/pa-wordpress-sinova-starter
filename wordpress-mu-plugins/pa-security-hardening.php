@@ -2157,11 +2157,14 @@ add_action('admin_notices', static function () {
     }
     $autoAdopt = get_transient('pa_sinova_auto_adoption_notice');
     if (is_array($autoAdopt)) {
-        $migUrl = admin_url('admin.php?page=pa-sinova-starter&tab=migration');
+        $migUrl      = admin_url('admin.php?page=pa-sinova-starter&tab=migration');
+        $builderList = !empty($autoAdopt['builders']) && is_array($autoAdopt['builders'])
+            ? ' &amp; page builder <strong>' . esc_html(implode(', ', array_map('strval', $autoAdopt['builders']))) . '</strong>'
+            : '';
         echo '<div class="notice notice-info is-dismissible"><p><strong>PA SINOVA Starter Kit — Mode Adopsi Aktif Otomatis:</strong> Terdeteksi website WordPress yang sudah berisi <strong>'
             . (int) ($autoAdopt['posts'] ?? 0) . ' berita &amp; ' . (int) ($autoAdopt['pages'] ?? 0)
-            . ' halaman</strong>. Desain, menu, font, dan Elementor lama Anda otomatis dilindungi agar tidak tertimpa. Kelola atau beralih ke tampilan penuh di <a href="'
-            . esc_url($migUrl) . '"><strong>SINOVA Hub → Migrasi &amp; Adopsi</strong></a>.</p></div>';
+            . ' halaman</strong>' . $builderList . '. Desain, menu tema lama, font, dan Elementor Anda otomatis dilindungi serta <strong>CSP Mode Compat</strong> diaktifkan agar plugin pihak ketiga tetap berjalan normal. Panduan migrasi bertahap tersedia di <a href="'
+            . esc_url($migUrl) . '"><strong>SINOVA Hub → Setup &amp; Migrasi</strong></a>.</p></div>';
         delete_transient('pa_sinova_auto_adoption_notice');
     }
     $screen = function_exists('get_current_screen') ? get_current_screen() : null;

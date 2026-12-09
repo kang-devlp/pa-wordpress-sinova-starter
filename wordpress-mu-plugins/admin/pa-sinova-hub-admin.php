@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.2.3
+ * Version: 3.2.4
  */
 
 defined('ABSPATH') || exit;
@@ -709,6 +709,9 @@ function pa_sinova_render_admin_page(): void {
                 $new['footer_labels'] = array_replace($curFLbl, array_map('sanitize_text_field', array_intersect_key($fLabelsIn, $curFLbl)));
             }
             update_option('pa_sinova_starter_settings', $new, false);
+            if (isset($_POST['preserve_existing_design'])) {
+                update_option('pa_sinova_adoption_autochecked', 'manual', false);
+            }
             $heroSlidesDirty = !empty($_POST['hero_slides_dirty']);
             $heroSlidesReset = !empty($_POST['hero_slides_reset']);
             if (($new['services_style'] ?? 'cards') !== ($cur['services_style'] ?? 'cards') || ($new['schedule_style'] ?? 'classic') !== ($cur['schedule_style'] ?? 'classic') || $heroSlidesDirty || $heroSlidesReset) {
@@ -990,6 +993,9 @@ function pa_sinova_render_admin_page(): void {
                         'responsivevoice_api_key' => $rvKey,
                     ));
                     update_option('pa_sinova_starter_settings', $new, false);
+            if (isset($_POST['preserve_existing_design'])) {
+                update_option('pa_sinova_adoption_autochecked', 'manual', false);
+            }
                     $GLOBALS['pa_sinova_settings_memo'] = null;
                     pa_sinova_purge_html_cache_files();
                     $notice = 'Pengaturan Lanjutan IT (Mode CSP, Kunci HMAC API, Cloudflare Turnstile & URL Login Kustom) berhasil disimpan.'
@@ -1341,12 +1347,34 @@ function pa_sinova_render_admin_page(): void {
             $activeTab = 'homepage';
             $res       = pa_sinova_activate_dynamic_beranda();
             if (!empty($res['ok'])) {
-                $notice = !empty($res['elementor_cleared'])
-                    ? 'Beranda Dinamis [pa_sinova_beranda] berhasil diaktifkan & mode Elementor di halaman Beranda sudah dilepas (cadangan data Elementor tetap tersimpan aman). Perubahan grid kini langsung tampil di situs!'
-                    : 'Beranda Dinamis [pa_sinova_beranda] berhasil diaktifkan! Seluruh tampilan Beranda kini dapat diatur langsung dari formulir di bawah tanpa edit HTML.';
+                $backupNote = !empty($res['backup_saved']) ? ' Cadangan Beranda lama tetap tersimpan aman dan dapat dipulihkan kapan saja.' : '';
+                $notice     = !empty($res['elementor_cleared'])
+                    ? 'Beranda Dinamis [pa_sinova_beranda] berhasil diaktifkan & mode Elementor di halaman Beranda sudah dilepas (cadangan data Elementor tetap tersimpan aman).' . $backupNote . ' Perubahan grid kini langsung tampil di situs!'
+                    : 'Beranda Dinamis [pa_sinova_beranda] berhasil diaktifkan!' . $backupNote . ' Seluruh tampilan Beranda kini dapat diatur langsung dari formulir di bawah tanpa edit HTML.';
             } else {
                 $notice = 'Gagal: Tidak dapat memperbarui halaman Beranda.';
             }
+        } elseif ($action === 'restore_previous_beranda' && $requireAdmin()) {
+            $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
+            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'homepage';
+            $res       = function_exists('pa_sinova_restore_previous_beranda') ? pa_sinova_restore_previous_beranda() : array('ok' => false, 'message' => 'Fungsi pemulihan tidak tersedia.');
+            $notice    = !empty($res['ok'])
+                ? (string) ($res['message'] ?? 'Halaman Beranda lama berhasil dipulihkan.')
+                : ('Gagal: ' . (string) ($res['message'] ?? 'Tidak dapat memulihkan Beranda lama.'));
+        } elseif ($action === 'set_csp_compat_transition' && $requireAdmin()) {
+            $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
+            $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'migration';
+            $stored    = get_option('pa_sinova_starter_settings', array());
+            if (!is_array($stored)) {
+                $stored = array();
+            }
+            $stored['csp_mode'] = 'compat';
+            update_option('pa_sinova_starter_settings', $stored, false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            if (function_exists('pa_home_page_cache_mark_stale')) {
+                pa_home_page_cache_mark_stale();
+            }
+            $notice = 'CSP Mode Compat diaktifkan untuk masa transisi plugin pihak ketiga / Elementor agar aset eksternal tetap berjalan tanpa error.';
         } elseif ($action === 'check_github_update' && $requireAdmin()) {
             $retTab    = isset($_POST['return_tab']) ? sanitize_key((string) $_POST['return_tab']) : '';
             $activeTab = ($retTab !== '' && in_array($retTab, $allowedTabs, true)) ? $retTab : 'security';
@@ -1390,11 +1418,26 @@ function pa_sinova_render_admin_page(): void {
                 );
         } elseif ($action === 'rebuild_6menu' && $requireAdmin()) {
             $activeTab = 'migration';
-            $res = pa_sinova_run_starter_seeder(false, true);
+            $hadSnap   = false;
+            if (function_exists('pa_sinova_mm_get_primary_menu') && function_exists('pa_sinova_mm_export_snapshot')) {
+                $curMenu = pa_sinova_mm_get_primary_menu();
+                if ($curMenu instanceof WP_Term) {
+                    $snap = pa_sinova_mm_export_snapshot((int) $curMenu->term_id);
+                    if (!empty($snap['items'])) {
+                        update_option('pa_sinova_menu_backup_v1', $snap, false);
+                        $hadSnap = true;
+                    }
+                }
+            }
+            $res = pa_sinova_run_starter_seeder(null, true, true);
             if (function_exists('pa_home_page_cache_mark_stale')) {
                 pa_home_page_cache_mark_stale();
             }
-            $notice = sprintf('Struktur 6 menu utama standar berhasil disusun ulang (%d item menu terbit).', $res['menu_items']);
+            $notice = sprintf(
+                'Struktur 6 menu utama standar berhasil disusun ulang (%d item menu terbit, halaman Beranda & post eksisting tetap aman).%s',
+                (int) ($res['menu_items'] ?? 0),
+                $hadSnap ? ' Susunan menu sebelumnya otomatis dicadangkan — dapat dipulihkan dari Menu Manager.' : ''
+            );
         } elseif ($action === 'refresh_rss' && in_array('data', $allowedTabs, true)) {
             $activeTab = 'data';
             if (function_exists('pa_portal_refresh_official_feeds')) {
@@ -2125,6 +2168,8 @@ function pa_sinova_render_admin_page(): void {
             }
             $stored['preserve_existing_design'] = !empty($_POST['preserve_existing_design']) ? '1' : '0';
             update_option('pa_sinova_starter_settings', $stored, false);
+            update_option('pa_sinova_adoption_autochecked', 'manual', false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
             if ($action === 'save_and_seed_safe') {
                 $res = pa_sinova_run_starter_seeder(true);
                 $notice = sprintf(
@@ -2137,6 +2182,12 @@ function pa_sinova_render_admin_page(): void {
                 $notice = $stored['preserve_existing_design'] === '1'
                     ? 'Mode Adopsi Situs Lama DIAKTIFKAN: tema, menu utama, & halaman beranda eksisting tetap dipertahankan.'
                     : 'Mode Adopsi Situs Lama DINONAKTIFKAN: tata letak header dan beranda standar paket aktif kembali.';
+                if ($stored['preserve_existing_design'] === '0' && function_exists('pa_sinova_third_party_migration_diagnostics')) {
+                    $tpDiag = pa_sinova_third_party_migration_diagnostics();
+                    if (!empty($tpDiag['recommend_csp_compat']) && ($tpDiag['effective_csp_mode'] ?? 'compat') === 'strict') {
+                        $notice .= ' Peringatan Transisi: masih terdeteksi plugin pihak ketiga/Elementor aktif sementara CSP kembali Strict — pertimbangkan memakai CSP Mode Compat sementara agar aset lama tidak terblokir.';
+                    }
+                }
             }
             if (function_exists('pa_home_page_cache_mark_stale')) {
                 pa_home_page_cache_mark_stale();
@@ -6758,17 +6809,90 @@ function pa_sinova_render_admin_page(): void {
             $isAdoption     = (!empty($cfg['preserve_existing_design']) && (string) $cfg['preserve_existing_design'] === '1');
             $customMap      = pa_sinova_get_custom_map();
             $publishedPages = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
-            $sourcePosts    = get_posts(array(
-                'post_type'      => array('page', 'post'),
-                'post_status'    => 'publish',
-                'posts_per_page' => 300,
-                'orderby'        => 'title',
-                'order'          => 'ASC',
-            ));
+            global $wpdb;
+            $sourcePosts = array();
+            if (isset($wpdb) && is_object($wpdb) && method_exists($wpdb, 'get_results') && !empty($wpdb->posts)) {
+                $sourcePosts = (array) $wpdb->get_results(
+                    "SELECT ID, post_title, post_type FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type IN ('page', 'post') ORDER BY post_type ASC, post_title ASC"
+                );
+            }
+            if (empty($sourcePosts)) {
+                $sourcePosts = get_posts(array(
+                    'post_type'      => array('page', 'post'),
+                    'post_status'    => 'publish',
+                    'posts_per_page' => -1,
+                    'orderby'        => 'title',
+                    'order'          => 'ASC',
+                ));
+            }
+            $migHomeDiag  = function_exists('pa_sinova_front_page_diagnostics') ? pa_sinova_front_page_diagnostics() : array();
+            $migTpDiag    = function_exists('pa_sinova_third_party_migration_diagnostics') ? pa_sinova_third_party_migration_diagnostics() : array();
             $seededOption = get_option('pa_sinova_seeded_pages', array());
             $seededCount  = is_array($seededOption) ? count($seededOption) : 0;
         ?>
             <div style="display:grid;grid-template-columns:1fr;gap:20px;">
+                <?php if (!empty($migHomeDiag['elementor_inner_count']) || !empty($migHomeDiag['has_beranda_backup']) || !empty($migTpDiag['total_third_party'])) : ?>
+                <div style="background:#fff;border:1px solid #cbd5e1;border-left:4px solid #0284c7;border-radius:10px;padding:14px 18px;display:flex;flex-direction:column;gap:10px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                        <strong style="color:#0f172a;font-size:14px;">Diagnostik Migrasi Situs Lama, Elementor &amp; Keamanan CSP</strong>
+                        <span style="font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:#f0f9ff;color:#0369a1;">
+                            <?php echo (int) count($sourcePosts); ?> Laman &amp; Berita Terindeks · CSP: <?php echo esc_html(strtoupper((string) ($migTpDiag['effective_csp_mode'] ?? 'strict'))); ?>
+                        </span>
+                    </div>
+                    <?php if (!empty($migHomeDiag['elementor_inner_count'])) : ?>
+                        <div style="padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #fcd34d;color:#78350f;font-size:12.5px;">
+                            <strong>Perhatian Halaman Elementor Eksisting (<?php echo (int) $migHomeDiag['elementor_inner_count']; ?> laman):</strong>
+                            Masih ada halaman dalam yang memakai Elementor<?php
+                                $sampleEl = array();
+                                foreach (array_slice((array) ($migHomeDiag['elementor_inner_pages'] ?? array()), 0, 5) as $elP) {
+                                    $sampleEl[] = esc_html((string) ($elP['title'] ?? 'Laman')) . ' (#' . (int) ($elP['id'] ?? 0) . ')';
+                                }
+                                if (!empty($sampleEl)) {
+                                    echo ': <em>' . implode(', ', $sampleEl) . ((int) $migHomeDiag['elementor_inner_count'] > 5 ? ', ...' : '') . '</em>';
+                                }
+                            ?>. <strong>Jangan menonaktifkan plugin Elementor</strong> sebelum halaman-halaman tersebut selesai dipindahkan atau dipetakan.
+                        </div>
+                    <?php endif; ?>
+                    <?php if (!empty($migTpDiag['total_third_party'])) : ?>
+                        <div style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #cbd5e1;color:#334155;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                            <span>
+                                Terdeteksi <strong><?php echo (int) $migTpDiag['total_third_party']; ?> plugin aktif</strong> di luar inti SINOVA<?php
+                                if (!empty($migTpDiag['builders'])) {
+                                    echo ' (Builder: <strong>' . esc_html(implode(', ', (array) $migTpDiag['builders'])) . '</strong>)';
+                                }
+                                if (!empty($migTpDiag['sensitive_plugins'])) {
+                                    echo ' · Integrasi pihak ketiga: <em>' . esc_html(implode(', ', array_slice((array) $migTpDiag['sensitive_plugins'], 0, 4))) . '</em>';
+                                }
+                                ?>.
+                                <?php if (!empty($migTpDiag['recommend_csp_compat']) && ($migTpDiag['effective_csp_mode'] ?? 'compat') === 'strict') : ?>
+                                    <br><strong style="color:#b91c1c;">Rekomendasi:</strong> Saat ini CSP berjalan dalam mode <code>STRICT</code>. Selama plugin/Elementor lama masih aktif, gunakan <strong>CSP Mode Compat</strong> agar skrip/gaya plugin lama tidak terblokir.
+                                <?php else : ?>
+                                    Mode Adopsi otomatis menjaga kompatibilitas skrip plugin lama dan mengisolasi CSS Content Studio.
+                                <?php endif; ?>
+                            </span>
+                            <?php if (!empty($migTpDiag['recommend_csp_compat']) && ($migTpDiag['effective_csp_mode'] ?? 'compat') === 'strict') : ?>
+                                <form method="post" style="margin:0;">
+                                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                    <input type="hidden" name="pa_sinova_action" value="set_csp_compat_transition">
+                                    <input type="hidden" name="return_tab" value="migration">
+                                    <button type="submit" class="button button-secondary button-small">Aktifkan CSP Mode Compat (Transisi)</button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (!empty($migHomeDiag['has_beranda_backup'])) : ?>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 12px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12.5px;">
+                            <span>Cadangan halaman Beranda lama sebelum beralih ke <code>[pa_sinova_beranda]</code> tersimpan aman.</span>
+                            <form method="post" style="margin:0;" onsubmit="return confirm('Pulihkan konten, template, dan pengaturan halaman Beranda lama dari cadangan?');">
+                                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                <input type="hidden" name="pa_sinova_action" value="restore_previous_beranda">
+                                <input type="hidden" name="return_tab" value="migration">
+                                <button type="submit" class="button button-secondary button-small">↺ Pulihkan Beranda Lama</button>
+                            </form>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
                 <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #C9A227;border-radius:10px;padding:18px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
                         <div>
@@ -6787,7 +6911,7 @@ function pa_sinova_render_admin_page(): void {
                             </button>
                             <?php echo pa_sinova_info_tip('Otomatis membuat halaman 23 modul arsip, halaman wajib SK 2722/2026 & KMA 2-144/2022, Beranda dinamis, berita contoh, serta menyusun 6 menu utama. Halaman lama tidak tertimpa.', 'Info Seeder 1-Klik'); ?>
                         </form>
-                        <form method="post" style="margin:0;display:flex;align-items:center;gap:6px;" onsubmit="return confirm('Susun ulang item Menu Utama SINOVA menjadi 6 menu standar? Halaman tidak dihapus.');">
+                        <form method="post" style="margin:0;display:flex;align-items:center;gap:6px;" onsubmit="return confirm('Susun ulang item Menu Utama SINOVA menjadi 6 menu standar? Menu saat ini otomatis dicadangkan dan halaman Beranda/post eksisting tidak ditimpa.');">
                             <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                             <input type="hidden" name="pa_sinova_action" value="rebuild_6menu">
                             <button type="submit" class="button button-secondary">Rapikan 6 Menu Resmi</button>
@@ -6842,13 +6966,29 @@ function pa_sinova_render_admin_page(): void {
                         <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                         <input type="hidden" name="pa_sinova_action" value="scan_links">
                         <div>
-                            <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Halaman / Pos Sumber</label>
-                            <select name="scan_post_id" style="width:100%;">
+                            <label for="pa-scan-post-select" style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Halaman / Pos Sumber (<?php echo (int) count($sourcePosts); ?> tersedia)</label>
+                            <input type="search" id="pa-scan-post-filter" placeholder="Cari judul halaman atau berita..." style="width:100%;margin-bottom:6px;font-size:12px;">
+                            <select name="scan_post_id" id="pa-scan-post-select" style="width:100%;">
                                 <option value="0">-- Pilih Halaman atau Pos --</option>
                                 <?php foreach ($sourcePosts as $sp) : ?>
                                     <option value="<?php echo esc_attr((string) $sp->ID); ?>" <?php selected($scanPostId, (int) $sp->ID); ?>><?php echo esc_html('[' . strtoupper((string) $sp->post_type) . '] ' . ($sp->post_title ?: '(Tanpa Judul)')); ?></option>
                                 <?php endforeach; ?>
                             </select>
+                            <script>
+                            (function(){
+                                var f = document.getElementById('pa-scan-post-filter');
+                                var s = document.getElementById('pa-scan-post-select');
+                                if (!f || !s) return;
+                                var allOpts = Array.prototype.slice.call(s.options);
+                                f.addEventListener('input', function(){
+                                    var q = String(f.value || '').toLowerCase().trim();
+                                    allOpts.forEach(function(opt, idx){
+                                        if (idx === 0 || opt.selected) { opt.hidden = false; return; }
+                                        opt.hidden = q !== '' && opt.text.toLowerCase().indexOf(q) === -1;
+                                    });
+                                });
+                            })();
+                            </script>
                         </div>
                         <div>
                             <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Modul Arsip Tujuan</label>
@@ -6916,7 +7056,7 @@ function pa_sinova_render_admin_page(): void {
                 </div>
 
                 <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:18px;">
-                    <h2 style="margin-top:0;color:#056e4f;">3. Pemetaan Halaman Lama untuk 35 Kriteria <?php echo pa_sinova_info_tip('Petakan URL/slug halaman lama Anda agar Dashboard Kepatuhan & tombol Salin URL tetap membaca halaman lama.', 'Info pemetaan halaman'); ?></h2>
+                    <h2 style="margin-top:0;color:#056e4f;">4. Pemetaan Halaman Lama untuk 35 Kriteria <?php echo pa_sinova_info_tip('Petakan URL/slug halaman lama Anda agar Dashboard Kepatuhan & tombol Salin URL tetap membaca halaman lama.', 'Info pemetaan halaman'); ?></h2>
                     <form method="post">
                         <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                         <input type="hidden" name="pa_sinova_action" value="save_custom_map">
@@ -7317,6 +7457,36 @@ function pa_sinova_render_admin_page(): void {
                 <div class="pa-adm-banner pa-adm-banner-info">
                     <span><strong>Mode Adopsi Situs Lama sedang aktif:</strong> Header, menu navigasi, dan footer tetap mengikuti tema/desain lama, sedangkan isi grid ini tampil di beranda bila Beranda Dinamis aktif.</span>
                     <a class="button button-small" href="<?php echo esc_url($tabBaseUrl . 'migration'); ?>">Kelola Mode Adopsi</a>
+                </div>
+            <?php endif; ?>
+            <?php
+            $hpTpDiag = function_exists('pa_sinova_third_party_migration_diagnostics') ? pa_sinova_third_party_migration_diagnostics() : array();
+            if (!empty($homeDiag['has_beranda_backup'])) : ?>
+                <div class="pa-adm-banner pa-adm-banner-ok">
+                    <span><strong>Cadangan Beranda Lama Tersedia:</strong> Konten, template, &amp; pengaturan depan sebelum aktivasi Beranda Dinamis tersimpan aman.</span>
+                    <form method="post" style="margin:0;" onsubmit="return confirm('Pulihkan halaman Beranda lama dari cadangan?');">
+                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                        <input type="hidden" name="pa_sinova_action" value="restore_previous_beranda">
+                        <input type="hidden" name="return_tab" value="homepage">
+                        <button type="submit" class="button button-small">↺ Pulihkan Beranda Lama</button>
+                    </form>
+                </div>
+            <?php endif; ?>
+            <?php if (!empty($homeDiag['elementor_inner_count'])) : ?>
+                <div class="pa-adm-banner pa-adm-banner-warn">
+                    <span><strong>Masih ada <?php echo (int) $homeDiag['elementor_inner_count']; ?> halaman dalam memakai Elementor.</strong> Jangan nonaktifkan plugin Elementor sebelum halaman-halaman tersebut selesai dipindahkan.</span>
+                    <a class="button button-small" href="<?php echo esc_url($tabBaseUrl . 'migration'); ?>">Lihat Rincian Migrasi</a>
+                </div>
+            <?php endif; ?>
+            <?php if (!empty($hpTpDiag['recommend_csp_compat']) && ($hpTpDiag['effective_csp_mode'] ?? 'compat') === 'strict') : ?>
+                <div class="pa-adm-banner pa-adm-banner-warn">
+                    <span><strong>Perhatian Konflik CSP &amp; Plugin Lama:</strong> Masih terdeteksi <?php echo (int) ($hpTpDiag['total_third_party'] ?? 0); ?> plugin pihak ketiga<?php echo !empty($hpTpDiag['builders']) ? ' (' . esc_html(implode(', ', (array) $hpTpDiag['builders'])) . ')' : ''; ?> sementara CSP aktif dalam mode <code>Strict</code>. Disarankan memakai <strong>CSP Mode Compat</strong> selama masa transisi.</span>
+                    <form method="post" style="margin:0;">
+                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                        <input type="hidden" name="pa_sinova_action" value="set_csp_compat_transition">
+                        <input type="hidden" name="return_tab" value="homepage">
+                        <button type="submit" class="button button-secondary button-small">Aktifkan CSP Mode Compat</button>
+                    </form>
                 </div>
             <?php endif; ?>
 
