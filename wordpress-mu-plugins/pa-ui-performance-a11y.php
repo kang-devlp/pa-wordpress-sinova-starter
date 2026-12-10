@@ -487,7 +487,7 @@ add_filter('body_class', static function ($classes) {
         $scrollFx = 'subtle';
     }
     $navStyle = sanitize_key((string) ($cfg['navbar_style'] ?? 'classic'));
-    if (!in_array($navStyle, array('classic', 'ma_centered'), true)) {
+    if (!in_array($navStyle, array('classic', 'ma_centered', 'clean_flat'), true)) {
         $navStyle = 'classic';
     }
     $classes[] = 'pa-sinova-portal';
@@ -982,6 +982,106 @@ add_shortcode('pa_sinova_aco_card', static function ($atts = array()) {
     <?php
     return (string) ob_get_clean();
 });
+
+// 3b-2. Kanal CCTV ACO Badilag Opsional ([pa_aco_channel]): Pola Facade Click-to-Load tanpa membebani muat awal beranda
+function pa_sinova_render_aco_channel(array $atts = array()): string {
+    $cfg     = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $defUrl  = trim((string) ($cfg['aco_url'] ?? 'https://cctv.badilag.net/'));
+    $cfgAtts = shortcode_atts(array(
+        'url'           => $defUrl,
+        'title'         => 'Access CCTV Online (ACO) Badilag',
+        'subtitle'      => 'Pemantauan terbuka ruang pelayanan publik (PTSP) secara langsung.',
+        'height'        => '380',
+        'poster'        => '',
+        'show_open_btn' => '1',
+    ), $atts, 'pa_aco_channel');
+
+    $rawUrl = trim((string) $cfgAtts['url']);
+    if ($rawUrl === '') {
+        $rawUrl = $defUrl;
+    }
+    $acoUrl = '';
+    if ($rawUrl !== '') {
+        if (function_exists('pa_sinova_sanitize_https_embed_url')) {
+            $chk = pa_sinova_sanitize_https_embed_url($rawUrl);
+            if (!empty($chk['valid']) && !empty($chk['url'])) {
+                $acoUrl = (string) $chk['url'];
+            }
+        } else {
+            $tmp = esc_url_raw($rawUrl, array('https'));
+            if ($tmp !== '' && stripos($tmp, 'https://') === 0) {
+                $acoUrl = $tmp;
+            }
+        }
+    }
+
+    $title    = trim((string) $cfgAtts['title']) ?: 'Access CCTV Online (ACO) Badilag';
+    $subtitle = trim((string) $cfgAtts['subtitle']) ?: 'Pemantauan terbuka ruang pelayanan publik (PTSP) secara langsung.';
+    $height   = max(260, min(900, (int) $cfgAtts['height']));
+    $poster   = esc_url_raw(trim((string) $cfgAtts['poster']), array('http', 'https'));
+    $showOpen = (string) $cfgAtts['show_open_btn'] !== '0';
+
+    if ($acoUrl === '') {
+        if (!function_exists('is_user_logged_in') || !is_user_logged_in() || !function_exists('current_user_can') || !current_user_can('manage_options')) {
+            return '';
+        }
+        $tip = function_exists('pa_sinova_frontend_admin_tip')
+            ? pa_sinova_frontend_admin_tip('Isi URL Room CCTV ACO (HTTPS) pada blok ini di Editor Grid Beranda atau melalui Identitas Satker & Footer.', 'homepage')
+            : '';
+        return '<section class="pa-grid-panel pa-aco-panel" aria-label="' . esc_attr($title) . '"><div class="pa-yt-head"><div><span class="pa-yt-kicker"><span class="pa-aco-dot" aria-hidden="true"></span> PEMANTAUAN PUBLIK · ACO BADILAG</span><h3>' . esc_html($title) . '</h3></div></div><p class="pa-sched-empty">URL CCTV ACO (HTTPS) belum dikonfigurasi (tersembunyi dari publik). ' . $tip . '</p></section>';
+    }
+
+    $blkCheck  = function_exists('pa_sinova_check_iframe_blocked_by_target') ? pa_sinova_check_iframe_blocked_by_target($acoUrl) : array('blocked' => false);
+    $isBlocked = !empty($blkCheck['blocked']);
+
+    ob_start();
+    ?>
+    <section class="pa-grid-panel pa-aco-panel" aria-label="<?php echo esc_attr($title); ?>">
+        <div class="pa-yt-head pa-aco-head">
+            <div>
+                <span class="pa-yt-kicker"><span class="pa-aco-dot" aria-hidden="true"></span> PEMANTAUAN PUBLIK · ACO BADILAG</span>
+                <h3><?php echo esc_html($title); ?></h3>
+            </div>
+            <?php if ($showOpen) : ?>
+                <a class="pa-gp-more" href="<?php echo esc_url($acoUrl); ?>" target="_blank" rel="noopener noreferrer">Buka di Tab Baru ↗</a>
+            <?php endif; ?>
+        </div>
+        <div class="pa-aco-stage" style="--pa-aco-h:<?php echo (int) $height; ?>px;" data-aco-url="<?php echo esc_url($acoUrl); ?>" data-aco-title="<?php echo esc_attr($title); ?>" data-aco-height="<?php echo (int) $height; ?>">
+            <?php if ($poster !== '') : ?>
+                <img class="pa-aco-poster" src="<?php echo esc_url($poster); ?>" alt="" loading="lazy" decoding="async">
+            <?php endif; ?>
+            <div class="pa-aco-facade">
+                <span class="pa-aco-cam-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                </span>
+                <p class="pa-aco-cap"><?php echo esc_html($subtitle); ?></p>
+                <?php if (!$isBlocked) : ?>
+                    <div class="pa-aco-actions">
+                        <button type="button" class="pa-aco-load-btn" data-aco-load="1">▶ Muat Live CCTV ACO</button>
+                        <?php if ($showOpen) : ?>
+                            <a class="pa-aco-ext-link" href="<?php echo esc_url($acoUrl); ?>" target="_blank" rel="noopener noreferrer">Pantau di Tab Baru ↗</a>
+                        <?php endif; ?>
+                    </div>
+                <?php else : ?>
+                    <p class="pa-aco-cap" style="font-size:12px;opacity:.88;">Server tujuan membatasi penayangan di dalam bingkai halaman; silakan pantau langsung pada jendela baru.</p>
+                    <div class="pa-aco-actions">
+                        <a class="pa-aco-load-btn" href="<?php echo esc_url($acoUrl); ?>" target="_blank" rel="noopener noreferrer">Pantau CCTV ACO di Tab Baru ↗</a>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+        <div class="pa-aco-livebar" hidden>
+            <span class="pa-aco-live-pill"><span class="pa-aco-dot" aria-hidden="true"></span> Tayangan Live ACO aktif</span>
+            <div class="pa-aco-live-acts">
+                <a class="pa-aco-fallback-lnk" href="<?php echo esc_url($acoUrl); ?>" target="_blank" rel="noopener noreferrer">Tidak tampil? Buka di Tab Baru ↗</a>
+                <button type="button" class="pa-aco-stop-btn" data-aco-stop="1">✕ Tutup Tayangan</button>
+            </div>
+        </div>
+    </section>
+    <?php
+    return (string) ob_get_clean();
+}
+add_shortcode('pa_aco_channel', 'pa_sinova_render_aco_channel');
 
 // 3c. Dashboard Jadwal Sidang Modern ([pa_sinova_schedule_dashboard] & alias [pa_sinova_sipp_slide])
 function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
@@ -2329,6 +2429,17 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         return pa_ui_safe_shortcode('pa_youtube_playlist', '[pa_youtube_playlist source="' . esc_attr($ytSrc) . '" limit="' . $ytLimit . '" manual="' . esc_attr($ytManual) . '" title="' . esc_attr($ytTitle) . '"]');
     }
 
+    if ($type === 'aco_cctv') {
+        return pa_sinova_render_aco_channel(array(
+            'url'           => (string) ($bCfg['aco_url'] ?? ''),
+            'title'         => $title ?: 'Access CCTV Online (ACO) Badilag',
+            'subtitle'      => (string) ($bCfg['subtitle'] ?? ''),
+            'height'        => (string) ((int) ($bCfg['height'] ?? 380)),
+            'poster'        => (string) ($bCfg['poster_url'] ?? ''),
+            'show_open_btn' => (string) ($bCfg['show_open_btn'] ?? '1'),
+        ));
+    }
+
     if ($type === 'social_feed') {
         $sfCnt   = !empty($bCfg['count']) ? (int) $bCfg['count'] : (!empty($bCfg['limit']) ? (int) $bCfg['limit'] : (int) ($cfg['social_feed_count'] ?? 4));
         $sfTitle = $title ?: (string) ($cfg['social_feed_title'] ?? 'Sorotan Media Sosial');
@@ -3560,9 +3671,33 @@ body.pa-sinova-block-shell .wp-site-blocks > header.wp-block-template-part,
 body.pa-sinova-block-shell .wp-site-blocks > footer.wp-block-template-part,
 body.pa-sinova-block-shell header:has(.wp-block-page-list),
 body.home.pa-sinova-block-shell .wp-block-post-title,
+body.home.pa-sinova-block-shell .wp-block-group:has(> .wp-block-post-title:only-child),
+body.home.pa-sinova-block-shell .wp-block-group:has(> .wp-block-post-featured-image:only-child),
+body.home.pa-sinova-block-shell .wp-site-blocks > .wp-block-spacer,
+body.home.pa-sinova-block-shell .wp-block-post-content > .wp-block-spacer:first-child,
+body.home.pa-sinova-block-shell .wp-block-post-content > p:empty,
+body.home.pa-sinova-classic-shell .ast-breadcrumbs-wrapper,
+body.home.pa-sinova-classic-shell .entry-content > .wp-block-spacer:first-child,
+body.home.pa-sinova-classic-shell .entry-content > p:empty,
 body.pa-sinova-classic-shell #colophon.site-footer,
 body.home.pa-sinova-classic-shell .entry-header {
     display: none !important;
+}
+body.home.pa-sinova-block-shell .wp-site-blocks,
+body.home.pa-sinova-block-shell .wp-site-blocks > main,
+body.home.pa-sinova-block-shell .wp-block-post-content {
+    margin-top: 0 !important;
+    margin-block-start: 0 !important;
+}
+body.home.pa-sinova-block-shell .wp-site-blocks {
+    padding-top: 0 !important;
+}
+body.home.pa-sinova-block-shell .wp-site-blocks > main {
+    padding-top: 10px !important;
+    padding-bottom: 24px;
+}
+body.home.pa-sinova-block-shell .wp-block-post-content {
+    padding-top: 0 !important;
 }
 body.pa-sinova-block-shell .wp-site-blocks .is-layout-constrained > :where(:not(.alignfull)),
 body.pa-sinova-classic-shell .ast-container {
@@ -10420,6 +10555,183 @@ html[data-pa-theme="dark"] .pa-yt-empty h4 { color: #E5C158; }
 .pa-yt-edubtn:hover { background: #fde68a; }
 html[data-pa-theme="dark"] .pa-yt-edu-stage .pa-yt-poster { background: #0f2018; }
 
+/* Kanal CCTV ACO Badilag Opsional (v3.2.6 · Click-to-Load Facade) */
+.pa-aco-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 18px;
+    border-radius: 18px;
+    background: #ffffff;
+    border: 1px solid #e2ece6;
+    box-shadow: 0 12px 30px -18px rgba(2, 44, 34, 0.16);
+    text-align: left;
+}
+.pa-aco-head .pa-yt-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.pa-aco-stage {
+    position: relative;
+    width: 100%;
+    min-height: clamp(260px, 42vh, var(--pa-aco-h, 380px));
+    border-radius: 12px;
+    overflow: hidden;
+    background: radial-gradient(circle at 20% 20%, rgba(5, 110, 79, 0.55), #02241b 74%);
+    border: 1px solid #234739;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+}
+.pa-aco-poster {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.34;
+    display: block;
+}
+.pa-aco-facade {
+    position: relative;
+    z-index: 2;
+    padding: 24px 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 12px;
+    max-width: 460px;
+}
+.pa-aco-cam-ico {
+    width: 54px;
+    height: 54px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(229, 193, 88, 0.45);
+    color: #E5C158;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.pa-aco-cap {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #ecfdf5;
+    font-weight: 500;
+}
+.pa-aco-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+.pa-aco-load-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 16px;
+    border-radius: 999px;
+    border: 1px solid #E5C158;
+    background: #E5C158;
+    color: #022c22 !important;
+    font-size: 12.5px;
+    font-weight: 800;
+    text-decoration: none !important;
+    cursor: pointer;
+    transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.pa-aco-load-btn:hover,
+.pa-aco-load-btn:focus-visible {
+    background: #fde68a;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.45);
+}
+.pa-aco-ext-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.34);
+    background: rgba(2, 44, 34, 0.55);
+    color: #ffffff !important;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none !important;
+}
+.pa-aco-ext-link:hover,
+.pa-aco-ext-link:focus-visible {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: #E5C158;
+}
+.pa-aco-iframe {
+    width: 100%;
+    height: var(--pa-aco-h, 380px);
+    min-height: 260px;
+    border: 0;
+    display: block;
+    background: #021d16;
+}
+.pa-aco-livebar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 7px 11px;
+    border-radius: 10px;
+    background: #f4faf7;
+    border: 1px solid #d5e6dc;
+    font-size: 12px;
+}
+.pa-aco-facade[hidden],
+.pa-aco-poster[hidden],
+.pa-aco-livebar[hidden] { display: none !important; }
+.pa-aco-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+    color: #043927;
+}
+.pa-aco-live-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.pa-aco-fallback-lnk {
+    font-weight: 700;
+    color: #056e4f !important;
+    text-decoration: none !important;
+}
+.pa-aco-fallback-lnk:hover { text-decoration: underline !important; }
+.pa-aco-stop-btn {
+    appearance: none;
+    padding: 4px 10px;
+    border-radius: 7px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.pa-aco-stop-btn:hover { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
+html[data-pa-theme="dark"] .pa-aco-panel { background: #14241c; border-color: #2c4637; }
+html[data-pa-theme="dark"] .pa-aco-head h3 { color: #f0fdf4 !important; }
+html[data-pa-theme="dark"] .pa-aco-livebar { background: #182a20; border-color: #355241; }
+html[data-pa-theme="dark"] .pa-aco-live-pill { color: #a7f3d0; }
+html[data-pa-theme="dark"] .pa-aco-fallback-lnk { color: #E5C158 !important; }
+html[data-pa-theme="dark"] .pa-aco-stop-btn { background: #122018; border-color: #355241; color: #e2e8f0; }
+
 /* Tooltip Bantuan (i) Khusus Admin Login di Frontend (Tersembunyi Total bagi Publik) */
 .pa-fe-admin-tip {
     position: relative;
@@ -10598,9 +10910,9 @@ html:not([data-pa-theme="dark"]) body.pa-hdr-top-white .pa-us-kbd {
     border-color: #cbd5e1;
     color: #334155;
 }
-html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered) #ast-desktop-header .site-header-primary-section-right,
-html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered) #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
-html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered) #ast-desktop-header .pa-nav-menu-section {
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered):not(.pa-nav-style-clean_flat) #ast-desktop-header .site-header-primary-section-right,
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered):not(.pa-nav-style-clean_flat) #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
+html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered):not(.pa-nav-style-clean_flat) #ast-desktop-header .pa-nav-menu-section {
     background: linear-gradient(125deg, var(--pa-green-deep, #033022) 0%, var(--pa-green-dark, #05583f) 58%, var(--pa-green, #066c4e) 100%) !important;
 }
 html:not([data-pa-theme="dark"]) body.pa-hdr-top-white.pa-sinova-classic-shell #ast-mobile-header .menu-toggle {
@@ -10617,6 +10929,277 @@ html[data-pa-theme="dark"] body.pa-hdr-top-white .pa-shell-masthead {
     background: linear-gradient(125deg, var(--pa-green-deep, #033022) 0%, var(--pa-green-dark, #05583f) 54%, var(--pa-green, #066c4e) 100%) !important;
     color: #ffffff !important;
     border-bottom-color: rgba(229, 193, 88, 0.24) !important;
+}
+
+/* Opsi Navbar Clean Flat (Putih Bersih Rata Kiri Tanpa Kapsul 3D — Otomatis Gelap di Dark Mode) */
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-left,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-mobile-header .main-header-bar,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-mobile-header .ast-primary-header-bar,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-masthead {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #043927 !important;
+    border-bottom: 1px solid #d8e2dd !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell .site-title a,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-brand-title {
+    color: #043927 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell .site-description,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-brand-sub {
+    color: #475569 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell .site-header-primary-section-left .pa-header-custom-logo,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-logo-img {
+    filter: drop-shadow(0 1px 2px rgba(2, 44, 34, 0.14));
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-left .pa-unified-search-btn,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-masthead .pa-unified-search-btn {
+    background: #f7f8f5 !important;
+    border-color: #d8e2dd !important;
+    color: #334155 !important;
+    box-shadow: none !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-left .pa-unified-search-btn:hover,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-masthead .pa-unified-search-btn:hover {
+    background: #f0f7f4 !important;
+    border-color: #056e4f !important;
+    color: #043927 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-us-ico { color: #056e4f; }
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-us-placeholder { color: #475569; }
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-us-kbd {
+    background: #ffffff;
+    border-color: #d8e2dd;
+    color: #475569;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell .main-header-bar,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-right,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .pa-nav-menu-section,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-navwrap,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-nav-row {
+    background: #ffffff !important;
+    background-image: none !important;
+    box-shadow: none !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell .main-header-bar,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-navwrap {
+    border-bottom: 1px solid #d8e2dd !important;
+    box-shadow: 0 2px 8px -4px rgba(2, 44, 34, 0.08) !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell .main-header-bar::after {
+    display: none !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-nav-row {
+    padding: 6px 16px;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-right,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .pa-nav-menu-section {
+    padding: 6px max(20px, calc((100% - 1180px) / 2)) !important;
+}
+html:not([data-pa-theme="dark"]).pa-nav-stuck body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .main-header-bar,
+html:not([data-pa-theme="dark"]).pa-nav-stuck body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-right,
+html:not([data-pa-theme="dark"]).pa-nav-stuck body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
+html:not([data-pa-theme="dark"]).pa-nav-stuck body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .pa-nav-menu-section,
+html:not([data-pa-theme="dark"]).pa-nav-stuck body.pa-nav-style-clean_flat .pa-shell-navwrap {
+    background: rgba(255, 255, 255, 0.96) !important;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 6px 18px -8px rgba(2, 44, 34, 0.14) !important;
+}
+@container pa-sticky-nav scroll-state(stuck: top) {
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-nav-row,
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat #ast-desktop-header .site-header-primary-section-right,
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat #ast-desktop-header .pa-nav-menu-section {
+        background: rgba(255, 255, 255, 0.96) !important;
+    }
+    html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-nav-row,
+    html[data-pa-theme="dark"] body.pa-nav-style-clean_flat #ast-desktop-header .site-header-primary-section-right,
+    html[data-pa-theme="dark"] body.pa-nav-style-clean_flat #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
+    html[data-pa-theme="dark"] body.pa-nav-style-clean_flat #ast-desktop-header .pa-nav-menu-section {
+        background: rgba(12, 34, 25, 0.96) !important;
+    }
+}
+body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1,
+body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .main-header-menu {
+    justify-content: flex-start !important;
+    gap: 4px !important;
+}
+@media (min-width: 961px) {
+    body.pa-nav-style-clean_flat .pa-shell-menu {
+        justify-content: flex-start;
+        gap: 4px;
+    }
+    body.pa-nav-style-clean_flat .pa-shell-menu > li > a {
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: transparent;
+        box-shadow: none;
+        font-weight: 600;
+        font-size: 13.5px;
+        padding: 8px 13px;
+    }
+    body.pa-nav-style-clean_flat .pa-shell-menu.pa-nav-dense > li > a {
+        padding: 7px 10px;
+        font-size: 12.2px;
+    }
+    body.pa-nav-style-clean_flat .pa-shell-menu.pa-nav-ultra-dense > li > a {
+        padding: 6px 8px;
+        font-size: 11.4px;
+    }
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item:last-child > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item > .menu-link {
+    color: #374151 !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    border-bottom: 1px solid transparent !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+    font-weight: 600 !important;
+    font-size: 13.5px !important;
+    padding: 8px 13px !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1.pa-nav-dense > .menu-item > .menu-link {
+    padding: 7px 10px !important;
+    font-size: 12.2px !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1.pa-nav-ultra-dense > .menu-item > .menu-link {
+    padding: 6px 8px !important;
+    font-size: 11.4px !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item > .menu-link .ast-header-navigation-arrow,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .main-header-menu > .menu-item > .menu-link .ast-header-navigation-arrow {
+    color: #64748b !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li > a {
+    color: #374151;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item > .menu-link:hover,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item.is-mega-open > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-ancestor > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item > .menu-link:hover,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item.is-mega-open > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .current-menu-item > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li > a:hover,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.is-mega-open > a,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li:focus-within > a,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a {
+    background: #f0f7f4 !important;
+    color: #056e4f !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a {
+    font-weight: 700 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item > .menu-link:hover .ast-header-navigation-arrow,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item.is-mega-open > .menu-link .ast-header-navigation-arrow,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link .ast-header-navigation-arrow {
+    color: #056e4f !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-mobile-header .menu-toggle {
+    background: #f0f7f4 !important;
+    border-color: #d8e2dd !important;
+    color: #043927 !important;
+}
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-mobile-header .menu-toggle svg.ast-mobile-svg {
+    fill: #043927 !important;
+    color: #043927 !important;
+}
+@media (max-width: 960px) {
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu-btn {
+        background: #f0f7f4;
+        border-color: #d8e2dd;
+        color: #043927;
+    }
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu-btn:hover,
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu-btn[aria-expanded="true"] {
+        background: #e2f1ea;
+        border-color: #056e4f;
+    }
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li > a {
+        background: #f8fafc;
+        border-color: #e2e8f0;
+        color: #1e293b !important;
+        border-radius: 8px;
+    }
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li > a:hover,
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.is-mega-open > a {
+        background: #f0f7f4 !important;
+        border-color: #cbe2d7 !important;
+        color: #056e4f !important;
+        box-shadow: none !important;
+    }
+}
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-left,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-mobile-header .main-header-bar,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-mobile-header .ast-primary-header-bar,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-masthead {
+    background: linear-gradient(125deg, var(--pa-green-deep, #033022) 0%, var(--pa-green-dark, #05583f) 54%, var(--pa-green, #066c4e) 100%) !important;
+    color: #ffffff !important;
+    border-bottom-color: rgba(229, 193, 88, 0.24) !important;
+}
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell .main-header-bar,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-right,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .pa-nav-menu-section,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-navwrap,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-nav-row {
+    background: #0c2219 !important;
+    background-image: none !important;
+    box-shadow: none !important;
+}
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell .main-header-bar,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-navwrap {
+    border-bottom: 1px solid #244032 !important;
+    box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.42) !important;
+}
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell .main-header-bar::after {
+    display: none !important;
+}
+html[data-pa-theme="dark"].pa-nav-stuck body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .main-header-bar,
+html[data-pa-theme="dark"].pa-nav-stuck body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-right,
+html[data-pa-theme="dark"].pa-nav-stuck body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .site-header-primary-section-center:has(.ast-builder-menu-1),
+html[data-pa-theme="dark"].pa-nav-stuck body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header .pa-nav-menu-section,
+html[data-pa-theme="dark"].pa-nav-stuck body.pa-nav-style-clean_flat .pa-shell-navwrap {
+    background: rgba(12, 34, 25, 0.96) !important;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item:last-child > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li > a {
+    color: #e6f4ee !important;
+    background: transparent !important;
+    border-color: transparent !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+}
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item > .menu-link:hover,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item.is-mega-open > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item > .menu-link:hover,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item.is-mega-open > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .current-menu-item > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li > a:hover,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.is-mega-open > a,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a {
+    background: rgba(16, 185, 129, 0.16) !important;
+    color: #6ee7b7 !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a {
+    color: #E5C158 !important;
 }
 
 /* Gaya Sirius: 1) Kartu Layanan Bersih Dwi-Warna (.pa-svc-clean-civic) */
@@ -10857,7 +11440,7 @@ html[data-pa-theme="dark"] .pa-promo-body p { color: #cbd5e1; }
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.5') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.6') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -14020,6 +14603,76 @@ if ($rvKeyOpt !== '') :
         });
     });
 
+    safeInit(function initPaImageFallbacks(){
+        function handleBrokenInnoImg(img){
+            if(!img) return;
+            img.hidden = true;
+            var wrap = img.closest('.pa-ino-top');
+            var fb = wrap ? wrap.querySelector('.pa-ino-ico-fallback') : null;
+            if(fb) fb.hidden = false;
+        }
+        document.querySelectorAll('.pa-ino-img').forEach(function(img){
+            if(img.complete && img.naturalWidth === 0){
+                handleBrokenInnoImg(img);
+            } else {
+                img.addEventListener('error', function(){ handleBrokenInnoImg(img); }, { once: true });
+            }
+        });
+        document.querySelectorAll('.pa-sf-media img').forEach(function(img){
+            function hideBrokenSf(){ img.style.display = 'none'; }
+            if(img.complete && img.naturalWidth === 0){
+                hideBrokenSf();
+            } else {
+                img.addEventListener('error', hideBrokenSf, { once: true });
+            }
+        });
+    });
+
+    safeInit(function initPaAcoChannels(){
+        document.querySelectorAll('.pa-aco-panel').forEach(function(panel){
+            var stage = panel.querySelector('.pa-aco-stage');
+            var facade = panel.querySelector('.pa-aco-facade');
+            var poster = panel.querySelector('.pa-aco-poster');
+            var livebar = panel.querySelector('.pa-aco-livebar');
+            var loadBtn = panel.querySelector('[data-aco-load]');
+            var stopBtn = panel.querySelector('[data-aco-stop]');
+            if(!stage || !loadBtn) return;
+
+            loadBtn.addEventListener('click', function(){
+                var rawUrl = (stage.getAttribute('data-aco-url') || '').trim();
+                if(!/^https:\/\//i.test(rawUrl)) return;
+                if(stage.querySelector('iframe.pa-aco-iframe')) return;
+                var ttl = stage.getAttribute('data-aco-title') || 'Access CCTV Online (ACO) Badilag';
+                var h = parseInt(stage.getAttribute('data-aco-height') || '380', 10) || 380;
+                h = Math.max(260, Math.min(900, h));
+                if(facade) facade.hidden = true;
+                if(poster) poster.hidden = true;
+                var ifr = document.createElement('iframe');
+                ifr.className = 'pa-aco-iframe';
+                ifr.setAttribute('src', rawUrl);
+                ifr.setAttribute('title', ttl);
+                ifr.setAttribute('loading', 'lazy');
+                ifr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+                ifr.setAttribute('allow', 'autoplay; fullscreen');
+                ifr.setAttribute('allowfullscreen', '');
+                ifr.style.height = h + 'px';
+                stage.appendChild(ifr);
+                if(livebar) livebar.hidden = false;
+            });
+
+            if(stopBtn){
+                stopBtn.addEventListener('click', function(){
+                    var ifr = stage.querySelector('iframe.pa-aco-iframe');
+                    if(ifr && ifr.parentNode) ifr.parentNode.removeChild(ifr);
+                    if(facade) facade.hidden = false;
+                    if(poster) poster.hidden = false;
+                    if(livebar) livebar.hidden = true;
+                    loadBtn.focus();
+                });
+            }
+        });
+    });
+
     safeInit(function initKdBuilderProInteractive(){
         document.querySelectorAll('.pa-kd-tabs').forEach(function(tabsEl){
             var btns = Array.prototype.slice.call(tabsEl.querySelectorAll('.pa-kd-tab-btn'));
@@ -14129,7 +14782,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.5') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.6') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';

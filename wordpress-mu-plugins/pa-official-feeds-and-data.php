@@ -163,7 +163,7 @@ function pa_portal_ssrf_safe_post(string $url, array $postBody = array(), array 
         'redirection'         => 0,
         'sslverify'           => true,
         'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.5'),
+        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6'),
         'body'                => $postBody,
     );
     if (!empty($headers)) {
@@ -4242,6 +4242,7 @@ function pa_portal_render_inovasi_grid(string $title = 'Inovasi Layanan Satker',
                     <div class="pa-ino-top">
                         <?php if ($icoUrl !== '') : ?>
                             <img class="pa-ino-img" src="<?php echo esc_url($icoUrl); ?>" alt="" loading="lazy" decoding="async">
+                            <span class="pa-ino-ico pa-ino-ico-fallback" aria-hidden="true" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.6 5.3L20.5 8l-4.2 4.1L17.3 18 12 15.2 6.7 18l1-5.9L3.5 8l5.9-.7z"/></svg></span>
                         <?php else : ?>
                             <span class="pa-ino-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.6 5.3L20.5 8l-4.2 4.1L17.3 18 12 15.2 6.7 18l1-5.9L3.5 8l5.9-.7z"/></svg></span>
                         <?php endif; ?>
@@ -5954,31 +5955,58 @@ function pa_portal_parse_social_feed_payload(string $body, string $platform = 'I
         }
 
         $imgUrl = '';
-        $thumbNodes = $xpath->query('.//*[local-name()="thumbnail" or local-name()="content"][@url]', $node);
+        $thumbNodes = $xpath->query('.//*[local-name()="thumbnail"][@url]', $node);
         if ($thumbNodes && $thumbNodes->length > 0) {
             foreach ($thumbNodes as $tn) {
                 $candU = trim((string) $tn->getAttribute('url'));
-                $candM = strtolower(trim((string) $tn->getAttribute('medium')));
-                $candT = strtolower(trim((string) $tn->getAttribute('type')));
-                if ($candU !== '' && ($candM === '' || $candM === 'image' || strpos($candT, 'image/') === 0 || stripos($tn->nodeName, 'thumbnail') !== false)) {
+                if ($candU !== '') {
                     $imgUrl = $candU;
                     break;
                 }
             }
         }
         if ($imgUrl === '') {
-            $encNodes = $xpath->query('./*[local-name()="enclosure"][@url]', $node);
-            if ($encNodes && $encNodes->length > 0) {
-                $imgUrl = trim((string) $encNodes->item(0)->getAttribute('url'));
+            $contentMediaNodes = $xpath->query('.//*[local-name()="content"][@url]', $node);
+            if ($contentMediaNodes && $contentMediaNodes->length > 0) {
+                foreach ($contentMediaNodes as $tn) {
+                    $candU = trim((string) $tn->getAttribute('url'));
+                    $candM = strtolower(trim((string) $tn->getAttribute('medium')));
+                    $candT = strtolower(trim((string) $tn->getAttribute('type')));
+                    if ($candU === '' || preg_match('#youtube\.com/v/#i', $candU)) {
+                        continue;
+                    }
+                    if ($candT !== '' && strpos($candT, 'image/') !== 0) {
+                        continue;
+                    }
+                    if ($candM === '' || $candM === 'image' || strpos($candT, 'image/') === 0) {
+                        $imgUrl = $candU;
+                        break;
+                    }
+                }
             }
         }
         if ($imgUrl === '') {
-            $ytVidNodes = $xpath->query('./*[local-name()="videoId"]', $node);
+            $encNodes = $xpath->query('./*[local-name()="enclosure"][@url]', $node);
+            if ($encNodes && $encNodes->length > 0) {
+                $encType = strtolower(trim((string) $encNodes->item(0)->getAttribute('type')));
+                if ($encType === '' || strpos($encType, 'image/') === 0) {
+                    $imgUrl = trim((string) $encNodes->item(0)->getAttribute('url'));
+                }
+            }
+        }
+        if ($imgUrl === '' || preg_match('#youtube\.com/v/#i', $imgUrl)) {
+            $ytVidNodes = $xpath->query('.//*[local-name()="videoId"]', $node);
             if ($ytVidNodes && $ytVidNodes->length > 0) {
                 $vidId = preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string) $ytVidNodes->item(0)->textContent));
                 if ($vidId !== '') {
                     $imgUrl = 'https://i.ytimg.com/vi/' . $vidId . '/hqdefault.jpg';
                 }
+            }
+        }
+        if ($imgUrl === '' && stripos($platform, 'YouTube') !== false && $linkUrl !== '') {
+            $ytIdFromLink = pa_portal_extract_youtube_video_id($linkUrl);
+            if ($ytIdFromLink !== '') {
+                $imgUrl = 'https://i.ytimg.com/vi/' . $ytIdFromLink . '/hqdefault.jpg';
             }
         }
         if ($imgUrl === '' && $descRaw !== '' && preg_match('/<img\b[^>]*\bsrc\s*=\s*["\']([^"\']+)["\']/i', $descRaw, $im)) {
@@ -6174,6 +6202,9 @@ add_shortcode('pa_social_feed', static function ($atts = array()) {
         <div class="pa-sf-grid" data-sf-count="<?php echo count($items); ?>">
             <?php foreach ($items as $it) :
                 $img  = esc_url_raw((string) ($it['image_url'] ?? ''), array('https', 'http'));
+                if ($img !== '' && preg_match('#youtube\.com/v/([a-zA-Z0-9_-]{11})#i', $img, $ytm)) {
+                    $img = 'https://i.ytimg.com/vi/' . $ytm[1] . '/hqdefault.jpg';
+                }
                 if ($img === '') {
                     continue;
                 }

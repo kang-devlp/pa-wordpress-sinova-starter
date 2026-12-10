@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.2.5
+ * Version: 3.2.6
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.2.5');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261209-4');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.2.6');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261211-1');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -20,7 +20,7 @@ defined('PA_SINOVA_RELEASE_PUBKEYS_B64') || define('PA_SINOVA_RELEASE_PUBKEYS_B6
  * Pemetaan nama generasi bintang berdasarkan nomor versi mayor (Altair / Baham / Canopus / Dubhe).
  */
 function pa_sinova_version_codename(?string $version = null): string {
-    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.5')));
+    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6')));
     if (preg_match('/^\D*(\d+)/', $ver, $m)) {
         $map = array(
             1 => 'Altair',
@@ -37,9 +37,9 @@ function pa_sinova_version_codename(?string $version = null): string {
  * Format label tampilan versi dengan codename generasi (contoh: "v3.1.1 — Canopus"), tanpa mengubah angka versi updater.
  */
 function pa_sinova_format_version_label(?string $version = null, bool $withPrefix = true): string {
-    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.5'))), 'vV');
+    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6'))), 'vV');
     if ($ver === '') {
-        $ver = '3.2.5';
+        $ver = '3.2.6';
     }
     $code = pa_sinova_version_codename($ver);
     $head = ($withPrefix ? 'v' : '') . $ver;
@@ -265,11 +265,13 @@ function pa_sinova_safe_shortcode(string $tag, string $shortcode): string {
         'pa_central_feeds'             => 'pa-official-feeds-and-data.php',
         'pa_sinova_articles'           => 'pa-official-feeds-and-data.php',
         'pa_social_feed'               => 'pa-official-feeds-and-data.php',
+        'pa_youtube_playlist'          => 'pa-official-feeds-and-data.php',
         'pa_sinova_latest_posts'       => 'pa-ui-performance-a11y.php',
         'pa_category_posts'            => 'pa-ui-performance-a11y.php',
         'pa_sinova_welcome_section'    => 'pa-ui-performance-a11y.php',
         'pa_pimpinan_showcase'         => 'pa-ui-performance-a11y.php',
         'pa_sinova_aco_card'           => 'pa-ui-performance-a11y.php',
+        'pa_aco_channel'               => 'pa-ui-performance-a11y.php',
         'pa_sinova_schedule_dashboard' => 'pa-ui-performance-a11y.php',
         'pa_sinova_sipp_slide'         => 'pa-ui-performance-a11y.php',
         'pa_sinova_beranda'            => 'pa-ui-performance-a11y.php',
@@ -374,7 +376,7 @@ function pa_sinova_telemetry_should_show_banner(): bool {
     if (get_option('pa_sinova_telemetry_optout_forever', false)) {
         return false;
     }
-    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.5';
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.6';
     $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
     return $dismissedVer !== $curVer;
 }
@@ -432,7 +434,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.5',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.6',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -480,7 +482,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.5'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -1328,6 +1330,8 @@ function pa_sinova_iframe_origins(?string $extraHtml = null): array {
         $cfg['sipp_url'] ?? '',
         $cfg['yurisdiksi_map_resolved'] ?? '',
         $cfg['maps_url'] ?? '',
+        $cfg['statistik_iframe_url'] ?? '',
+        $cfg['aco_url'] ?? '',
         $cfg['iframe_origins'] ?? array(),
         $cfg['yurisdiksi_map_url'] ?? '',
     )));
@@ -1363,6 +1367,7 @@ function pa_sinova_iframe_origins(?string $extraHtml = null): array {
             (string) ($cfg['yurisdiksi_map_resolved'] ?? ''),
             (string) ($cfg['maps_url'] ?? ''),
             (string) ($cfg['statistik_iframe_url'] ?? ''),
+            (string) ($cfg['aco_url'] ?? ''),
         ),
         (array) ($cfg['iframe_origins'] ?? array())
     );
@@ -1379,6 +1384,9 @@ function pa_sinova_iframe_origins(?string $extraHtml = null): array {
         }
         if (!empty($block['config']['embed_url'])) {
             $targets[] = $block['config']['embed_url'];
+        }
+        if (!empty($block['config']['aco_url'])) {
+            $targets[] = $block['config']['aco_url'];
         }
         if (!empty($block['config']['body']) && is_string($block['config']['body'])) {
             foreach (pa_sinova_extract_iframe_urls_from_text($block['config']['body']) as $u) {
@@ -1490,7 +1498,7 @@ function pa_sinova_resolve_google_maps_short_url(string $rawUrl): string {
         'google.co.id',
         'www.google.co.id',
     );
-    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.5';
+    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.6';
     for ($hop = 0; $hop < 3; $hop++) {
         $resp = wp_remote_head($cur, array(
             'timeout'     => 5,
@@ -1755,7 +1763,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.5'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -3522,6 +3530,7 @@ function pa_sinova_home_block_catalog(): array {
         'social_feed'        => array('label' => 'Sorotan Media Sosial (Opsional)', 'default_w' => 12, 'default_h' => 1, 'icon' => '📷'),
         'pimpinan_coverflow' => array('label' => 'Coverflow Pimpinan & Profil Pegawai (MA Style)', 'default_w' => 5, 'default_h' => 1, 'icon' => '🪪'),
         'youtube_channel'    => array('label' => 'Kanal YouTube & Playlist Satker', 'default_w' => 7, 'default_h' => 1, 'icon' => '▶'),
+        'aco_cctv'           => array('label' => 'Kanal CCTV ACO Badilag (Opsional)', 'default_w' => 6, 'default_h' => 1, 'icon' => '📹'),
         'welcome'            => array('label' => 'Sambutan Pimpinan & Maklumat', 'default_w' => 12, 'default_h' => 1, 'icon' => '🏛'),
         'zi'                 => array('label' => 'Zona Integritas (6 Area)', 'default_w' => 12, 'default_h' => 1, 'icon' => '🛡'),
         'survey'             => array('label' => 'Indeks Kepuasan & Integritas', 'default_w' => 5, 'default_h' => 1, 'icon' => '★'),
@@ -3594,7 +3603,7 @@ function pa_sinova_sanitize_visual_setting_value(string $key, $raw) {
     }
     if ($key === 'navbar_style') {
         $v = sanitize_key((string) $raw);
-        return in_array($v, array('classic', 'ma_centered'), true) ? $v : 'classic';
+        return in_array($v, array('classic', 'ma_centered', 'clean_flat'), true) ? $v : 'classic';
     }
     if ($key === 'header_top_style') {
         $v = sanitize_key((string) $raw);
@@ -3822,11 +3831,11 @@ function pa_sinova_theme_presets_catalog(): array {
         'sirius' => array(
             'key'    => 'sirius',
             'label'  => 'Opsi D · Sirius',
-            'sub'    => 'Putih Bersih & Ringan',
+            'sub'    => 'Putih Bersih & Rata Kiri',
             'badge'  => 'BARU v3.2',
-            'tip'    => 'Desain bersih super ringan: Bar atas putih (otomatis hijau saat mode gelap), 8 kartu layanan dwi-warna termasuk EAC & SIWAS, feed Jadwal Sidang beranimasi halus, dan panel Statistik Perkara modern.',
+            'tip'    => 'Desain bersih super ringan: Header atas putih + bar menu putih rata kiri tanpa kapsul (otomatis gelap saat Dark Mode), 8 kartu layanan dwi-warna termasuk EAC & SIWAS, feed Jadwal Sidang beranimasi halus, dan panel Statistik Perkara modern.',
             'visual' => array(
-                'navbar_style'        => 'classic',
+                'navbar_style'        => 'clean_flat',
                 'header_top_style'    => 'white_auto_dark',
                 'accent_palette'      => 'gold',
                 'custom_color_mode'   => '0',
@@ -3999,7 +4008,7 @@ function pa_sinova_capture_current_theme_state(string $label = 'Potret Tampilan 
         'label'          => sanitize_text_field($label) ?: 'Potret Tampilan Satker',
         'preset'         => $presetKey,
         'saved_at'       => pa_sinova_format_now_local('d/m/Y H:i'),
-        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.5',
+        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6',
         'visual'         => $visualOut,
         'blocks'         => $blocks,
     );
@@ -4582,6 +4591,21 @@ function pa_sinova_sanitize_home_blocks($rawBlocks, bool $forRead = false): arra
         }
         if (isset($rawCfg['yt_manual']) && is_string($rawCfg['yt_manual'])) {
             $bCfg['yt_manual'] = sanitize_textarea_field((string) $rawCfg['yt_manual']);
+        }
+        if (!empty($rawCfg['aco_url'])) {
+            $aChk = pa_sinova_sanitize_https_embed_url((string) $rawCfg['aco_url']);
+            if ($aChk['valid'] && $aChk['url'] !== '') {
+                $bCfg['aco_url'] = $aChk['url'];
+            }
+        }
+        if (!empty($rawCfg['poster_url'])) {
+            $pstU = esc_url_raw((string) $rawCfg['poster_url'], array('http', 'https'));
+            if ($pstU !== '') {
+                $bCfg['poster_url'] = $pstU;
+            }
+        }
+        if (isset($rawCfg['show_open_btn'])) {
+            $bCfg['show_open_btn'] = ((string) $rawCfg['show_open_btn'] === '0' || $rawCfg['show_open_btn'] === false) ? '0' : '1';
         }
         if (isset($rawCfg['autoplay_sec'])) {
             $bCfg['autoplay_sec'] = max(0, min(15, (int) $rawCfg['autoplay_sec']));

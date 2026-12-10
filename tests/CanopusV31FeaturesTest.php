@@ -96,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.2.5', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.2.6', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.2.5'));
-        $this->assertSame('v3.2.5 — Canopus', pa_sinova_format_version_label('3.2.5'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.2.6'));
+        $this->assertSame('v3.2.6 — Canopus', pa_sinova_format_version_label('3.2.6'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261209-4', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261211-1', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -704,7 +704,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
             $this->assertTrue(pa_starter_is_blocked_ai_bot($botUa), "Expected bot block for {$botUa}");
         }
         $this->assertFalse(pa_starter_is_blocked_ai_bot('Googlebot/2.1'));
-        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.2.5'));
+        $this->assertFalse(pa_starter_is_blocked_ai_bot('PA-SINOVA-Portal/3.2.6'));
 
         // 4. Lazy ACO float image & conservative speculationrules
         $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
@@ -1002,6 +1002,24 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertSame('https://www.instagram.com/p/DemoPost1/', $parsed[0]['link_url']);
         $this->assertSame('08 Des 2026', $parsed[0]['date_label']);
         $this->assertStringContainsString('Pelayanan prima', $parsed[0]['caption']);
+
+        // 2b. YouTube Atom XML with <media:content type="application/x-shockwave-flash"> before <media:thumbnail> must use thumbnail, not /v/ Flash URL
+        $ytXml = '<?xml version="1.0" encoding="UTF-8"?>'
+            . '<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">'
+            . '<entry>'
+            . '<yt:videoId>AbCdEfGhIjK</yt:videoId>'
+            . '<title>PANDUAN PENDAFTARAN PERKARA</title>'
+            . '<link rel="alternate" href="https://www.youtube.com/watch?v=AbCdEfGhIjK"/>'
+            . '<published>2026-12-09T03:00:00+00:00</published>'
+            . '<media:group>'
+            . '<media:content url="https://www.youtube.com/v/AbCdEfGhIjK?version=3" type="application/x-shockwave-flash" width="640" height="390"/>'
+            . '<media:thumbnail url="https://i4.ytimg.com/vi/AbCdEfGhIjK/hqdefault.jpg" width="480" height="360"/>'
+            . '</media:group>'
+            . '</entry>'
+            . '</feed>';
+        $ytParsed = pa_portal_parse_social_feed_payload($ytXml, 'YouTube', 8);
+        $this->assertCount(1, $ytParsed);
+        $this->assertSame('https://i4.ytimg.com/vi/AbCdEfGhIjK/hqdefault.jpg', $ytParsed[0]['image_url']);
 
         // 3. Backend social feed source includes RSS Accept header, cron HTML cache purge, & shortcode fallback
         $feedsSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');

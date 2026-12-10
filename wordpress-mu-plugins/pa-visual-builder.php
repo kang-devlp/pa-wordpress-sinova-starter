@@ -37,6 +37,7 @@ if (!function_exists('pa_kd_builder_sinova_widgets')) {
             'pa_kpi_bar'                   => 'Ringkasan Kinerja & KPI',
             'pa_social_feed'               => 'Sorotan Media Sosial (Opsional)',
             'pa_youtube_playlist'          => 'Kanal YouTube & Playlist Satker',
+            'pa_aco_channel'               => 'Kanal CCTV ACO Badilag (Opsional)',
             'pa_direktori_putusan'         => 'Direktori Putusan Pilihan',
             'pa_yurisdiksi_grid'           => 'Wilayah Yurisdiksi',
             'pa_inovasi_satker'            => 'Inovasi Layanan Satker',

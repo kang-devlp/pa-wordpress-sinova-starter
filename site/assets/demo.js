@@ -42,10 +42,10 @@
       accent: 'orange'
     },
     sirius: {
-      label: 'Opsi D · Sirius (Putih Bersih & Adaptif Dark Mode)',
+      label: 'Opsi D · Sirius (Putih Bersih Rata Kiri & Adaptif Dark Mode)',
       hdr: 'white_auto_dark',
-      hdrLabel: 'Putih Bersih (Hijau Otomatis saat Dark Mode)',
-      nav: 'classic',
+      hdrLabel: 'Putih Bersih Rata Kiri (Gelap Otomatis di Dark Mode)',
+      nav: 'clean_flat',
       hero: 'editorial_slider',
       svc: 'clean_civic',
       svcLabel: '8 Kartu Clean Civic (termasuk EAC & SIWAS)',
@@ -58,7 +58,7 @@
       label: 'Opsi E · Custom Satker (Uji Palet & Susunan Sendiri)',
       hdr: 'white_auto_dark',
       hdrLabel: 'Kustom Pilihan Admin Satker',
-      nav: 'classic',
+      nav: 'clean_flat',
       hero: 'editorial_slider',
       svc: 'clean_civic',
       svcLabel: 'Clean Civic (Kustom)',

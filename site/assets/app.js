@@ -170,9 +170,9 @@
       },
       sirius: {
         url: 'pa-contoh.go.id · Opsi D Sirius',
-        pill: 'Header Putih (Hijau di Dark Mode)',
+        pill: 'Navbar Putih Rata Kiri (Dark Mode Hijau)',
         kicker: 'Opsi D · Sirius · Default Baru v3.2',
-        title: 'Bar Atas Putih Bersih, 8 Kartu Dwi-Warna & Feed Jadwal',
+        title: 'Bar Menu Putih Rata Kiri, 8 Kartu Dwi-Warna & Feed Jadwal',
         sub: 'Otomatis hijau zamrud saat Dark Mode · Termasuk EAC & SIWAS + Statistik Perkara Modern',
         z1Title: '8 Kartu Clean Civic + Feed Jadwal',
         z1c1: 'Clean Civic (EAC & SIWAS)',

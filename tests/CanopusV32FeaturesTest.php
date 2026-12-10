@@ -28,6 +28,7 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
     public function testV32WhiteAdaptiveHeaderSiriusPresetAndCleanCivic(): void {
         $presets = pa_sinova_theme_presets_catalog();
         $this->assertTrue(isset($presets['sirius']));
+        $this->assertSame('clean_flat', $presets['sirius']['visual']['navbar_style'] ?? '');
         $this->assertSame('white_auto_dark', $presets['sirius']['visual']['header_top_style'] ?? '');
         $this->assertSame('clean_civic', $presets['sirius']['visual']['services_style'] ?? '');
         $this->assertSame('clean_feed', $presets['sirius']['visual']['schedule_style'] ?? '');
@@ -35,6 +36,7 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $svcCat = pa_sinova_services_style_catalog();
         $this->assertTrue(isset($svcCat['clean_civic']));
 
+        $this->assertSame('clean_flat', pa_sinova_sanitize_visual_setting_value('navbar_style', 'clean_flat'));
         $this->assertSame('white_auto_dark', pa_sinova_sanitize_visual_setting_value('header_top_style', 'white_auto_dark'));
         $this->assertSame('emerald', pa_sinova_sanitize_visual_setting_value('header_top_style', 'invalid'));
         $this->assertSame('clean_feed', pa_sinova_sanitize_visual_setting_value('schedule_style', 'clean_feed'));
@@ -558,6 +560,7 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
             $resSirius = pa_sinova_apply_theme_preset('sirius');
             $this->assertTrue((bool) ($resSirius['ok'] ?? false));
             $afterSiriusCfg = pa_sinova_get_settings();
+            $this->assertSame('clean_flat', $afterSiriusCfg['navbar_style']);
             $this->assertSame('white_auto_dark', $afterSiriusCfg['header_top_style']);
             $this->assertSame('clean_civic', $afterSiriusCfg['services_style']);
             $this->assertSame('clean_feed', $afterSiriusCfg['schedule_style']);
@@ -775,5 +778,157 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString('https://website.juru.ai.id/', $readme);
         $this->assertStringContainsString('https://website.juru.ai.id/', $idx);
         $this->assertStringContainsString('https://website.juru.ai.id/', $demo);
+    }
+
+    public function testHubAppearanceSwitcherAndHotfixGuards(): void {
+        $admSrc   = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $uiSrc    = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $feedsSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');
+
+        // 1. Top-right SINOVA Hub Light/Dark toggle + 5 modern themes + classic option + media picker
+        foreach (array(
+            'id="pa-hub-mode-toggle"',
+            'id="pa-hub-theme-toggle"',
+            'id="pa-hub-theme-menu"',
+            'data-hub-pick="slate"',
+            'data-hub-pick="stone"',
+            'data-hub-pick="nordic"',
+            'data-hub-pick="mono"',
+            'data-hub-pick="obsidian"',
+            'data-hub-pick="emerald"',
+            'pa_sinova_hub_theme',
+            'pa_sinova_hub_mode',
+            'data-hub-mode="dark"',
+            'id="pa-rec-img-picker"',
+        ) as $needle) {
+            $this->assertStringContainsString($needle, $admSrc);
+        }
+
+        // 2. Block-theme home top spacing reset + CSP-safe image fallback
+        $this->assertStringContainsString('body.home.pa-sinova-block-shell .wp-site-blocks > main', $uiSrc);
+        $this->assertStringContainsString('initPaImageFallbacks', $uiSrc);
+
+        // 3. Inovasi fallback icon + YouTube /v/ auto-repair
+        $this->assertStringContainsString('pa-ino-ico-fallback', $feedsSrc);
+        $this->assertStringContainsString('youtube\\.com/v/', $feedsSrc);
+    }
+
+    public function testOptionalAcoChannelBlockFacadeAndSecurity(): void {
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+
+        // 1. Registered in block catalog, but NEVER inserted into default layout or any preset
+        $catalog = pa_sinova_home_block_catalog();
+        $this->assertTrue(isset($catalog['aco_cctv']));
+
+        $defaults = pa_sinova_default_home_blocks();
+        foreach ($defaults as $blk) {
+            $this->assertTrue('aco_cctv' !== (string) ($blk['type'] ?? ''), 'aco_cctv must be strictly optional (not in defaults).');
+        }
+        foreach (pa_sinova_theme_presets_catalog() as $pKey => $preset) {
+            $pBlocks = is_array($preset['blocks'] ?? null) ? $preset['blocks'] : array();
+            foreach ($pBlocks as $pb) {
+                $this->assertTrue('aco_cctv' !== (string) ($pb['type'] ?? ''), "aco_cctv must not be injected into preset {$pKey}.");
+            }
+        }
+
+        // 2. Sanitization enforces HTTPS for aco_url and cleans poster_url
+        $sanitized = pa_sinova_sanitize_home_blocks(array(
+            array(
+                'id'      => 'blk_aco_opt',
+                'type'    => 'aco_cctv',
+                'title'   => 'CCTV PTSP Live',
+                'x'       => 1,
+                'y'       => 1,
+                'w'       => 6,
+                'h'       => 1,
+                'enabled' => true,
+                'config'  => array(
+                    'aco_url'       => 'https://cctv.badilag.net/room/pa-contoh',
+                    'poster_url'    => 'https://pa-contoh.go.id/wp-content/uploads/ptsp.jpg',
+                    'subtitle'      => 'Pantau ruang PTSP langsung',
+                    'height'        => 420,
+                    'show_open_btn' => '1',
+                ),
+            ),
+            array(
+                'id'      => 'blk_aco_bad',
+                'type'    => 'aco_cctv',
+                'title'   => 'CCTV Bad URL',
+                'x'       => 7,
+                'y'       => 1,
+                'w'       => 6,
+                'h'       => 1,
+                'enabled' => true,
+                'config'  => array(
+                    'aco_url' => 'javascript:alert(1)',
+                ),
+            ),
+        ));
+        $this->assertCount(2, $sanitized);
+        $this->assertSame('https://cctv.badilag.net/room/pa-contoh', $sanitized[0]['config']['aco_url'] ?? '');
+        $this->assertSame('https://pa-contoh.go.id/wp-content/uploads/ptsp.jpg', $sanitized[0]['config']['poster_url'] ?? '');
+        $this->assertFalse(isset($sanitized[1]['config']['aco_url']));
+
+        // 3. Click-to-load facade renders NO initial <iframe>, exposes data-aco-load & fallback tab link
+        $html = pa_sinova_render_aco_channel(array(
+            'url'    => 'https://cctv.badilag.net/room/pa-contoh',
+            'title'  => 'Pantau CCTV ACO',
+            'height' => '420',
+            'poster' => 'https://pa-contoh.go.id/wp-content/uploads/ptsp.jpg',
+        ));
+        $this->assertStringContainsString('pa-aco-panel', $html);
+        $this->assertStringContainsString('data-aco-load="1"', $html);
+        $this->assertStringContainsString('data-aco-url="https://cctv.badilag.net/room/pa-contoh"', $html);
+        $this->assertStringContainsString('target="_blank"', $html);
+        $this->assertStringNotContainsString('<iframe', $html);
+
+        // 4. CSP frame-src auto-includes aco_url from settings & home blocks
+        update_option('pa_sinova_starter_settings', array(
+            'aco_url'     => 'https://aco-room.pa-contoh.go.id/ptsp',
+            'home_blocks' => $sanitized,
+        ));
+        $GLOBALS['pa_sinova_settings_memo'] = null;
+        $origins = pa_sinova_iframe_origins();
+        $this->assertTrue(in_array('https://aco-room.pa-contoh.go.id', $origins, true));
+
+        $GLOBALS['pa_test_options']        = $prevOpts;
+        $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+
+        // 5. Lazy-loader ownerMap, Visual Builder widget, & Grid Editor modal UI
+        $cfgSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/00-pa-sinova-config.php');
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $vbSrc  = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-visual-builder.php');
+
+        $this->assertStringContainsString("'pa_youtube_playlist'          => 'pa-official-feeds-and-data.php'", $cfgSrc);
+        $this->assertStringContainsString("'pa_aco_channel'               => 'pa-ui-performance-a11y.php'", $cfgSrc);
+        $this->assertStringContainsString("'pa_aco_channel'               => 'Kanal CCTV ACO Badilag (Opsional)'", $vbSrc);
+        $this->assertStringContainsString('id="pa-ed-sec-aco"', $admSrc);
+        $this->assertStringContainsString('id="pa-ed-aco-url"', $admSrc);
+    }
+
+    public function testCleanFlatNavbarOptionAndSiriusCollaboration(): void {
+        $presets = pa_sinova_theme_presets_catalog();
+        $this->assertSame('classic', $presets['altair']['visual']['navbar_style'] ?? '');
+        $this->assertSame('classic', $presets['baham']['visual']['navbar_style'] ?? '');
+        $this->assertSame('ma_centered', $presets['canopus']['visual']['navbar_style'] ?? '');
+        $this->assertSame('clean_flat', $presets['sirius']['visual']['navbar_style'] ?? '');
+
+        $this->assertSame('clean_flat', pa_sinova_sanitize_visual_setting_value('navbar_style', 'clean_flat'));
+        $this->assertSame('classic', pa_sinova_sanitize_visual_setting_value('navbar_style', 'unknown_nav'));
+
+        $uiSrc  = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+
+        $this->assertStringContainsString("in_array(\$navStyle, array('classic', 'ma_centered', 'clean_flat'), true)", $uiSrc);
+        $this->assertStringContainsString('body.pa-nav-style-clean_flat', $uiSrc);
+        $this->assertStringContainsString('justify-content: flex-start', $uiSrc);
+        $this->assertStringContainsString('#d8e2dd', $uiSrc);
+        $this->assertStringContainsString('html[data-pa-theme="dark"] body.pa-nav-style-clean_flat', $uiSrc);
+        $this->assertStringContainsString(':not(.pa-nav-style-ma_centered):not(.pa-nav-style-clean_flat)', $uiSrc);
+
+        $this->assertStringContainsString("in_array(\$navbarStyle, array('classic', 'ma_centered', 'clean_flat'), true)", $admSrc);
+        $this->assertStringContainsString("in_array(\$navIn, array('classic', 'ma_centered', 'clean_flat'), true)", $admSrc);
+        $this->assertStringContainsString('value="clean_flat"', $admSrc);
     }
 }
