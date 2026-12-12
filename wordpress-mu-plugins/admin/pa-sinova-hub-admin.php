@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.2.7
+ * Version: 3.2.8
  */
 
 defined('ABSPATH') || exit;
@@ -329,7 +329,13 @@ function pa_sinova_render_admin_page(): void {
             if (!in_array($leaderDisplayMode, array('single', 'coverflow_pimpinan', 'coverflow_pegawai'), true)) {
                 $leaderDisplayMode = 'single';
             }
-            $leaderCoverflowLimit = max(3, min(15, (int) ($_POST['leader_coverflow_limit'] ?? ($cur['leader_coverflow_limit'] ?? 9))));
+            $leaderCoverflowLimit    = max(3, min(25, (int) ($_POST['leader_coverflow_limit'] ?? ($cur['leader_coverflow_limit'] ?? 9))));
+            $leaderCoverflowTitle    = isset($_POST['leader_coverflow_title'])
+                ? sanitize_text_field(wp_unslash((string) $_POST['leader_coverflow_title']))
+                : (string) ($cur['leader_coverflow_title'] ?? '');
+            $leaderCoverflowSubtitle = isset($_POST['leader_coverflow_subtitle'])
+                ? sanitize_text_field(wp_unslash((string) $_POST['leader_coverflow_subtitle']))
+                : (string) ($cur['leader_coverflow_subtitle'] ?? '');
 
             $allowedAnnTabs = array('satker', 'ghaib', 'ma', 'badilag', 'pta');
             $rawAnnOrder    = isset($_POST['announcements_tab_order']) ? sanitize_text_field(wp_unslash((string) $_POST['announcements_tab_order'])) : (string) ($cur['announcements_tab_order'] ?? 'satker,ghaib,ma,badilag,pta');
@@ -616,6 +622,8 @@ function pa_sinova_render_admin_page(): void {
                 'docs_display_style'       => $docsDisplayStyle,
                 'leader_display_mode'      => $leaderDisplayMode,
                 'leader_coverflow_limit'   => $leaderCoverflowLimit,
+                'leader_coverflow_title'   => $leaderCoverflowTitle,
+                'leader_coverflow_subtitle' => $leaderCoverflowSubtitle,
                 'announcements_tab_order'  => $annTabOrder,
                 'announcements_default_tab' => $annDefaultTab,
                 'social_feed_enabled'      => $socialFeedEnabled,
@@ -1114,6 +1122,21 @@ function pa_sinova_render_admin_page(): void {
                 }
                 if (isset($_POST['home_show_ticker'])) {
                     $patch['home_show_ticker'] = !empty($_POST['home_show_ticker']) ? '1' : '0';
+                }
+                if (isset($_POST['leader_display_mode'])) {
+                    $lmIn = sanitize_key((string) wp_unslash($_POST['leader_display_mode']));
+                    if (in_array($lmIn, array('single', 'coverflow_pimpinan', 'coverflow_pegawai'), true)) {
+                        $patch['leader_display_mode'] = $lmIn;
+                    }
+                }
+                if (isset($_POST['leader_coverflow_limit'])) {
+                    $patch['leader_coverflow_limit'] = max(3, min(25, (int) $_POST['leader_coverflow_limit']));
+                }
+                if (isset($_POST['leader_coverflow_title'])) {
+                    $patch['leader_coverflow_title'] = sanitize_text_field(wp_unslash((string) $_POST['leader_coverflow_title']));
+                }
+                if (isset($_POST['leader_coverflow_subtitle'])) {
+                    $patch['leader_coverflow_subtitle'] = sanitize_text_field(wp_unslash((string) $_POST['leader_coverflow_subtitle']));
                 }
                 foreach ($sanitized as $sb) {
                     if ($sb['type'] === 'schedule' && !empty($sb['config']['embed_url'])) {
@@ -3928,11 +3951,11 @@ function pa_sinova_render_admin_page(): void {
                         <div class="pa-ver-hover-card" role="tooltip" aria-label="Ringkasan pembaruan versi">
                             <div class="pa-ver-hover-head">Baru di <?php echo esc_html(pa_sinova_format_version_label(PA_SINOVA_STARTER_VERSION)); ?></div>
                             <ul class="pa-ver-hover-list">
-                                <li>• Inovasi Layanan 1-Baris Slider Otomatis (&gt; 4 Kartu, Maks. 20)</li>
-                                <li>• Tombol Pilih Gambar Foto/Poster Ucapan &amp; Slider + Perbaikan Form</li>
-                                <li>• Ekstraksi Otomatis API Key ResponsiveVoice (Kode / URL / Script)</li>
-                                <li>• Anti Blank Putih MFA &amp; Pembaruan 1-Klik + Log Headers Already Sent</li>
-                                <li>• Kanal CCTV ACO Badilag Opsional &amp; 5 Tema SINOVA Hub</li>
+                                <li>• Pengaturan &amp; Judul Coverflow 3D Pimpinan langsung di Blok Beranda</li>
+                                <li>• Audit Judul Editable untuk ZI, Pengumuman &amp; Statistik Pegawai</li>
+                                <li>• Perbaikan Gambar RSS MA/Badilag (22s/10MB WebP + Fallback Instant)</li>
+                                <li>• Desain Ulang Header RSS &amp; Smart Cover Kontras Tinggi</li>
+                                <li>• Slider Inovasi (>4 Item), RV Auto-Key &amp; Anti-Blank MFA (v3.2.7)</li>
                             </ul>
                             <div class="pa-ver-hover-foot">
                                 <a href="<?php echo esc_url($ghCommitsUrl); ?>" target="_blank" rel="noopener noreferrer">Detail di GitHub ↗</a>
@@ -7830,9 +7853,13 @@ function pa_sinova_render_admin_page(): void {
                 'hero_overlay_opacity' => max(0, min(95, (int) ($cfg['hero_overlay_opacity'] ?? 72))),
                 'home_survey_period'   => (string) ($cfg['home_survey_period'] ?? 'Triwulan III'),
                 'home_survey_grade'  => (string) ($cfg['home_survey_grade'] ?? '★ Mutu A (Sangat Baik)'),
-                'home_survey_skm'    => (string) ($cfg['home_survey_skm'] ?? '4.00 / 4.00'),
-                'home_survey_spak'   => (string) ($cfg['home_survey_spak'] ?? '4.00 / 4.00'),
-                'home_survey_spkp'   => (string) ($cfg['home_survey_spkp'] ?? '4.00 / 4.00'),
+                'home_survey_skm'           => (string) ($cfg['home_survey_skm'] ?? '4.00 / 4.00'),
+                'home_survey_spak'          => (string) ($cfg['home_survey_spak'] ?? '4.00 / 4.00'),
+                'home_survey_spkp'          => (string) ($cfg['home_survey_spkp'] ?? '4.00 / 4.00'),
+                'leader_display_mode'       => (string) ($cfg['leader_display_mode'] ?? 'single'),
+                'leader_coverflow_limit'    => max(3, min(25, (int) ($cfg['leader_coverflow_limit'] ?? 9))),
+                'leader_coverflow_title'    => (string) ($cfg['leader_coverflow_title'] ?? ''),
+                'leader_coverflow_subtitle' => (string) ($cfg['leader_coverflow_subtitle'] ?? ''),
             );
         ?>
             <?php if (empty($homeDiag['is_active'])) : ?>
@@ -8269,6 +8296,10 @@ function pa_sinova_render_admin_page(): void {
                         <input type="hidden" name="home_survey_skm" id="pa-gb-h-skm" value="<?php echo esc_attr($homeGlobals['home_survey_skm']); ?>">
                         <input type="hidden" name="home_survey_spak" id="pa-gb-h-spak" value="<?php echo esc_attr($homeGlobals['home_survey_spak']); ?>">
                         <input type="hidden" name="home_survey_spkp" id="pa-gb-h-spkp" value="<?php echo esc_attr($homeGlobals['home_survey_spkp']); ?>">
+                        <input type="hidden" name="leader_display_mode" id="pa-gb-h-ldr-mode" value="<?php echo esc_attr($homeGlobals['leader_display_mode']); ?>">
+                        <input type="hidden" name="leader_coverflow_limit" id="pa-gb-h-ldr-limit" value="<?php echo esc_attr((string) $homeGlobals['leader_coverflow_limit']); ?>">
+                        <input type="hidden" name="leader_coverflow_title" id="pa-gb-h-ldr-title" value="<?php echo esc_attr($homeGlobals['leader_coverflow_title']); ?>">
+                        <input type="hidden" name="leader_coverflow_subtitle" id="pa-gb-h-ldr-sub" value="<?php echo esc_attr($homeGlobals['leader_coverflow_subtitle']); ?>">
                         <button type="submit" id="pa-gb-save-btn" class="button button-primary">Simpan Tampilan Beranda</button>
                     </form>
                 </div>
@@ -8555,6 +8586,44 @@ function pa_sinova_render_admin_page(): void {
                         </div>
                         <div class="pa-dlg-field" style="margin-top:6px;">
                             <label style="font-size:12px;"><input type="checkbox" id="pa-ed-cf-compact" value="1"> Mode Kompak / Sejajar dengan Kanal YouTube (w: 5)</label>
+                        </div>
+                    </div>
+
+                    <div id="pa-ed-sec-welcome" hidden>
+                        <div style="margin:6px 0 10px;padding:10px 12px;border:1px solid #d5e6dc;border-radius:10px;background:#f8fbf9;">
+                            <strong style="display:block;font-size:12px;color:#043927;margin-bottom:8px;">Pengaturan Galeri Coverflow 3D &amp; Kartu Sambutan Pimpinan</strong>
+                            <div class="pa-dlg-grid4" style="grid-template-columns:1.4fr 0.7fr;">
+                                <div class="pa-dlg-field" style="margin:0;">
+                                    <label for="pa-ed-w-mode">Mode Tampilan Pimpinan</label>
+                                    <select id="pa-ed-w-mode">
+                                        <option value="single">Kartu Tunggal Ketua PA (Tanpa Coverflow 3D)</option>
+                                        <option value="coverflow_pimpinan">Coverflow 3D Jajaran Pimpinan (Gaya MA RI)</option>
+                                        <option value="coverflow_pegawai">Coverflow 3D Profil Pejabat &amp; Pegawai</option>
+                                    </select>
+                                </div>
+                                <div class="pa-dlg-field" style="margin:0;">
+                                    <label for="pa-ed-w-cflimit">Maks. Kartu (3–25)</label>
+                                    <input type="number" id="pa-ed-w-cflimit" min="3" max="25" value="9">
+                                </div>
+                            </div>
+                            <div class="pa-dlg-grid4" style="grid-template-columns:1fr 1fr;margin-top:8px;">
+                                <div class="pa-dlg-field" style="margin:0;">
+                                    <label for="pa-ed-w-cftitle">Judul Seksi Coverflow Pimpinan</label>
+                                    <input type="text" id="pa-ed-w-cftitle" placeholder="Pimpinan Pengadilan Agama">
+                                </div>
+                                <div class="pa-dlg-field" style="margin:0;">
+                                    <label for="pa-ed-w-cfsub">Subjudul Coverflow Pimpinan (Opsional)</label>
+                                    <input type="text" id="pa-ed-w-cfsub" placeholder="Jajaran Pimpinan — Nama Satker">
+                                </div>
+                            </div>
+                            <div class="pa-dlg-field" style="margin-top:8px;margin-bottom:0;">
+                                <label for="pa-ed-w-kicker">Label Kicker Kartu Sambutan (Opsional)</label>
+                                <input type="text" id="pa-ed-w-kicker" placeholder="Sambutan Pimpinan">
+                            </div>
+                            <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <span style="font-size:11.5px;color:#475569;">Daftar foto &amp; jabatan pimpinan diambil dari menu <strong>Pejabat &amp; Pegawai</strong>.</span>
+                                <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=pegawai'); ?>" class="button button-small">Kelola Foto Pimpinan / Pegawai →</a>
+                            </div>
                         </div>
                     </div>
 
@@ -8907,11 +8976,18 @@ function pa_sinova_render_admin_page(): void {
                     document.getElementById('pa-ed-h').value = b.h;
                     document.getElementById('pa-grid-edit-title').textContent = 'Ubah: ' + (b.title || (catalog[b.type] ? catalog[b.type].label : b.type));
 
-                    ['pa-ed-sec-hero','pa-ed-sec-schedule','pa-ed-sec-survey','pa-ed-sec-stats','pa-ed-sec-count','pa-ed-sec-news-opts','pa-ed-sec-ann','pa-ed-sec-cf','pa-ed-sec-youtube','pa-ed-sec-aco','pa-ed-sec-central','pa-ed-sec-articles','pa-ed-sec-custom','pa-ed-sec-iframe','pa-ed-sec-image','pa-ed-sec-slider','pa-ed-sec-cards'].forEach(function(sid){
+                    ['pa-ed-sec-hero','pa-ed-sec-schedule','pa-ed-sec-survey','pa-ed-sec-stats','pa-ed-sec-count','pa-ed-sec-news-opts','pa-ed-sec-ann','pa-ed-sec-cf','pa-ed-sec-welcome','pa-ed-sec-youtube','pa-ed-sec-aco','pa-ed-sec-central','pa-ed-sec-articles','pa-ed-sec-custom','pa-ed-sec-iframe','pa-ed-sec-image','pa-ed-sec-slider','pa-ed-sec-cards'].forEach(function(sid){
                         var el = document.getElementById(sid);
                         if (el) el.hidden = true;
                     });
-                    if (b.type === 'hero_slider') {
+                    if (b.type === 'welcome') {
+                        document.getElementById('pa-ed-sec-welcome').hidden = false;
+                        document.getElementById('pa-ed-w-mode').value = globals.leader_display_mode || 'single';
+                        document.getElementById('pa-ed-w-cflimit').value = globals.leader_coverflow_limit || 9;
+                        document.getElementById('pa-ed-w-cftitle').value = b.config.cf_title || globals.leader_coverflow_title || '';
+                        document.getElementById('pa-ed-w-cfsub').value = b.config.cf_subtitle || globals.leader_coverflow_subtitle || '';
+                        document.getElementById('pa-ed-w-kicker').value = b.config.welcome_kicker || '';
+                    } else if (b.type === 'hero_slider') {
                         document.getElementById('pa-ed-sec-hero').hidden = false;
                         document.getElementById('pa-ed-show-ticker').checked = (globals.home_show_ticker !== '0');
                         document.getElementById('pa-ed-ticker').value = globals.home_ticker_text || '';
@@ -9355,7 +9431,23 @@ function pa_sinova_render_admin_page(): void {
                     b.h = clamp(parseInt(document.getElementById('pa-ed-h').value, 10) || b.h, 1, 4);
                     b.config = b.config || {};
 
-                    if (b.type === 'hero_slider') {
+                    if (b.type === 'welcome') {
+                        var wMode = document.getElementById('pa-ed-w-mode').value || 'single';
+                        var wLim  = clamp(parseInt(document.getElementById('pa-ed-w-cflimit').value, 10) || 9, 3, 25);
+                        var wCfT  = document.getElementById('pa-ed-w-cftitle').value.trim();
+                        var wCfS  = document.getElementById('pa-ed-w-cfsub').value.trim();
+                        var wKick = document.getElementById('pa-ed-w-kicker').value.trim();
+                        globals.leader_display_mode       = wMode;
+                        globals.leader_coverflow_limit    = wLim;
+                        globals.leader_coverflow_title    = wCfT;
+                        globals.leader_coverflow_subtitle = wCfS;
+                        if (wCfT) b.config.cf_title = wCfT;
+                        else delete b.config.cf_title;
+                        if (wCfS) b.config.cf_subtitle = wCfS;
+                        else delete b.config.cf_subtitle;
+                        if (wKick) b.config.welcome_kicker = wKick;
+                        else delete b.config.welcome_kicker;
+                    } else if (b.type === 'hero_slider') {
                         globals.home_show_ticker = document.getElementById('pa-ed-show-ticker').checked ? '1' : '0';
                         globals.home_ticker_text = document.getElementById('pa-ed-ticker').value.trim();
                         if (topShowChk) topShowChk.checked = (globals.home_show_ticker !== '0');
@@ -9631,6 +9723,13 @@ function pa_sinova_render_admin_page(): void {
                         else if (b.type === 'central_feeds') subExtra = ' · ' + ((b.config && b.config.central_style === 'tri_column') ? 'Kolom Sejajar' : 'Tab Ringkas');
                         else if (b.type === 'articles') subExtra = ' · ' + ((b.config && b.config.article_layout) || 'tabs');
                         else if (b.type === 'pimpinan_coverflow') subExtra = ' · ' + ((b.config && b.config.cf_source) || 'pimpinan') + (b.config && b.config.cf_compact === '1' ? ' · Kompak' : '');
+                        else if (b.type === 'welcome') {
+                            var hasCfBlk = blocks.some(function(it){ return it && it.enabled && it.type === 'pimpinan_coverflow'; });
+                            if (!hasCfBlk && globals.leader_display_mode && globals.leader_display_mode !== 'single') {
+                                var cfTPrev = (b.config && b.config.cf_title) || globals.leader_coverflow_title || '';
+                                subExtra = ' · + Coverflow 3D ' + (globals.leader_display_mode === 'coverflow_pegawai' ? 'Pegawai' : 'Pimpinan') + (cfTPrev ? ' ("' + cfTPrev + '")' : '');
+                            }
+                        }
                         else if (b.type === 'youtube_channel') subExtra = ' · Playlist & Lite Player';
                         sub.textContent = meta.label + subExtra;
                         tWrap.appendChild(tLine);
@@ -9798,6 +9897,14 @@ function pa_sinova_render_admin_page(): void {
                         document.getElementById('pa-gb-h-skm').value    = globals.home_survey_skm || '';
                         document.getElementById('pa-gb-h-spak').value   = globals.home_survey_spak || '';
                         document.getElementById('pa-gb-h-spkp').value   = globals.home_survey_spkp || '';
+                        var hLdrM = document.getElementById('pa-gb-h-ldr-mode');
+                        var hLdrL = document.getElementById('pa-gb-h-ldr-limit');
+                        var hLdrT = document.getElementById('pa-gb-h-ldr-title');
+                        var hLdrS = document.getElementById('pa-gb-h-ldr-sub');
+                        if (hLdrM) hLdrM.value = globals.leader_display_mode || 'single';
+                        if (hLdrL) hLdrL.value = String(globals.leader_coverflow_limit || 9);
+                        if (hLdrT) hLdrT.value = globals.leader_coverflow_title || '';
+                        if (hLdrS) hLdrS.value = globals.leader_coverflow_subtitle || '';
                     });
                 }
                 render();
@@ -9977,8 +10084,12 @@ function pa_sinova_render_admin_page(): void {
                                                 <option value="coverflow_pegawai" <?php selected($cfg['leader_display_mode'] ?? 'single', 'coverflow_pegawai'); ?>>Coverflow 3D Profil Pejabat &amp; Pegawai</option>
                                             </select>
                                             <label style="font-size:12px;color:#475569;">Maks. Kartu:
-                                                <input type="number" name="leader_coverflow_limit" min="3" max="15" value="<?php echo esc_attr((string) ($cfg['leader_coverflow_limit'] ?? 9)); ?>" style="width:70px;">
+                                                <input type="number" name="leader_coverflow_limit" min="3" max="25" value="<?php echo esc_attr((string) ($cfg['leader_coverflow_limit'] ?? 9)); ?>" style="width:70px;">
                                             </label>
+                                        </div>
+                                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;max-width:560px;">
+                                            <input type="text" name="leader_coverflow_title" class="regular-text" value="<?php echo esc_attr($cfg['leader_coverflow_title'] ?? ''); ?>" placeholder="Judul Coverflow (default: Pimpinan Pengadilan Agama)" style="width:100%;">
+                                            <input type="text" name="leader_coverflow_subtitle" class="regular-text" value="<?php echo esc_attr($cfg['leader_coverflow_subtitle'] ?? ''); ?>" placeholder="Subjudul Coverflow (opsional)" style="width:100%;">
                                         </div>
                                     </td></tr>
                                 </table>

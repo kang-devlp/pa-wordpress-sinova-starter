@@ -8,8 +8,23 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.2.7`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Kanal CCTV ACO Opsional (Facade Click-to-Load), Slider 1-Baris Inovasi Layanan (>4 item, maks. 20), 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Anti-Blank Fallback |
+| **`v3.0 – v3.2.8`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Kanal CCTV ACO Opsional (Facade Click-to-Load), Slider 1-Baris Inovasi Layanan (>4 item, maks. 20), Coverflow Pimpinan Editable & Kartu RSS MA/Badilag Kontras Tinggi, 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Anti-Blank Fallback |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.2.8] — Canopus (`build 20261212-2`) · Pengaturan Coverflow Pimpinan Editable, Audit Judul Blok & Perbaikan Gambar/Kontras RSS MA-Badilag
+
+### Diperbaiki & Ditambahkan
+- **Pengaturan & Judul Coverflow 3D Pimpinan + Audit Judul Seluruh Blok (`00-pa-sinova-config.php`, `admin/pa-sinova-hub-admin.php`, `pa-ui-performance-a11y.php`, `pa-sinova-hub.php`, `pa-official-feeds-and-data.php`):**
+  - Menambahkan kontrol **Mode Tampilan Pimpinan**, **Maks. Kartu (3–25)**, **Judul Seksi Coverflow Pimpinan**, **Subjudul Coverflow Pimpinan**, dan **Label Kicker Kartu Sambutan** langsung di modal Ubah Blok **`Sambutan Pimpinan & Maklumat`** (`#pa-ed-sec-welcome`) maupun di **Pengaturan Identitas Satker** (`leader_coverflow_title`, `leader_coverflow_subtitle`), lengkap dengan badge indikator `+ Coverflow 3D` pada kartu Editor Grid agar admin langsung menemukan pengaturannya.
+  - Mengaudit dan menambahkan parameter `title` / `subtitle` yang dapat diubah oleh masing-masing satker pada blok yang sebelumnya *hardcoded*: `[pa_sinova_zi_grid]` (*Zona Integritas*), `[pa_official_announcements]` (*Pengumuman 3 Kolom*), `[pa_statistik_pegawai]` (*Statistik Aparatur & Pegawai*), dan `[pa_sinova_welcome_section]`.
+- **Perbaikan Unduhan Gambar RSS MA RI & Badilag (`pa-ui-performance-a11y.php`, `pa-official-feeds-and-data.php`):**
+  - Menaikkan batas waktu pengunduhan proxy WebP `pa_sinova_optimize_remote_official_image_url()` dari `8` detik menjadi `22` detik dan batas ukuran dari `6 MB` menjadi `10 MB` (dilengkapi guard dimensi piksel `getimagesizefromstring()` agar gambar PNG besar dari `kepaniteraan.mahkamahagung.go.id` beresolusi aman tetap terkonversi lokal ke WebP tanpa gagal muat di browser pengunjung).
+  - Menurunkan jeda coba ulang gagal dari 6 jam menjadi 15 menit, menjaga kuota `maxItems` hanya terhitung untuk item ber-gambar, dan menjadwalkan refresh cron otomatis apabila item teratas RSS masih memakai URL eksternal mentah.
+- **Desain Ulang Header RSS & Smart Cover Kontras Tinggi + Fallback Berlapis (`pa-official-feeds-and-data.php`, `pa-ui-performance-a11y.php`):**
+  - Membungkus foto utama RSS & daftar item dengan **Smart Cover berlapis** (`.pa-ann-spot-fb` + `.pa-ann-spot-img` + `referrerpolicy="no-referrer"` + deteksi `load`/`error` di `initPaImageFallbacks()` dan hidrasi AJAX `makeSmartCoverDom()`) sehingga jika server asal memblokir hotlink/lambat, kartu tetap langsung tampil utuh dan rapi.
+  - Memperbarui desain header kartu pengumuman 3 kolom menjadi permukaan terang modern bertepi atas kode warna instansi (`is-satker` zamrud, `is-ma` biru MA, `is-badilag` emas Badilag, `is-pta` teal) dengan kunci spesifisitas `!important` pada judul & tautan sehingga tidak tenggelam hijau-di-atas-hijau oleh CSS tema WordPress, serta memberi jarak atas (`padding-top: 40px`) pada Smart Cover agar tidak tertimpa lencana `TERBARU`.
 
 ---
 

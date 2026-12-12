@@ -1967,11 +1967,16 @@ function pa_sinova_zi_structure_catalog(): array {
 }
 
 add_shortcode('pa_sinova_zi_grid', static function ($atts = array()) {
-    $a        = shortcode_atts(array('view' => 'auto'), is_array($atts) ? $atts : array(), 'pa_sinova_zi_grid');
+    $a        = shortcode_atts(array('view' => 'auto', 'title' => '', 'subtitle' => ''), is_array($atts) ? $atts : array(), 'pa_sinova_zi_grid');
     $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $fallback = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('zona-integritas') : home_url('/zona-integritas/');
     $viewMode = sanitize_key((string) $a['view']);
     $isHome   = function_exists('is_front_page') && is_front_page();
+    $rawZiTitle = trim((string) $a['title']);
+    $ziTitle  = ($rawZiTitle === '' || $rawZiTitle === 'Zona Integritas (6 Area)')
+        ? 'DOKUMEN PEMBANGUNAN ZONA INTEGRITAS'
+        : $rawZiTitle;
+    $ziSub    = trim((string) $a['subtitle']) ?: 'Transparansi 6 Area Perubahan Menuju Wilayah Bebas dari Korupsi (WBK) & WBBM';
 
     if ($viewMode === 'explorer' || ($viewMode === 'auto' && !$isHome)) {
         pa_sinova_ensure_table();
@@ -2110,9 +2115,9 @@ add_shortcode('pa_sinova_zi_grid', static function ($atts = array()) {
 
     ob_start();
     ?>
-    <section class="pa-section-block" aria-label="Dokumen Pembangunan Zona Integritas">
-        <h2 class="pa-starter-heading">DOKUMEN PEMBANGUNAN ZONA INTEGRITAS <span class="pa-hint-i" aria-hidden="true">i</span></h2>
-        <p class="pa-starter-sub">Transparansi 6 Area Perubahan Menuju Wilayah Bebas dari Korupsi (WBK) &amp; WBBM</p>
+    <section class="pa-section-block" aria-label="<?php echo esc_attr($ziTitle); ?>">
+        <h2 class="pa-starter-heading"><?php echo esc_html(strtoupper($ziTitle)); ?> <span class="pa-hint-i" aria-hidden="true">i</span></h2>
+        <p class="pa-starter-sub"><?php echo esc_html($ziSub); ?></p>
         <div class="pa-zi-grid">
             <?php foreach ($areas as $n => $meta) :
                 $customUrl = trim((string) ($cfg['zi_area_' . $n . '_url'] ?? ''));

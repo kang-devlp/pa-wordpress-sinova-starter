@@ -8,6 +8,39 @@ if (!function_exists('wp_doing_cron')) {
 if (!function_exists('wp_schedule_single_event')) {
     function wp_schedule_single_event($timestamp, $hook, $args = array()) { return true; }
 }
+if (!function_exists('selected')) {
+    function selected($selected, $current = true, $echo = true) {
+        $out = ((string) $selected === (string) $current) ? ' selected="selected"' : '';
+        if ($echo) {
+            echo $out;
+        }
+        return $out;
+    }
+}
+if (!function_exists('get_the_title')) {
+    function get_the_title($post = 0) {
+        return ($post instanceof WP_Post) ? (string) $post->post_title : '';
+    }
+}
+if (!function_exists('get_permalink')) {
+    function get_permalink($post = 0) {
+        return ($post instanceof WP_Post) ? home_url('/' . ltrim((string) $post->post_name, '/') . '/') : home_url('/');
+    }
+}
+if (!function_exists('wp_trim_words')) {
+    function wp_trim_words($text, $num_words = 55, $more = '...') {
+        $plain = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) $text)));
+        if ($plain === '') {
+            return '';
+        }
+        $words = explode(' ', $plain);
+        $limit = max(1, (int) $num_words);
+        if (count($words) <= $limit) {
+            return $plain;
+        }
+        return implode(' ', array_slice($words, 0, $limit)) . (string) $more;
+    }
+}
 
 final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
     public function testV32BlockThemeCenteringAndPegawaiColumnCaps(): void {
@@ -1136,5 +1169,200 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString("admin_url('admin.php?page=pa-sinova-starter&tab=compliance')", $secSrc);
         $this->assertStringContainsString('ob_get_level()', $secSrc);
         $this->assertStringContainsString("pa_starter_clear_mfa_cookie(): void {\n    if (headers_sent()) {", $secSrc);
+    }
+
+    public function testEditableTitlesAuditAcrossWelcomeZiAnnouncementsAndStatistik(): void {
+        if (!function_exists('pa_sinova_render_home_block_item')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php';
+        }
+        if (!function_exists('pa_portal_render_inovasi_grid')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+        if (!function_exists('pa_sinova_compliance_criteria_specs')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php';
+        }
+
+        // 1. Block sanitization preserves welcome Coverflow custom title, subtitle, & kicker
+        $san = pa_sinova_sanitize_home_blocks(array(
+            array(
+                'id'     => 'blk_welcome',
+                'type'   => 'welcome',
+                'title'  => 'Sambutan Ketua PA',
+                'x'      => 1,
+                'y'      => 1,
+                'w'      => 12,
+                'h'      => 1,
+                'config' => array(
+                    'cf_title'       => 'Unsur Pimpinan PA Luwuk',
+                    'cf_subtitle'    => 'Profil Ketua, Panitera, dan Sekretaris',
+                    'welcome_kicker' => 'Prakata Ketua Pengadilan',
+                ),
+            ),
+        ));
+        $this->assertSame('Unsur Pimpinan PA Luwuk', (string) ($san[0]['config']['cf_title'] ?? ''));
+        $this->assertSame('Profil Ketua, Panitera, dan Sekretaris', (string) ($san[0]['config']['cf_subtitle'] ?? ''));
+        $this->assertSame('Prakata Ketua Pengadilan', (string) ($san[0]['config']['welcome_kicker'] ?? ''));
+
+        $prevOpts  = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo  = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb  = $GLOBALS['wpdb'] ?? null;
+        $prevPosts = $GLOBALS['pa_test_posts'] ?? array();
+        $prevView  = is_array($GLOBALS['pa_test_view'] ?? null) ? $GLOBALS['pa_test_view'] : array();
+        $GLOBALS['pa_test_posts'] = array();
+        $GLOBALS['pa_test_view']  = array_merge($prevView, array('is_front_page' => true));
+        if (!defined('ARRAY_A')) {
+            define('ARRAY_A', 'ARRAY_A');
+        }
+        $GLOBALS['wpdb'] = new class {
+            public string $prefix = 'wp_';
+            public function get_var($q) { return 'wp_pa_portal_records'; }
+            public function get_results($q) { return array(); }
+            public function get_row($q) { return null; }
+            public function query($q) { return true; }
+            public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+            public function prepare($q, ...$a) { return $q; }
+        };
+        $GLOBALS['pa_test_options']['pa_portal_records_db_ver'] = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+        $GLOBALS['pa_test_options']['pa_sinova_starter_settings'] = array(
+            'satker_name'               => 'PA Luwuk',
+            'leader_display_mode'       => 'coverflow_pimpinan',
+            'leader_coverflow_limit'    => 12,
+            'leader_coverflow_title'    => 'Pimpinan Global Fallback',
+            'leader_coverflow_subtitle' => 'Subjudul Global Fallback',
+        );
+        $GLOBALS['pa_test_options']['pa_sinova_home_blocks'] = $san;
+        $GLOBALS['pa_sinova_settings_memo'] = null;
+
+        // 2. [pa_sinova_welcome_section] renders block cf_title/cf_subtitle/welcome_kicker and falls back to global setting
+        $wHtmlBlock = do_shortcode('[pa_sinova_welcome_section title="Sambutan & Maklumat" cf_title="Unsur Pimpinan PA Luwuk" cf_subtitle="Subjudul Custom Block" welcome_kicker="Prakata Pimpinan"]');
+        $this->assertStringContainsString('Unsur Pimpinan PA Luwuk', $wHtmlBlock);
+        $this->assertStringContainsString('Subjudul Custom Block', $wHtmlBlock);
+        $this->assertStringContainsString('Prakata Pimpinan', $wHtmlBlock);
+
+        $wHtmlGlobal = do_shortcode('[pa_sinova_welcome_section]');
+        $this->assertStringContainsString('Pimpinan Global Fallback', $wHtmlGlobal);
+        $this->assertStringContainsString('Subjudul Global Fallback', $wHtmlGlobal);
+
+        // 3. Previously hardcoded blocks now honor custom titles & subtitles
+        $ziHtml = do_shortcode('[pa_sinova_zi_grid title="Pembangunan ZI WBK/WBBM PA Luwuk" subtitle="Enam Area Perubahan Resmi"]');
+        $this->assertStringContainsString('PEMBANGUNAN ZI WBK/WBBM PA LUWUK', $ziHtml);
+        $this->assertStringContainsString('Enam Area Perubahan Resmi', $ziHtml);
+
+        $annHtml = do_shortcode('[pa_official_announcements limit="4" title="Siaran & Pengumuman Peradilan"]');
+        $this->assertStringContainsString('SIARAN &amp; PENGUMUMAN PERADILAN', $annHtml);
+
+        $spgHtml = do_shortcode('[pa_statistik_pegawai title="Demografi SDM PA Luwuk"]');
+        $this->assertStringContainsString('Demografi SDM PA Luwuk', $spgHtml);
+
+        $GLOBALS['pa_test_options']         = $prevOpts;
+        $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+        $GLOBALS['wpdb']                    = $prevWpdb;
+        $GLOBALS['pa_test_posts']           = $prevPosts;
+        $GLOBALS['pa_test_view']            = $prevView;
+
+        // 4. Grid Editor exposes Pimpinan Coverflow controls inside Welcome block & visible grid subtitle indicator
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        foreach (array(
+            'id="pa-ed-sec-welcome"',
+            'id="pa-ed-w-mode"',
+            'id="pa-ed-w-cflimit"',
+            'id="pa-ed-w-cftitle"',
+            'id="pa-ed-w-cfsub"',
+            'id="pa-ed-w-kicker"',
+            'id="pa-gb-h-ldr-title"',
+            'name="leader_coverflow_title"',
+            'name="leader_coverflow_subtitle"',
+            '+ Coverflow 3D ',
+        ) as $needle) {
+            $this->assertStringContainsString($needle, $admSrc);
+        }
+    }
+
+    public function testOfficialFeedsContrastRedesignAndImageFallbackHardening(): void {
+        if (!function_exists('pa_portal_render_inovasi_grid')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+        $prevOpts  = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo  = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb  = $GLOBALS['wpdb'] ?? null;
+        $prevPosts = $GLOBALS['pa_test_posts'] ?? array();
+        $GLOBALS['pa_test_posts'] = array();
+        if (!defined('ARRAY_A')) {
+            define('ARRAY_A', 'ARRAY_A');
+        }
+        $GLOBALS['wpdb'] = new class {
+            public string $prefix = 'wp_';
+            public function get_var($q) { return 'wp_pa_portal_records'; }
+            public function get_results($q) { return array(); }
+            public function get_row($q) { return null; }
+            public function query($q) { return true; }
+            public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+            public function prepare($q, ...$a) { return $q; }
+        };
+        $GLOBALS['pa_test_options']['pa_portal_records_db_ver'] = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+        $GLOBALS['pa_test_options']['pa_official_feeds_cache'] = array(
+            'ma' => array(
+                array(
+                    'title'      => 'Berita Mahkamah Agung Dengan Foto',
+                    'link'       => 'https://kepaniteraan.mahkamahagung.go.id/id/test-ma-1',
+                    'date_label' => '11 Des 2026',
+                    'excerpt'    => 'Ringkasan pengumuman MA.',
+                    'thumb'      => 'https://kepaniteraan.mahkamahagung.go.id/images/sdm_luhur_makmur.png',
+                ),
+                array(
+                    'title'      => 'Item Kedua MA RI',
+                    'link'       => 'https://kepaniteraan.mahkamahagung.go.id/id/test-ma-2',
+                    'date_label' => '02 Des 2026',
+                    'excerpt'    => '',
+                    'thumb'      => 'https://kepaniteraan.mahkamahagung.go.id/images/2026_rekrut_pp.png',
+                ),
+            ),
+            'badilag' => array(
+                array(
+                    'title'      => 'Undangan Rapat Badilag Terbaru',
+                    'link'       => 'https://badilag.mahkamahagung.go.id/pengumuman-elektronik/test-bd',
+                    'date_label' => '11 Des 2026',
+                    'excerpt'    => 'Ditjen Badilag MA RI',
+                    'thumb'      => '',
+                ),
+            ),
+            'pta'        => array(),
+            'has_thumbs' => 2,
+            'updated_at' => time(),
+        );
+        $GLOBALS['pa_sinova_settings_memo'] = null;
+
+        $html = do_shortcode('[pa_official_announcements limit="4"]');
+
+        $GLOBALS['pa_test_options']         = $prevOpts;
+        $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+        $GLOBALS['wpdb']                    = $prevWpdb;
+        $GLOBALS['pa_test_posts']           = $prevPosts;
+
+        // 1. Agency color classes, layered Smart Cover fallback under spotlight img, & referrer policy
+        $this->assertStringContainsString('pa-feed-card is-satker', $html);
+        $this->assertStringContainsString('pa-feed-card is-ma', $html);
+        $this->assertStringContainsString('pa-feed-card is-badilag', $html);
+        $this->assertStringContainsString('pa-ann-spot-fb', $html);
+        $this->assertStringContainsString('pa-ann-spot-img', $html);
+        $this->assertStringContainsString('pa-feed-thumb-fb', $html);
+        $this->assertStringContainsString('referrerpolicy="no-referrer"', $html);
+        $this->assertStringContainsString('pa-smart-cover is-ma', $html);
+        $this->assertStringContainsString('pa-smart-cover is-badilag', $html);
+
+        // 2. High-contrast CSS locks, badge clearance, JS fallbacks, & 22s/10MB WebP optimizer
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        foreach (array(
+            'color: #0f172a !important;',
+            'padding: 40px 14px 14px !important;',
+            '.pa-smart-cover strong.pa-sc-title',
+            'color: #ffffff !important;',
+            'function makeSmartCoverDom(',
+            '.pa-ann-spot-media img.pa-ann-spot-img',
+            'getimagesizefromstring($body)',
+            '10485760',
+        ) as $needle) {
+            $this->assertStringContainsString($needle, $uiSrc);
+        }
     }
 }

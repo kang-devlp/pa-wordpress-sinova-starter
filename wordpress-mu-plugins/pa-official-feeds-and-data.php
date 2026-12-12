@@ -163,7 +163,7 @@ function pa_portal_ssrf_safe_post(string $url, array $postBody = array(), array 
         'redirection'         => 0,
         'sslverify'           => true,
         'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.7'),
+        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.8'),
         'body'                => $postBody,
     );
     if (!empty($headers)) {
@@ -397,14 +397,14 @@ function pa_portal_optimize_feed_item_thumbs(array $items, bool $allowFetch = fa
         if (!is_array($it)) {
             continue;
         }
-        if ($allowFetch && $count >= $maxItems) {
-            break;
-        }
         $thumb = trim((string) ($it['thumb'] ?? ''));
         if ($thumb !== '') {
+            if ($allowFetch && $count >= $maxItems) {
+                break;
+            }
             $items[$idx]['thumb'] = pa_sinova_optimize_remote_official_image_url($thumb, 640, 78, $allowFetch);
+            $count++;
         }
-        $count++;
     }
     return $items;
 }
@@ -471,9 +471,9 @@ function pa_portal_refresh_official_feeds(): array {
         }
     }
 
-    $maItems      = pa_portal_optimize_feed_item_thumbs($maItems, true, 6);
-    $badilagItems = pa_portal_optimize_feed_item_thumbs($badilagItems, true, 6);
-    $ptaItems     = pa_portal_optimize_feed_item_thumbs($ptaItems, true, 6);
+    $maItems      = pa_portal_optimize_feed_item_thumbs($maItems, true, 4);
+    $badilagItems = pa_portal_optimize_feed_item_thumbs($badilagItems, true, 4);
+    $ptaItems     = pa_portal_optimize_feed_item_thumbs($ptaItems, true, 4);
 
     $payload = array(
         'ma'         => $maItems,
@@ -512,14 +512,32 @@ function pa_portal_get_official_feeds(bool $allowSyncIfEmpty = false): array {
     $pta     = ($ptaUrl !== '' && is_array($cache['pta'] ?? null)) ? $cache['pta'] : array();
     $empty   = (empty($ma) && empty($badilag)) || ($ptaUrl !== '' && empty($pta));
     $staleTh = ((int) ($cache['has_thumbs'] ?? 0)) < 2;
+    $hasRemoteUncached = false;
+    foreach (array($ma, $badilag, $pta) as $chanList) {
+        foreach (array_slice($chanList, 0, 3) as $cItem) {
+            if (!is_array($cItem)) {
+                continue;
+            }
+            $tUrl = trim((string) ($cItem['thumb'] ?? ''));
+            if ($tUrl !== '' && preg_match('#^https?://#i', $tUrl) && strpos($tUrl, '/cache/pa-img/') === false) {
+                $hasRemoteUncached = true;
+                break 2;
+            }
+        }
+    }
 
     if ($allowSyncIfEmpty && !get_transient('pa_official_feeds_err_backoff') && ($empty || ($staleTh && !get_transient('pa_official_feeds_fresh_v2')))) {
         return pa_portal_refresh_official_feeds();
     }
 
-    if (!get_transient('pa_official_feeds_fresh_v2') || $staleTh) {
-        if (!get_transient('pa_official_feeds_err_backoff') && !wp_next_scheduled('pa_official_feeds_cron_refresh')) {
-            wp_schedule_single_event(time() + 1, 'pa_official_feeds_cron_refresh');
+    if (!get_transient('pa_official_feeds_fresh_v2') || $staleTh || ($hasRemoteUncached && !get_transient('pa_official_feeds_img_retry'))) {
+        if (!get_transient('pa_official_feeds_err_backoff') && function_exists('wp_next_scheduled') && !wp_next_scheduled('pa_official_feeds_cron_refresh')) {
+            if ($hasRemoteUncached) {
+                set_transient('pa_official_feeds_img_retry', 1, 900);
+            }
+            if (function_exists('wp_schedule_single_event')) {
+                wp_schedule_single_event(time() + 1, 'pa_official_feeds_cron_refresh');
+            }
         }
     }
 
@@ -765,8 +783,13 @@ function pa_portal_get_satker_announcements(int $limit = 5): array {
 }
 
 add_shortcode('pa_official_announcements', static function ($atts) {
-    $cfgAtts  = shortcode_atts(array('limit' => 4), $atts, 'pa_official_announcements');
+    $cfgAtts  = shortcode_atts(array('limit' => 4, 'title' => '', 'subtitle' => ''), $atts, 'pa_official_announcements');
     $limit    = max(1, min(10, (int) $cfgAtts['limit']));
+    $rawTitle = trim((string) $cfgAtts['title']);
+    $secTitle = ($rawTitle !== '' && $rawTitle !== 'Pengumuman & Panggilan Ghaib')
+        ? $rawTitle
+        : 'PENGUMUMAN SATKER, MA RI & DITJEN BADILAG';
+    $secSub   = trim((string) $cfgAtts['subtitle']) ?: 'Pengumuman Resmi Satuan Kerja serta Sindikasi Langsung Mahkamah Agung RI dan Ditjen Badilag';
     $feeds    = pa_portal_get_official_feeds(false);
     $maList   = array_slice((array) ($feeds['ma'] ?? array()), 0, $limit);
     $bdList   = array_slice((array) ($feeds['badilag'] ?? array()), 0, $limit);
@@ -811,7 +834,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
             $title   = (string) ($it['title'] ?? '');
             $thumb   = trim((string) ($it['thumb'] ?? ''));
             $thumbHtml = $thumb !== ''
-                ? '<span class="pa-feed-thumb"><img src="' . esc_url($thumb) . '" alt="" loading="lazy" decoding="async"></span>'
+                ? '<span class="pa-feed-thumb has-img"><img src="' . esc_url($thumb) . '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="pa-feed-thumb-fb" aria-hidden="true">' . $phIcon . '</span></span>'
                 : '<span class="pa-feed-thumb pa-feed-thumb-ph" aria-hidden="true">' . $phIcon . '</span>';
             $html .= '<li class="pa-feed-item">'
                 . '<a href="' . esc_url((string) $it['link']) . '"' . $attr . ' title="' . esc_attr($title) . '">'
@@ -844,7 +867,8 @@ add_shortcode('pa_official_announcements', static function ($atts) {
             <a href="<?php echo esc_url($spotUrl); ?>"<?php echo $attr; ?> title="<?php echo esc_attr($spotTitle); ?>">
                 <div class="pa-ann-spot-media<?php echo $spotThumb === '' ? ' is-placeholder' : ''; ?>">
                     <?php if ($spotThumb !== '') : ?>
-                        <img src="<?php echo esc_url($spotThumb); ?>" alt="" loading="lazy" decoding="async">
+                        <div class="pa-ann-spot-fb" aria-hidden="true"><?php echo pa_portal_render_smart_cover($spot, $agencyKey, $phTitle, false); ?></div>
+                        <img class="pa-ann-spot-img" src="<?php echo esc_url($spotThumb); ?>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
                     <?php else : ?>
                         <?php echo pa_portal_render_smart_cover($spot, $agencyKey, $phTitle, false); ?>
                     <?php endif; ?>
@@ -864,11 +888,11 @@ add_shortcode('pa_official_announcements', static function ($atts) {
 
     ob_start();
     ?>
-    <section class="pa-section-block pa-feeds-section" aria-label="Pengumuman Satker, Mahkamah Agung RI dan Ditjen Badilag" data-pa-feeds-hydrate="<?php echo $needsHydrate ? '1' : '0'; ?>" data-pa-feeds-limit="<?php echo esc_attr((string) $limit); ?>">
-        <h2 class="pa-starter-heading">PENGUMUMAN SATKER, MA RI &amp; DITJEN BADILAG <span class="pa-hint-i" aria-hidden="true">i</span></h2>
-        <p class="pa-starter-sub">Pengumuman Resmi Satuan Kerja serta Sindikasi Langsung Mahkamah Agung RI dan Ditjen Badilag</p>
+    <section class="pa-section-block pa-feeds-section" aria-label="<?php echo esc_attr($secTitle); ?>" data-pa-feeds-hydrate="<?php echo $needsHydrate ? '1' : '0'; ?>" data-pa-feeds-limit="<?php echo esc_attr((string) $limit); ?>">
+        <h2 class="pa-starter-heading"><?php echo esc_html(strtoupper($secTitle)); ?> <span class="pa-hint-i" aria-hidden="true">i</span></h2>
+        <p class="pa-starter-sub"><?php echo esc_html($secSub); ?></p>
         <div class="pa-feeds-grid">
-            <article class="pa-feed-card">
+            <article class="pa-feed-card is-satker">
                 <header class="pa-feed-card-head">
                     <div class="pa-feed-head-left">
                         <span class="pa-feed-dot" aria-hidden="true"></span>
@@ -883,7 +907,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
                 </ul>
             </article>
 
-            <article class="pa-feed-card">
+            <article class="pa-feed-card is-ma">
                 <header class="pa-feed-card-head">
                     <div class="pa-feed-head-left">
                         <span class="pa-feed-dot" aria-hidden="true"></span>
@@ -898,7 +922,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
                 </ul>
             </article>
 
-            <article class="pa-feed-card">
+            <article class="pa-feed-card is-badilag">
                 <header class="pa-feed-card-head">
                     <div class="pa-feed-head-left">
                         <span class="pa-feed-dot" aria-hidden="true"></span>
@@ -915,7 +939,7 @@ add_shortcode('pa_official_announcements', static function ($atts) {
             <?php if ($ptaUrl !== '') :
                 $ptaPortal = (string) (preg_replace('#/\?format=feed.*$#i', '', $ptaUrl) ?: $ptaUrl);
             ?>
-            <article class="pa-feed-card">
+            <article class="pa-feed-card is-pta">
                 <header class="pa-feed-card-head">
                     <div class="pa-feed-head-left">
                         <span class="pa-feed-dot" aria-hidden="true"></span>
@@ -5304,7 +5328,8 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
                         <a href="<?php echo esc_url($sUrl); ?>" <?php echo $extAtr; ?>>
                             <div class="pa-ann-spot-media<?php echo $sThumb === '' ? ' is-placeholder' : ''; ?>">
                                 <?php if ($sThumb !== '') : ?>
-                                    <img src="<?php echo esc_url($sThumb); ?>" alt="" loading="lazy" decoding="async">
+                                    <div class="pa-ann-spot-fb" aria-hidden="true"><?php echo pa_portal_render_smart_cover($spot, $k, $g['ph_lbl'], true); ?></div>
+                                    <img class="pa-ann-spot-img" src="<?php echo esc_url($sThumb); ?>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
                                 <?php else : ?>
                                     <?php echo pa_portal_render_smart_cover($spot, $k, $g['ph_lbl'], true); ?>
                                 <?php endif; ?>
@@ -5334,7 +5359,7 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
                         <li class="pa-feed-item">
                             <a href="<?php echo esc_url($url); ?>" <?php echo $extAtr; ?>>
                                 <?php if ($thumb !== '') : ?>
-                                    <span class="pa-feed-thumb"><img src="<?php echo esc_url($thumb); ?>" alt="" loading="lazy" decoding="async"></span>
+                                    <span class="pa-feed-thumb has-img"><img src="<?php echo esc_url($thumb); ?>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="pa-feed-thumb-fb" aria-hidden="true"><?php echo $g['ph_ico']; ?></span></span>
                                 <?php else : ?>
                                     <span class="pa-feed-thumb pa-feed-thumb-ph" aria-hidden="true"><?php echo $g['ph_ico']; ?></span>
                                 <?php endif; ?>
@@ -5428,7 +5453,8 @@ add_shortcode('pa_central_feeds', static function ($atts) {
                                 <a href="<?php echo esc_url($sUrl); ?>" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr($sTitle); ?>">
                                     <div class="pa-ann-spot-media<?php echo $sThumb === '' ? ' is-placeholder' : ''; ?>">
                                         <?php if ($sThumb !== '') : ?>
-                                            <img src="<?php echo esc_url($sThumb); ?>" alt="" loading="lazy" decoding="async">
+                                            <div class="pa-ann-spot-fb" aria-hidden="true"><?php echo pa_portal_render_smart_cover($spot, $ch['key'], $ch['label'], true); ?></div>
+                                            <img class="pa-ann-spot-img" src="<?php echo esc_url($sThumb); ?>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
                                         <?php else : ?>
                                             <?php echo pa_portal_render_smart_cover($spot, $ch['key'], $ch['label'], true); ?>
                                         <?php endif; ?>
@@ -5456,7 +5482,7 @@ add_shortcode('pa_central_feeds', static function ($atts) {
                                 <li class="pa-feed-item">
                                     <a href="<?php echo esc_url($itUrl); ?>" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr($itTitle); ?>">
                                         <?php if ($itThumb !== '') : ?>
-                                            <span class="pa-feed-thumb"><img src="<?php echo esc_url($itThumb); ?>" alt="" loading="lazy" decoding="async"></span>
+                                            <span class="pa-feed-thumb has-img"><img src="<?php echo esc_url($itThumb); ?>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="pa-feed-thumb-fb" aria-hidden="true"><?php echo $ch['ico']; ?></span></span>
                                         <?php else : ?>
                                             <span class="pa-feed-thumb pa-feed-thumb-ph" aria-hidden="true"><?php echo $ch['ico']; ?></span>
                                         <?php endif; ?>
@@ -7757,7 +7783,10 @@ add_action('init', static function () {
     pa_portal_maybe_schedule_simtepa_statistik_sync();
 }, 34);
 
-add_shortcode('pa_statistik_pegawai', static function () {
+add_shortcode('pa_statistik_pegawai', static function ($atts = array()) {
+    $cfgAtts  = shortcode_atts(array('title' => '', 'subtitle' => ''), is_array($atts) ? $atts : array(), 'pa_statistik_pegawai');
+    $spgTitle = trim((string) $cfgAtts['title']) ?: 'Statistik Aparatur & Pegawai';
+    $spgSub   = trim((string) $cfgAtts['subtitle']) ?: 'Ringkasan komposisi SDM peradilan berdasarkan profil kepangkatan, pendidikan, usia, dan jenis kelamin.';
     $cache    = get_option('pa_sinova_simtepa_statistik_cache_v1', array());
     $data     = (is_array($cache) && !empty($cache['data']) && is_array($cache['data'])) ? $cache['data'] : array();
     $syncedAt = is_array($cache) ? (string) ($cache['synced_at'] ?? '') : '';
@@ -7838,11 +7867,11 @@ add_shortcode('pa_statistik_pegawai', static function () {
 
     ob_start();
     ?>
-    <section class="pa-ops-wrap pa-spg-dash" aria-label="Statistik Sumber Daya Manusia Pengadilan">
+    <section class="pa-ops-wrap pa-spg-dash" aria-label="<?php echo esc_attr($spgTitle); ?>">
         <div class="pa-spg-head">
             <div>
-                <h2 class="pa-spg-title">Statistik Aparatur &amp; Pegawai</h2>
-                <p class="pa-spg-sub">Ringkasan komposisi SDM peradilan berdasarkan profil kepangkatan, pendidikan, usia, dan jenis kelamin.</p>
+                <h2 class="pa-spg-title"><?php echo esc_html($spgTitle); ?></h2>
+                <p class="pa-spg-sub"><?php echo esc_html($spgSub); ?></p>
             </div>
             <span class="pa-stat-src-pill"><?php echo esc_html($srcNote . ($syncedAt !== '' ? (' · ' . $syncedAt) : '')); ?></span>
         </div>
