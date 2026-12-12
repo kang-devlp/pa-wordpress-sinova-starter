@@ -8,8 +8,24 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.2.8`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Kanal CCTV ACO Opsional (Facade Click-to-Load), Slider 1-Baris Inovasi Layanan (>4 item, maks. 20), Coverflow Pimpinan Editable & Kartu RSS MA/Badilag Kontras Tinggi, 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Anti-Blank Fallback |
+| **`v3.0 – v3.2.9`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Kanal CCTV ACO Opsional (Facade Click-to-Load), Slider 1-Baris Inovasi Layanan (>4 item, maks. 20), Playlist YouTube Adaptif (1/2–3/>3 Video Tanpa Thumbnail) & Coverflow Pimpinan Editable, Kartu RSS MA/Badilag Kontras Tinggi, 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Anti-Blank Fallback |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.2.9] — Canopus (`build 20261212-3`) · Tata Letak Adaptif Playlist YouTube & Polesan Kartu Pimpinan
+
+### Diperbaiki & Ditingkatkan
+- **Tata Letak Adaptif Kanal YouTube & Playlist Satker (`pa-official-feeds-and-data.php`, `pa-ui-performance-a11y.php`):**
+  - Menerapkan tata letak otomatis berdasarkan jumlah item dan lebar kolom blok (`narrow` / `@container`):
+    - **1 Video (`is-single`):** Pemutar 16:9 otomatis mengisi penuh lebar kartu tanpa panel daftar playlist samping maupun bawah, serta batas minimal `$limit` diturunkan dari `2` ke `1`.
+    - **2–3 Video (`is-bottom`):** Pemutar 16:9 penuh di bagian atas dengan daftar playlist grid horizontal (`auto-fit`) yang rapi di bawah pemutar.
+    - **≥4 Video (`is-side` / `is-bottom`):** Pemutar + daftar tergulir di sisi kanan (`1.52fr : 0.98fr`) pada panel lebar (≥7 kolom), dan otomatis turun ke bawah jika diletakkan pada kolom sempit (`w <= 6` atau kontainer `<= 600px`).
+  - Menghapus thumbnail kecil (`.pa-yt-ithumb`) pada daftar playlist dan Galeri Panduan Edukasi agar teks judul video tampil utuh dan lega, dengan penomoran `.pa-yt-num` bergaya kapsul + indikator panah aktif.
+  - Memulihkan seluruh CSS `.pa-yt-item`, `.pa-yt-empty`, `.pa-yt-edu-stage`, dan mode gelap `html[data-pa-theme="dark"] .pa-yt-*` yang sempat terpotong pada rilis `v3.2.8`, serta meningkatkan poster default ke `maxresdefault.jpg` dengan fallback Strict-CSP ES5 ke `hqdefault.jpg`.
+- **Polishing Kartu Pimpinan Tunggal & Penyejajaran Kolom (`pa-ui-performance-a11y.php`):**
+  - Menambahkan mode `.pa-cf3d-section.is-single` ketika hanya tersedia 1 profil pimpinan (atau fallback pimpinan utama): kartu diposisikan secara proporsional tanpa ruang kosong melompong, gambar menggunakan latar radial lembut, dan tinggi panel sejajar otomatis dengan blok sebelahnya (`display: flex; flex-direction: column; height: 100%`).
+  - Menaikkan tinggi trek mode kompak (`.pa-cf3d-section.is-compact .pa-cf3d-track`) menjadi `292px` agar garis tepi kartu tidak terpotong, mengizinkan jabatan terbungkus hingga 2 baris, dan mencegah duplikasi label jabatan bila nama & jabatan sama.
 
 ---
 

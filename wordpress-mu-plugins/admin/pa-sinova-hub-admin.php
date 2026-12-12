@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.2.8
+ * Version: 3.2.9
  */
 
 defined('ABSPATH') || exit;
@@ -3951,11 +3951,11 @@ function pa_sinova_render_admin_page(): void {
                         <div class="pa-ver-hover-card" role="tooltip" aria-label="Ringkasan pembaruan versi">
                             <div class="pa-ver-hover-head">Baru di <?php echo esc_html(pa_sinova_format_version_label(PA_SINOVA_STARTER_VERSION)); ?></div>
                             <ul class="pa-ver-hover-list">
-                                <li>• Pengaturan &amp; Judul Coverflow 3D Pimpinan langsung di Blok Beranda</li>
-                                <li>• Audit Judul Editable untuk ZI, Pengumuman &amp; Statistik Pegawai</li>
-                                <li>• Perbaikan Gambar RSS MA/Badilag (22s/10MB WebP + Fallback Instant)</li>
-                                <li>• Desain Ulang Header RSS &amp; Smart Cover Kontras Tinggi</li>
-                                <li>• Slider Inovasi (>4 Item), RV Auto-Key &amp; Anti-Blank MFA (v3.2.7)</li>
+                                <li>• Tata Letak Adaptif YouTube Playlist (1 Video Penuh, 2–3 di Bawah, &gt;3 di Samping, Tanpa Thumbnail Mini)</li>
+                                <li>• Polesan Kartu Pimpinan Tunggal Proporsional &amp; Anti-Duplikasi Jabatan</li>
+                                <li>• Pengaturan &amp; Judul Coverflow 3D Pimpinan + Audit Judul Blok (v3.2.8)</li>
+                                <li>• Perbaikan Gambar &amp; Kontras Tinggi RSS MA/Badilag (v3.2.8)</li>
+                                <li>• Slider Inovasi (&gt;4 Item), RV Auto-Key &amp; Anti-Blank MFA (v3.2.7)</li>
                             </ul>
                             <div class="pa-ver-hover-foot">
                                 <a href="<?php echo esc_url($ghCommitsUrl); ?>" target="_blank" rel="noopener noreferrer">Detail di GitHub ↗</a>

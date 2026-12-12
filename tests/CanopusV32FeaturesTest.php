@@ -1365,4 +1365,108 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
             $this->assertStringContainsString($needle, $uiSrc);
         }
     }
+
+    public function testYoutubeAdaptivePlaylistAndSingleLeaderCardPolish(): void {
+        if (!function_exists('pa_portal_fetch_youtube_playlist')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+        if (!function_exists('pa_sinova_render_pimpinan_coverflow')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php';
+        }
+
+        $prevOpts  = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo  = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb  = $GLOBALS['wpdb'] ?? null;
+        $prevPosts = $GLOBALS['pa_test_posts'] ?? array();
+        $prevView  = is_array($GLOBALS['pa_test_view'] ?? null) ? $GLOBALS['pa_test_view'] : array();
+        if (!defined('ARRAY_A')) {
+            define('ARRAY_A', 'ARRAY_A');
+        }
+        $GLOBALS['wpdb'] = new class {
+            public string $prefix = 'wp_';
+            public function get_var($q) { return 'wp_pa_portal_records'; }
+            public function get_results($q) { return array(); }
+            public function get_row($q) { return null; }
+            public function query($q) { return true; }
+            public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+            public function prepare($q, ...$a) { return $q; }
+        };
+        $GLOBALS['pa_test_posts'] = array();
+        $GLOBALS['pa_test_view']  = array_merge($prevView, array('is_front_page' => true));
+        $GLOBALS['pa_test_options']['pa_portal_records_db_ver'] = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+        $GLOBALS['pa_test_options']['pa_sinova_starter_settings'] = array(
+            'satker_name'         => 'Pengadilan Agama Sorong Kelas II',
+            'leader_name'         => 'Ketua Pengadilan Agama',
+            'leader_title'        => 'Ketua Pengadilan Agama',
+            'leader_display_mode' => 'coverflow_pimpinan',
+            'youtube_playlist_id' => '',
+            'youtube_video_urls'  => '',
+        );
+        $GLOBALS['pa_sinova_settings_memo'] = null;
+
+        // 1. 1 video => full-width player without playlist list or mini thumbnail
+        $oneManual = 'https://youtu.be/dQw4w9WgXcQ | Video Informasi Layanan #1';
+        $ytOne     = do_shortcode('[pa_youtube_playlist manual="' . $oneManual . '" limit="1"]');
+        $this->assertStringContainsString('pa-yt-stage is-single', $ytOne);
+        $this->assertStringContainsString('maxresdefault.jpg', $ytOne);
+        $this->assertStringContainsString('data-yt-fb="https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"', $ytOne);
+        $this->assertStringNotContainsString('pa-yt-playlist', $ytOne);
+        $this->assertStringNotContainsString('pa-yt-item', $ytOne);
+        $this->assertStringNotContainsString('pa-yt-ithumb', $ytOne);
+
+        // 2. 3 videos => playlist positioned below video without mini thumbnails
+        $threeManual = "https://youtu.be/dQw4w9WgXcQ | Video Satu\nhttps://youtu.be/M7lc1UVf-VE | Video Dua\nhttps://youtu.be/jNQXAC9IVRw | Video Tiga";
+        $ytThree     = do_shortcode('[pa_youtube_playlist manual="' . $threeManual . '" limit="6"]');
+        $this->assertStringContainsString('pa-yt-stage is-bottom', $ytThree);
+        $this->assertStringContainsString('pa-yt-playlist is-bottom', $ytThree);
+        $this->assertStringContainsString('pa-yt-list', $ytThree);
+        $this->assertStringContainsString('Playlist Video (3)', $ytThree);
+        $this->assertStringContainsString('data-yt-select', $ytThree);
+        $this->assertStringNotContainsString('pa-yt-ithumb', $ytThree);
+
+        // 3. 4 videos => side layout on wide panel, bottom layout when narrow="1"
+        $fourManual = $threeManual . "\nhttps://youtu.be/9bZkp7q19f0 | Video Empat";
+        $ytFourWide = do_shortcode('[pa_youtube_playlist manual="' . $fourManual . '" limit="6"]');
+        $this->assertStringContainsString('pa-yt-stage is-side', $ytFourWide);
+        $this->assertStringContainsString('pa-yt-playlist is-side', $ytFourWide);
+        $this->assertStringNotContainsString('pa-yt-ithumb', $ytFourWide);
+
+        $ytFourNarrow = do_shortcode('[pa_youtube_playlist manual="' . $fourManual . '" limit="6" narrow="1"]');
+        $this->assertStringContainsString('pa-yt-stage is-bottom', $ytFourNarrow);
+        $this->assertStringContainsString('pa-yt-playlist is-bottom', $ytFourNarrow);
+        $this->assertStringNotContainsString('pa-yt-ithumb', $ytFourNarrow);
+
+        // 4. Single-leader Coverflow polish & deduplicated role label
+        $cfHtml = pa_sinova_render_pimpinan_coverflow(array(
+            'source'  => 'pimpinan',
+            'limit'   => 9,
+            'compact' => '1',
+        ));
+        $this->assertStringContainsString('pa-cf3d-section is-compact is-single', $cfHtml);
+        $this->assertStringContainsString('<span class="pa-cf3d-role">Pengadilan Agama Sorong Kelas II</span>', $cfHtml);
+
+        $GLOBALS['pa_test_options']         = $prevOpts;
+        $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+        $GLOBALS['wpdb']                    = $prevWpdb;
+        $GLOBALS['pa_test_posts']           = $prevPosts;
+        $GLOBALS['pa_test_view']            = $prevView;
+
+        // 5. Restored & adaptive CSS rules + HD poster JS fallback present
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        foreach (array(
+            '.pa-yt-item {',
+            '.pa-yt-edu-stage {',
+            'html[data-pa-theme="dark"] .pa-yt-item {',
+            '.pa-yt-stage.is-single {',
+            '.pa-yt-stage.is-bottom {',
+            '.pa-yt-stage.is-side {',
+            '@container (max-width: 600px)',
+            '.pa-cf3d-section.is-single .pa-cf3d-stage',
+            'text-wrap: balance;',
+            'height: 292px;',
+            'function swapPosterFb()',
+        ) as $needle) {
+            $this->assertStringContainsString($needle, $uiSrc);
+        }
+    }
 }

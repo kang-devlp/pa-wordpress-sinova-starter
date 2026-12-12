@@ -163,7 +163,7 @@ function pa_portal_ssrf_safe_post(string $url, array $postBody = array(), array 
         'redirection'         => 0,
         'sslverify'           => true,
         'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.8'),
+        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.9'),
         'body'                => $postBody,
     );
     if (!empty($headers)) {
@@ -5723,7 +5723,7 @@ function pa_portal_extract_youtube_video_id(string $raw): string {
 
 function pa_portal_fetch_youtube_playlist(string $source = '', int $limit = 6, string $manualRaw = ''): array {
     $cfg          = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
-    $limit        = max(2, min(10, $limit));
+    $limit        = max(1, min(10, $limit));
     $effSource    = trim($source) !== '' ? trim($source) : (trim((string) ($cfg['youtube_playlist_id'] ?? '')) ?: trim((string) ($cfg['social_feed_yt_channel'] ?? '')));
     $effManual    = trim($manualRaw) !== '' ? trim($manualRaw) : trim((string) ($cfg['youtube_manual_urls'] ?? ''));
     $socialYtUrl  = trim((string) ($cfg['social_youtube'] ?? ''));
@@ -5759,6 +5759,7 @@ function pa_portal_fetch_youtube_playlist(string $source = '', int $limit = 6, s
                 'video_id'   => $vidId,
                 'title'      => $vidTitle !== '' ? $vidTitle : sprintf('Video Informasi Layanan #%d', count($items) + 1),
                 'thumb_url'  => 'https://i.ytimg.com/vi/' . $vidId . '/hqdefault.jpg',
+                'thumb_hd'   => 'https://i.ytimg.com/vi/' . $vidId . '/maxresdefault.jpg',
                 'watch_url'  => 'https://www.youtube.com/watch?v=' . $vidId,
                 'date_label' => 'Playlist Satker',
             );
@@ -5790,6 +5791,7 @@ function pa_portal_fetch_youtube_playlist(string $source = '', int $limit = 6, s
                         'video_id'   => $vidId,
                         'title'      => (string) ($row['caption'] ?? 'Video Satker'),
                         'thumb_url'  => 'https://i.ytimg.com/vi/' . $vidId . '/hqdefault.jpg',
+                        'thumb_hd'   => 'https://i.ytimg.com/vi/' . $vidId . '/maxresdefault.jpg',
                         'watch_url'  => 'https://www.youtube.com/watch?v=' . $vidId,
                         'date_label' => (string) ($row['date_label'] ?? ''),
                     );
@@ -5812,6 +5814,9 @@ function pa_portal_fetch_youtube_playlist(string $source = '', int $limit = 6, s
                 continue;
             }
             $seenIds[$vidId] = true;
+            if (empty($cItem['thumb_hd'])) {
+                $cItem['thumb_hd'] = 'https://i.ytimg.com/vi/' . $vidId . '/maxresdefault.jpg';
+            }
             $items[]         = $cItem;
             if (count($items) >= $limit) {
                 break;
@@ -8170,8 +8175,10 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
         'limit'  => 6,
         'manual' => '',
         'title'  => '',
+        'narrow' => '0',
     ), is_array($atts) ? $atts : array(), 'pa_youtube_playlist');
 
+    $isNarrow = ((string) $a['narrow'] === '1');
     $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $satker   = trim((string) ($cfg['satker_name'] ?? 'Pengadilan Agama'));
     $secTitle = trim((string) $a['title']) ?: (trim((string) ($cfg['youtube_section_title'] ?? '')) ?: 'Kanal YouTube & Playlist Satker');
@@ -8197,11 +8204,17 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
         </div>
 
         <?php if (!empty($items)) :
-            $first = $items[0];
+            $first   = $items[0];
+            $cnt     = count($items);
+            $plMode  = ($cnt <= 1) ? 'single' : (($cnt <= 3 || $isNarrow) ? 'bottom' : 'side');
+            $firstHd = !empty($first['thumb_hd']) ? (string) $first['thumb_hd'] : ('https://i.ytimg.com/vi/' . (string) ($first['video_id'] ?? '') . '/maxresdefault.jpg');
+            if ($firstHd === '') {
+                $firstHd = (string) ($first['thumb_url'] ?? '');
+            }
         ?>
-            <div class="pa-yt-stage">
+            <div class="pa-yt-stage is-<?php echo esc_attr($plMode); ?>">
                 <div class="pa-yt-player" data-yt-player data-yt-id="<?php echo esc_attr($first['video_id']); ?>" data-yt-title="<?php echo esc_attr($first['title']); ?>">
-                    <img class="pa-yt-poster" src="<?php echo esc_url($first['thumb_url']); ?>" alt="<?php echo esc_attr($first['title']); ?>" width="640" height="360" loading="lazy" decoding="async">
+                    <img class="pa-yt-poster" src="<?php echo esc_url($firstHd ?: $first['thumb_url']); ?>" data-yt-fb="<?php echo esc_attr($first['thumb_url']); ?>" alt="<?php echo esc_attr($first['title']); ?>" width="640" height="360" loading="lazy" decoding="async">
                     <button type="button" class="pa-yt-play" data-yt-trigger aria-label="<?php echo esc_attr('Putar video: ' . $first['title']); ?>">
                         <span class="pa-yt-play-ico" aria-hidden="true">▶</span>
                     </button>
@@ -8211,27 +8224,31 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
                     </div>
                 </div>
 
-                <div class="pa-yt-playlist" role="group" aria-label="Daftar Playlist Video <?php echo esc_attr($satker); ?>">
-                    <div class="pa-yt-pl-bar">
-                        <span>Playlist Video (<?php echo count($items); ?>)</span>
-                        <span>Klik untuk memutar</span>
+                <?php if ($cnt > 1) : ?>
+                    <div class="pa-yt-playlist is-<?php echo esc_attr($plMode); ?>" role="group" aria-label="Daftar Playlist Video <?php echo esc_attr($satker); ?>">
+                        <div class="pa-yt-pl-bar">
+                            <span>Playlist Video (<?php echo (int) $cnt; ?>)</span>
+                            <span>Klik untuk memutar</span>
+                        </div>
+                        <div class="pa-yt-list">
+                            <?php foreach ($items as $idx => $it) : ?>
+                                <button type="button"
+                                        class="pa-yt-item<?php echo $idx === 0 ? ' is-active' : ''; ?>"
+                                        data-yt-select="<?php echo esc_attr($it['video_id']); ?>"
+                                        data-yt-item-title="<?php echo esc_attr($it['title']); ?>"
+                                        data-yt-thumb="<?php echo esc_attr($it['thumb_url']); ?>"
+                                        aria-pressed="<?php echo $idx === 0 ? 'true' : 'false'; ?>">
+                                    <span class="pa-yt-num" aria-hidden="true"><?php echo esc_html(str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT)); ?></span>
+                                    <span class="pa-yt-imeta">
+                                        <strong><?php echo esc_html($it['title']); ?></strong>
+                                        <?php if (!empty($it['date_label'])) : ?><small><?php echo esc_html($it['date_label']); ?></small><?php endif; ?>
+                                    </span>
+                                    <span class="pa-yt-state" aria-hidden="true">▶</span>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
                     </div>
-                    <?php foreach ($items as $idx => $it) : ?>
-                        <button type="button"
-                                class="pa-yt-item<?php echo $idx === 0 ? ' is-active' : ''; ?>"
-                                data-yt-select="<?php echo esc_attr($it['video_id']); ?>"
-                                data-yt-item-title="<?php echo esc_attr($it['title']); ?>"
-                                data-yt-thumb="<?php echo esc_attr($it['thumb_url']); ?>"
-                                aria-pressed="<?php echo $idx === 0 ? 'true' : 'false'; ?>">
-                            <span class="pa-yt-num"><?php echo (int) ($idx + 1); ?></span>
-                            <img class="pa-yt-ithumb" src="<?php echo esc_url($it['thumb_url']); ?>" alt="" width="76" height="44" loading="lazy" decoding="async">
-                            <span class="pa-yt-imeta">
-                                <strong><?php echo esc_html($it['title']); ?></strong>
-                                <?php if (!empty($it['date_label'])) : ?><small><?php echo esc_html($it['date_label']); ?></small><?php endif; ?>
-                            </span>
-                        </button>
-                    <?php endforeach; ?>
-                </div>
+                <?php endif; ?>
             </div>
         <?php else :
             $eduItems = array();
@@ -8257,8 +8274,10 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
                 );
             }
             $firstEdu = $eduItems[0];
+            $eduCnt   = count($eduItems);
+            $eduMode  = ($eduCnt <= 1) ? 'single' : (($eduCnt <= 3 || $isNarrow) ? 'bottom' : 'side');
         ?>
-            <div class="pa-yt-stage">
+            <div class="pa-yt-stage is-<?php echo esc_attr($eduMode); ?>">
                 <div class="pa-yt-player pa-yt-edu-stage" data-edu-player>
                     <?php if ($firstEdu['img'] !== '') : ?>
                         <img class="pa-yt-poster" data-edu-img src="<?php echo esc_url($firstEdu['img']); ?>" alt="<?php echo esc_attr($firstEdu['title']); ?>" width="640" height="360" loading="lazy" decoding="async">
@@ -8270,30 +8289,32 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
                     </div>
                 </div>
 
-                <div class="pa-yt-playlist" role="group" aria-label="Galeri Edukasi Layanan <?php echo esc_attr($satker); ?>">
-                    <div class="pa-yt-pl-bar">
-                        <span>Panduan Publik (<?php echo count($eduItems); ?>)</span>
-                        <span>Pilih topik</span>
+                <?php if ($eduCnt > 1) : ?>
+                    <div class="pa-yt-playlist is-<?php echo esc_attr($eduMode); ?>" role="group" aria-label="Galeri Edukasi Layanan <?php echo esc_attr($satker); ?>">
+                        <div class="pa-yt-pl-bar">
+                            <span>Panduan Publik (<?php echo (int) $eduCnt; ?>)</span>
+                            <span>Pilih topik</span>
+                        </div>
+                        <div class="pa-yt-list">
+                            <?php foreach ($eduItems as $eIdx => $eIt) : ?>
+                                <button type="button"
+                                        class="pa-yt-item<?php echo $eIdx === 0 ? ' is-active' : ''; ?>"
+                                        data-edu-select="<?php echo (int) $eIdx; ?>"
+                                        data-edu-item-title="<?php echo esc_attr($eIt['title']); ?>"
+                                        data-edu-item-img="<?php echo esc_url($eIt['img']); ?>"
+                                        data-edu-item-url="<?php echo esc_url($eIt['url']); ?>"
+                                        aria-pressed="<?php echo $eIdx === 0 ? 'true' : 'false'; ?>">
+                                    <span class="pa-yt-num" aria-hidden="true"><?php echo esc_html(str_pad((string) ($eIdx + 1), 2, '0', STR_PAD_LEFT)); ?></span>
+                                    <span class="pa-yt-imeta">
+                                        <strong><?php echo esc_html($eIt['title']); ?></strong>
+                                        <small>Panduan layanan publik</small>
+                                    </span>
+                                    <span class="pa-yt-state" aria-hidden="true">▶</span>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
                     </div>
-                    <?php foreach ($eduItems as $eIdx => $eIt) : ?>
-                        <button type="button"
-                                class="pa-yt-item<?php echo $eIdx === 0 ? ' is-active' : ''; ?>"
-                                data-edu-select="<?php echo (int) $eIdx; ?>"
-                                data-edu-item-title="<?php echo esc_attr($eIt['title']); ?>"
-                                data-edu-item-img="<?php echo esc_url($eIt['img']); ?>"
-                                data-edu-item-url="<?php echo esc_url($eIt['url']); ?>"
-                                aria-pressed="<?php echo $eIdx === 0 ? 'true' : 'false'; ?>">
-                            <span class="pa-yt-num"><?php echo (int) ($eIdx + 1); ?></span>
-                            <?php if ($eIt['img'] !== '') : ?>
-                                <img class="pa-yt-ithumb" src="<?php echo esc_url($eIt['img']); ?>" alt="" width="76" height="44" loading="lazy" decoding="async">
-                            <?php endif; ?>
-                            <span class="pa-yt-imeta">
-                                <strong><?php echo esc_html($eIt['title']); ?></strong>
-                                <small>Panduan layanan publik</small>
-                            </span>
-                        </button>
-                    <?php endforeach; ?>
-                </div>
+                <?php endif; ?>
             </div>
         <?php endif; ?>
     </section>

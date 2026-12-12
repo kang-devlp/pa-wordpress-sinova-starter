@@ -811,7 +811,7 @@ function pa_sinova_render_pimpinan_coverflow(array $args = array()): string {
 
     ob_start();
     ?>
-    <section class="pa-cf3d-section<?php echo $compact ? ' is-compact' : ''; ?>" id="<?php echo esc_attr($uid); ?>" data-pa-coverflow data-cf-count="<?php echo (int) $total; ?>" aria-label="<?php echo esc_attr(wp_strip_all_tags($title)); ?>">
+    <section class="pa-cf3d-section<?php echo $compact ? ' is-compact' : ''; ?><?php echo $total === 1 ? ' is-single' : ''; ?>" id="<?php echo esc_attr($uid); ?>" data-pa-coverflow data-cf-count="<?php echo (int) $total; ?>" aria-label="<?php echo esc_attr(wp_strip_all_tags($title)); ?>">
         <header class="pa-cf3d-head">
             <h2 class="pa-cf3d-title"><?php echo esc_html(html_entity_decode($title, ENT_QUOTES, 'UTF-8')); ?></h2>
             <p class="pa-cf3d-sub"><?php echo esc_html(html_entity_decode($subtitle, ENT_QUOTES, 'UTF-8')); ?></p>
@@ -822,9 +822,13 @@ function pa_sinova_render_pimpinan_coverflow(array $args = array()): string {
                     $relPos   = $mapRelPos((int) $cIdx, $total);
                     $isActive = ($cIdx === 0);
                     $detJson  = wp_json_encode($card['detail']) ?: '{}';
+                    $cardRole = trim((string) ($card['role'] ?? ''));
+                    if ($cardRole === '' || strtolower($cardRole) === strtolower(trim((string) ($card['name'] ?? '')))) {
+                        $cardRole = trim((string) ($card['detail']['satker'] ?? '')) ?: $satker;
+                    }
                 ?>
                     <article class="pa-cf3d-card<?php echo $isActive ? ' is-active' : ''; ?>" data-cf-idx="<?php echo (int) $cIdx; ?>" data-cf-pos="<?php echo esc_attr($relPos); ?>" aria-hidden="<?php echo in_array($relPos, array('-2', '-1', '0', '1', '2'), true) ? 'false' : 'true'; ?>">
-                        <button type="button" class="pa-cf3d-card-hit" data-cf-select="<?php echo (int) $cIdx; ?>" data-peg-detail="<?php echo esc_attr($detJson); ?>" aria-label="<?php echo esc_attr($card['name'] . ' — ' . $card['role']); ?>">
+                        <button type="button" class="pa-cf3d-card-hit" data-cf-select="<?php echo (int) $cIdx; ?>" data-peg-detail="<?php echo esc_attr($detJson); ?>" aria-label="<?php echo esc_attr($card['name'] . ' — ' . $cardRole); ?>">
                             <div class="pa-cf3d-media">
                                 <?php if ($card['photo'] !== '') : ?>
                                     <img src="<?php echo esc_url($card['photo']); ?>" alt="<?php echo esc_attr($card['name']); ?>" width="260" height="330" loading="lazy" decoding="async" referrerpolicy="no-referrer">
@@ -834,7 +838,7 @@ function pa_sinova_render_pimpinan_coverflow(array $args = array()): string {
                             </div>
                             <div class="pa-cf3d-plate">
                                 <strong class="pa-cf3d-name"><?php echo esc_html($card['name']); ?></strong>
-                                <span class="pa-cf3d-role"><?php echo esc_html($card['role']); ?></span>
+                                <span class="pa-cf3d-role"><?php echo esc_html($cardRole); ?></span>
                             </div>
                         </button>
                     </article>
@@ -2457,10 +2461,11 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
 
     if ($type === 'youtube_channel') {
         $ytSrc    = trim((string) ($bCfg['yt_source'] ?? ''));
-        $ytLimit  = max(2, min(12, (int) ($bCfg['yt_limit'] ?? ($bCfg['limit'] ?? ($bCfg['count'] ?? 6)))));
+        $ytLimit  = max(1, min(12, (int) ($bCfg['yt_limit'] ?? ($bCfg['limit'] ?? ($bCfg['count'] ?? 6)))));
         $ytManual = trim((string) ($bCfg['yt_manual'] ?? ''));
         $ytTitle  = $title ?: (string) ($cfg['youtube_section_title'] ?? 'Kanal YouTube & Playlist Satker');
-        return pa_ui_safe_shortcode('pa_youtube_playlist', '[pa_youtube_playlist source="' . esc_attr($ytSrc) . '" limit="' . $ytLimit . '" manual="' . esc_attr($ytManual) . '" title="' . esc_attr($ytTitle) . '"]');
+        $ytNarrow = ((int) ($blk['w'] ?? 12) <= 6) ? '1' : '0';
+        return pa_ui_safe_shortcode('pa_youtube_playlist', '[pa_youtube_playlist source="' . esc_attr($ytSrc) . '" limit="' . $ytLimit . '" manual="' . esc_attr($ytManual) . '" title="' . esc_attr($ytTitle) . '" narrow="' . $ytNarrow . '"]');
     }
 
     if ($type === 'aco_cctv') {
@@ -5647,8 +5652,10 @@ body.pa-sinova-classic-shell:not(.home) .entry-content[data-ast-blocks-layout] >
     border-color: rgba(255, 255, 255, 0.35);
     color: #ffffff !important;
 }
-.pa-sb-yt-mini .pa-yt-stage { grid-template-columns: 1fr; padding: 12px; gap: 10px; }
-.pa-sb-yt-mini .pa-yt-playlist { max-height: 200px; }
+.pa-sb-yt-mini .pa-yt-stage,
+.pa-sb-yt-mini .pa-yt-stage.is-side { grid-template-columns: 1fr; padding: 12px; gap: 10px; }
+.pa-sb-yt-mini .pa-yt-playlist { max-height: 240px; }
+.pa-sb-yt-mini .pa-yt-stage .pa-yt-list { display: flex; flex-direction: column; max-height: 200px; overflow-y: auto; }
 @media (max-width: 960px) {
     .pa-inner-sidebar:not(.pa-post-dynamic-sidebar) { display: none; }
     .pa-inner-sidebar.pa-post-dynamic-sidebar { position: static; margin-top: 8px; }
@@ -6886,6 +6893,9 @@ dialog.pa-peg-dlg::backdrop { background: rgba(2, 44, 34, 0.56); backdrop-filter
 /* Coverflow 3D Pimpinan & Pegawai (Gaya Mahkamah Agung RI — Ringan & Interaktif) */
 .pa-welcome-coverflow-wrap { display: flex; flex-direction: column; gap: 18px; }
 .pa-cf3d-section {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
     background: #ffffff;
     border: 1px solid #e2ece6;
     border-radius: 18px;
@@ -6901,10 +6911,15 @@ dialog.pa-peg-dlg::backdrop { background: rgba(2, 44, 34, 0.56); backdrop-filter
     font-weight: 800 !important;
     color: #0f172a !important;
     letter-spacing: -0.015em;
+    text-wrap: balance;
 }
-.pa-cf3d-sub { margin: 0; font-size: 13px; color: #64748b; }
+.pa-cf3d-sub { margin: 0; font-size: 13px; color: #64748b; text-wrap: balance; }
 .pa-cf3d-stage {
     position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     width: 100%;
     max-width: 980px;
     margin: 14px auto 8px;
@@ -7051,7 +7066,7 @@ dialog.pa-peg-dlg::backdrop { background: rgba(2, 44, 34, 0.56); backdrop-filter
     opacity: 0;
     pointer-events: none;
 }
-.pa-cf3d-footer { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 4px; }
+.pa-cf3d-footer { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: auto; padding-top: 8px; }
 .pa-cf3d-controls { display: inline-flex; align-items: center; gap: 12px; }
 .pa-cf3d-nav {
     width: 40px !important;
@@ -7106,15 +7121,45 @@ dialog.pa-peg-dlg::backdrop { background: rgba(2, 44, 34, 0.56); backdrop-filter
 .pa-cf3d-open-detail:hover { background: #ecfdf5; border-color: #056e4f; }
 .pa-cf3d-all-link { font-size: 12px; font-weight: 700; color: #056e4f !important; text-decoration: none !important; }
 .pa-cf3d-all-link:hover { text-decoration: underline !important; }
-.pa-cf3d-section.is-compact { padding: 18px 14px; }
+.pa-cf3d-section.is-compact { padding: 20px 16px; }
 .pa-cf3d-section.is-compact .pa-cf3d-title { font-size: clamp(1.08rem, 1.75vw, 1.32rem) !important; }
 .pa-cf3d-section.is-compact .pa-cf3d-stage { max-width: 100%; margin: 8px auto 4px; padding: 8px 0 12px; }
-.pa-cf3d-section.is-compact .pa-cf3d-track { height: 256px; }
-.pa-cf3d-section.is-compact .pa-cf3d-card { width: 162px; }
+.pa-cf3d-section.is-compact .pa-cf3d-track { height: 292px; }
+.pa-cf3d-section.is-compact .pa-cf3d-card { width: 172px; }
 .pa-cf3d-section.is-compact .pa-cf3d-card[data-cf-pos="-2"] { transform: translate(-50%, -50%) translate3d(-118%, 0, -140px) scale(0.68); opacity: 0.34; }
 .pa-cf3d-section.is-compact .pa-cf3d-card[data-cf-pos="2"] { transform: translate(-50%, -50%) translate3d(118%, 0, -140px) scale(0.68); opacity: 0.34; }
 .pa-cf3d-section.is-compact .pa-cf3d-card[data-cf-pos="-1"] { transform: translate(-50%, -50%) translate3d(-72%, 0, -80px) rotateY(16deg) scale(0.82); }
 .pa-cf3d-section.is-compact .pa-cf3d-card[data-cf-pos="1"] { transform: translate(-50%, -50%) translate3d(72%, 0, -80px) rotateY(-16deg) scale(0.82); }
+.pa-cf3d-section.is-single .pa-cf3d-role,
+.pa-cf3d-section.is-compact .pa-cf3d-role {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.35;
+}
+.pa-cf3d-section.is-single .pa-cf3d-stage { padding: 10px 0 12px; perspective: none; overflow: visible; }
+.pa-cf3d-section.is-single .pa-cf3d-track { height: auto; display: flex; justify-content: center; align-items: center; }
+.pa-cf3d-section.is-single .pa-cf3d-card[data-cf-pos="0"] {
+    position: relative;
+    top: auto;
+    left: auto;
+    transform: none;
+    width: min(226px, 100%);
+    border-radius: 16px;
+    border: 1.5px solid rgba(201, 162, 39, 0.65);
+    box-shadow: 0 16px 34px -16px rgba(2, 44, 34, 0.24);
+}
+.pa-cf3d-section.is-single .pa-cf3d-media {
+    aspect-ratio: 4 / 4.35;
+    background: radial-gradient(circle at 50% 25%, #f4faf7 0%, #e5f1ea 100%);
+}
+.pa-cf3d-section.is-single .pa-cf3d-plate {
+    max-height: none;
+    border-top: 1px solid #edf3ef;
+    padding: 12px 14px 14px;
+}
 @media (max-width: 860px) {
     .pa-cf3d-track { height: 332px; }
     .pa-cf3d-card { width: 204px; }
@@ -7140,6 +7185,8 @@ html[data-pa-theme="dark"] .pa-cf3d-sub,
 html[data-pa-theme="dark"] .pa-cf3d-counter { color: #cbd5e1; }
 html[data-pa-theme="dark"] .pa-cf3d-card,
 html[data-pa-theme="dark"] .pa-cf3d-plate { background: #182a20; border-color: #355241; }
+html[data-pa-theme="dark"] .pa-cf3d-section.is-single .pa-cf3d-media { background: radial-gradient(circle at 50% 25%, #1e3528 0%, #122119 100%); }
+html[data-pa-theme="dark"] .pa-cf3d-section.is-single .pa-cf3d-plate { border-top-color: #2c4637; }
 html[data-pa-theme="dark"] .pa-cf3d-name { color: #f0fdf4; }
 html[data-pa-theme="dark"] .pa-cf3d-role { color: #94a3b8; }
 html[data-pa-theme="dark"] .pa-cf3d-open-detail { border-color: #355241; color: #a7f3d0; }
@@ -10439,17 +10486,18 @@ html[data-pa-theme="dark"] .pa-sf-date { color: #94a3b8; }
     .pa-starter-showcase { padding: 0 2px; }
     .pa-grid-panel { padding: 14px; border-radius: 14px; }
 }
-/* Kanal YouTube & Playlist Satker (v3.1.1) */
+/* Kanal YouTube & Playlist Satker (v3.2.9 · Adaptif 1 / 2-3 / >3 Video) */
 .pa-yt-panel {
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding: 18px;
+    padding: 20px;
     border-radius: 18px;
     background: #ffffff;
     border: 1px solid #e2ece6;
     box-shadow: 0 12px 30px -18px rgba(2, 44, 34, 0.16);
     text-align: left;
+    container-type: inline-size;
 }
 .pa-yt-head {
     display: flex;
@@ -10474,6 +10522,7 @@ html[data-pa-theme="dark"] .pa-sf-date { color: #94a3b8; }
     color: #0f172a !important;
     border: 0 !important;
     padding: 0 !important;
+    text-wrap: balance;
 }
 .pa-yt-chbtn {
     display: inline-flex;
@@ -10491,30 +10540,51 @@ html[data-pa-theme="dark"] .pa-sf-date { color: #94a3b8; }
 .pa-yt-chbtn:hover { background: #056e4f; color: #ffffff !important; border-color: #056e4f; }
 .pa-yt-stage {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.95fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
-    align-items: stretch;
+    align-items: start;
     flex: 1;
+}
+.pa-yt-stage.is-single {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+}
+.pa-yt-stage.is-bottom {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-content: start;
+}
+.pa-yt-stage.is-side {
+    grid-template-columns: minmax(0, 1.52fr) minmax(220px, 0.98fr);
+    gap: 14px;
+    align-items: start;
 }
 .pa-yt-player {
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    border-radius: 12px;
+    align-self: start;
+    border-radius: 13px;
     overflow: hidden;
-    background: #022c22;
+    background: #041f18;
     border: 1px solid #d5e6dc;
+    box-shadow: 0 10px 24px -16px rgba(2, 44, 34, 0.35);
 }
 .pa-yt-player iframe {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     border: 0;
     display: block;
 }
 .pa-yt-poster {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    object-position: center;
     display: block;
     transition: transform 0.3s ease;
 }
@@ -10571,11 +10641,8 @@ html[data-pa-theme="dark"] .pa-sf-date { color: #94a3b8; }
 .pa-yt-playlist {
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    max-height: 300px;
-    overflow-y: auto;
-    padding-right: 4px;
-    scrollbar-width: thin;
+    gap: 8px;
+    min-width: 0;
 }
 .pa-yt-pl-bar {
     display: flex;
@@ -10587,6 +10654,155 @@ html[data-pa-theme="dark"] .pa-sf-date { color: #94a3b8; }
     padding: 0 2px 4px;
     border-bottom: 1px solid #e2ece6;
 }
+.pa-yt-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+}
+.pa-yt-stage.is-side .pa-yt-list {
+    max-height: 290px;
+    overflow-y: auto;
+    padding-right: 4px;
+    scrollbar-width: thin;
+}
+.pa-yt-stage.is-bottom .pa-yt-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 8px;
+}
+.pa-yt-item {
+    display: grid !important;
+    grid-template-columns: 28px minmax(0, 1fr) 16px;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    padding: 9px 11px !important;
+    border-radius: 11px;
+    border: 1px solid #dce8e1;
+    background: #f8fbf9;
+    color: #0f172a;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+.pa-yt-item:hover {
+    background: #f0fdf7;
+    border-color: #056e4f;
+    transform: translateY(-1px);
+}
+.pa-yt-item.is-active {
+    background: #ecfdf5;
+    border-color: #056e4f;
+    box-shadow: inset 3px 0 0 #C9A227, 0 6px 16px -12px rgba(5, 110, 79, 0.35);
+}
+.pa-yt-num {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: #e7f5ee;
+    color: #056e4f;
+    font-size: 11px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.pa-yt-item.is-active .pa-yt-num {
+    background: #056e4f;
+    color: #ffffff;
+}
+.pa-yt-imeta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.pa-yt-imeta strong {
+    font-size: 12.2px;
+    font-weight: 700;
+    line-height: 1.32;
+    color: #0f172a;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.pa-yt-imeta small {
+    font-size: 10.5px;
+    color: #64748b;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.pa-yt-state {
+    font-size: 10px;
+    color: #94a3b8;
+    text-align: right;
+    transition: color 0.15s ease, transform 0.15s ease;
+}
+.pa-yt-item.is-active .pa-yt-state {
+    color: #056e4f;
+    transform: translateX(1px);
+}
+.pa-yt-empty {
+    margin: 4px 0;
+    padding: 20px 18px;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    font-size: 13px;
+    color: #475569;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+.pa-yt-empty-ico {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #043927, #056e4f);
+    color: #E5C158;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+}
+.pa-yt-empty h4 { margin: 0; font-size: 14.5px; font-weight: 800; color: #043927; }
+.pa-yt-empty p { margin: 0; max-width: 480px; line-height: 1.5; }
+@container (max-width: 600px) {
+    .pa-yt-stage.is-side { grid-template-columns: minmax(0, 1fr); }
+    .pa-yt-stage.is-side .pa-yt-list { max-height: 220px; }
+}
+@media (max-width: 860px) {
+    .pa-yt-stage.is-side { grid-template-columns: minmax(0, 1fr); }
+    .pa-yt-stage.is-side .pa-yt-list { max-height: 240px; }
+    .pa-yt-stage.is-bottom .pa-yt-list { grid-template-columns: minmax(0, 1fr); }
+}
+html[data-pa-theme="dark"] .pa-yt-panel { background: #14241c; border-color: #2c4637; }
+html[data-pa-theme="dark"] .pa-yt-head h3 { color: #f0fdf4 !important; }
+html[data-pa-theme="dark"] .pa-yt-pl-bar { color: #cbd5e1; border-bottom-color: #2c4637; }
+html[data-pa-theme="dark"] .pa-yt-item { background: #182a20; border-color: #355241; color: #f0fdf4; }
+html[data-pa-theme="dark"] .pa-yt-item:hover { background: #1a3527; border-color: #10b981; }
+html[data-pa-theme="dark"] .pa-yt-item.is-active { background: #1a3a2b; border-color: #C9A227; }
+html[data-pa-theme="dark"] .pa-yt-num { background: #223b2d; color: #6ee7b7; }
+html[data-pa-theme="dark"] .pa-yt-item.is-active .pa-yt-num { background: #C9A227; color: #022c22; }
+html[data-pa-theme="dark"] .pa-yt-imeta strong { color: #f0fdf4; }
+html[data-pa-theme="dark"] .pa-yt-imeta small { color: #94a3b8; }
+html[data-pa-theme="dark"] .pa-yt-state { color: #64748b; }
+html[data-pa-theme="dark"] .pa-yt-item.is-active .pa-yt-state { color: #E5C158; }
+html[data-pa-theme="dark"] .pa-yt-empty { background: #182a20; border-color: #355241; color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-yt-empty h4 { color: #E5C158; }
+.pa-yt-edu-stage { background: #f8fafc; }
+.pa-yt-edu-stage .pa-yt-poster { object-fit: contain; box-sizing: border-box; padding: 10px; background: #ffffff; }
+.pa-yt-educap { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.pa-yt-edubtn { display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; background: #E5C158; color: #022c22 !important; font-size: 11.5px; font-weight: 800; text-decoration: none !important; }
+.pa-yt-edubtn:hover { background: #fde68a; }
+html[data-pa-theme="dark"] .pa-yt-edu-stage .pa-yt-poster { background: #0f2018; }
 /* Kanal CCTV ACO Badilag Opsional (v3.2.6 · Click-to-Load Facade) */
 .pa-aco-panel {
     display: flex;
@@ -11472,7 +11688,7 @@ html[data-pa-theme="dark"] .pa-promo-body p { color: #cbd5e1; }
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.8') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.9') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -14646,6 +14862,24 @@ if ($rvKeyOpt !== '') :
         document.querySelectorAll('.pa-yt-panel').forEach(function(panel){
             var player = panel.querySelector('[data-yt-player]');
             var trigger = panel.querySelector('[data-yt-trigger]');
+            var poster = panel.querySelector('img.pa-yt-poster[data-yt-fb]');
+            if(poster){
+                function swapPosterFb(){
+                    var fb = poster.getAttribute('data-yt-fb') || '';
+                    if(fb){
+                        poster.setAttribute('src', fb);
+                        poster.removeAttribute('data-yt-fb');
+                    }
+                }
+                if(poster.complete && poster.naturalWidth <= 120){
+                    swapPosterFb();
+                } else {
+                    poster.addEventListener('error', swapPosterFb, { once: true });
+                    poster.addEventListener('load', function(){
+                        if(poster.naturalWidth <= 120) swapPosterFb();
+                    }, { once: true });
+                }
+            }
             if(trigger && player){
                 trigger.addEventListener('click', function(){
                     var act = panel.querySelector('.pa-yt-item.is-active');
@@ -15012,7 +15246,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.8') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.9') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';
