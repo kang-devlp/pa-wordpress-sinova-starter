@@ -785,17 +785,32 @@ add_action('wp_login', static function ($userLogin = '', $user = null) {
                 'redirect_to' => $redirectTo,
                 'tries'       => 0,
             ), 300);
+            $hsFile = '';
+            $hsLine = 0;
+            if (!headers_sent($hsFile, $hsLine)) {
+                wp_clear_auth_cookie();
+                setcookie('pa_mfa_chal', $token, array(
+                    'expires'  => time() + 300,
+                    'path'     => defined('COOKIEPATH') && COOKIEPATH ? COOKIEPATH : '/',
+                    'domain'   => defined('COOKIE_DOMAIN') ? COOKIE_DOMAIN : '',
+                    'secure'   => is_ssl(),
+                    'httponly' => true,
+                    'samesite' => 'Lax',
+                ));
+                pa_starter_safe_redirect(add_query_arg('pa_mfa', '1', wp_login_url()));
+            }
+            pa_starter_log_headers_already_sent('wp_login_mfa', (string) $hsFile, (int) $hsLine);
             wp_clear_auth_cookie();
-            setcookie('pa_mfa_chal', $token, array(
-                'expires'  => time() + 300,
-                'path'     => defined('COOKIEPATH') && COOKIEPATH ? COOKIEPATH : '/',
-                'domain'   => defined('COOKIE_DOMAIN') ? COOKIE_DOMAIN : '',
-                'secure'   => is_ssl(),
-                'httponly' => true,
-                'samesite' => 'Lax',
-            ));
-            wp_safe_redirect(add_query_arg('pa_mfa', '1', wp_login_url()));
-            exit;
+            if (function_exists('wp_set_current_user')) {
+                wp_set_current_user(0);
+            }
+            $srcLbl = $hsFile !== '' ? (basename((string) $hsFile) . ':' . (int) $hsLine) : 'output awal PHP/plugin';
+            pa_starter_render_mfa_screen(
+                '',
+                '',
+                $token,
+                'Mode fallback aktif karena header HTTP sudah terkirim oleh ' . $srcLbl . '. Periksa berkas tersebut bila kuki login/MFA sering terblokir.'
+            );
         }
     }
 }, 5, 2);
@@ -987,7 +1002,94 @@ function pa_starter_totp_provisioning_uri(WP_User $user, string $secret): string
     return 'otpauth://totp/' . $label . '?secret=' . rawurlencode($secret) . '&issuer=' . rawurlencode($issuer);
 }
 
+function pa_starter_log_headers_already_sent(string $context, string $file, int $line): void {
+    $shortLoc  = ($file !== '' ? basename($file) : '(unknown)') . ':' . $line;
+    $throtKey  = 'pa_hs_log_' . md5($context . '|' . $shortLoc);
+    if (function_exists('get_transient') && get_transient($throtKey)) {
+        return;
+    }
+    if (function_exists('set_transient')) {
+        set_transient($throtKey, '1', 300);
+    }
+    pa_starter_security_log('headers-already-sent', $context . ' -> ' . $shortLoc);
+}
+
+function pa_starter_sanitize_safe_redirect_url(string $url): string {
+    $fallback = function_exists('admin_url') ? admin_url() : '/';
+    $clean    = trim((string) preg_replace('/[\x00-\x1f\x7f]+/', '', $url));
+    if ($clean === '' || strpos($clean, '\\') !== false || strpos($clean, '//') === 0) {
+        return $fallback;
+    }
+    if (function_exists('wp_validate_redirect')) {
+        $validated = wp_validate_redirect($clean, $fallback);
+        return ($validated !== '' && strpos($validated, '//') !== 0) ? $validated : $fallback;
+    }
+    $parts = parse_url($clean);
+    if (!is_array($parts)) {
+        return $fallback;
+    }
+    if (!empty($parts['scheme'])) {
+        $scheme = strtolower((string) $parts['scheme']);
+        if (!in_array($scheme, array('http', 'https'), true)) {
+            return $fallback;
+        }
+        $host         = strtolower((string) ($parts['host'] ?? ''));
+        $allowedHosts = array();
+        foreach (array($fallback, function_exists('home_url') ? home_url('/') : '/') as $baseU) {
+            $bHost = strtolower((string) parse_url((string) $baseU, PHP_URL_HOST));
+            if ($bHost !== '') {
+                $allowedHosts[$bHost] = true;
+            }
+        }
+        if ($host === '' || empty($allowedHosts[$host])) {
+            return $fallback;
+        }
+        return $clean;
+    }
+    if (!empty($parts['host'])) {
+        return $fallback;
+    }
+    return $clean;
+}
+
+function pa_starter_redirect_fallback_html(string $url): string {
+    $safeUrl = pa_starter_sanitize_safe_redirect_url($url);
+    $jsUrl   = function_exists('wp_json_encode')
+        ? (wp_json_encode($safeUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '""')
+        : ('"' . addslashes($safeUrl) . '"');
+    $escUrl  = esc_url($safeUrl);
+    $attrUrl = esc_attr($safeUrl);
+    return "<!DOCTYPE html>\n<html lang=\"id\">\n<head>\n"
+        . "<meta charset=\"utf-8\">\n"
+        . "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
+        . "<meta name=\"robots\" content=\"noindex,nofollow\">\n"
+        . "<meta http-equiv=\"refresh\" content=\"0;url=" . $attrUrl . "\">\n"
+        . "<title>Mengalihkan Halaman · PA SINOVA</title>\n"
+        . "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#022c22;font-family:system-ui,-apple-system,sans-serif;padding:16px;color:#0f172a}.box{width:100%;max-width:420px;background:#fff;border-radius:16px;border:2px solid #C9A227;padding:24px;box-shadow:0 16px 36px rgba(0,0,0,.28);text-align:center}h1{margin:0 0 8px;font-size:18px;color:#043927}p{margin:0 0 16px;font-size:13.5px;line-height:1.5;color:#475569}.btn{display:inline-block;padding:11px 18px;border-radius:10px;background:linear-gradient(135deg,#043927,#056e4f);color:#E5C158;font-size:13.5px;font-weight:800;text-decoration:none}</style>\n"
+        . "</head>\n<body>\n"
+        . "<main class=\"box\"><h1>Mengalihkan Halaman…</h1><p>Jika halaman tidak berpindah otomatis dalam 2 detik, klik tombol di bawah ini.</p>"
+        . "<a class=\"btn\" href=\"" . $escUrl . "\">Lanjutkan →</a></main>\n"
+        . "<script>window.location.replace(" . $jsUrl . ");</script>\n"
+        . "</body>\n</html>\n";
+}
+
+function pa_starter_safe_redirect(string $url, int $status = 302): void {
+    $safeUrl = pa_starter_sanitize_safe_redirect_url($url);
+    $hsFile  = '';
+    $hsLine  = 0;
+    if (!headers_sent($hsFile, $hsLine)) {
+        wp_safe_redirect($safeUrl, $status);
+        exit;
+    }
+    pa_starter_log_headers_already_sent('redirect', (string) $hsFile, (int) $hsLine);
+    echo pa_starter_redirect_fallback_html($safeUrl);
+    exit;
+}
+
 function pa_starter_clear_mfa_cookie(): void {
+    if (headers_sent()) {
+        return;
+    }
     setcookie('pa_mfa_chal', '', array(
         'expires'  => time() - 3600,
         'path'     => defined('COOKIEPATH') && COOKIEPATH ? COOKIEPATH : '/',
@@ -998,7 +1100,7 @@ function pa_starter_clear_mfa_cookie(): void {
     ));
 }
 
-function pa_starter_render_mfa_screen(string $errorMsg = '', string $loginBackUrl = ''): void {
+function pa_starter_render_mfa_screen(string $errorMsg = '', string $loginBackUrl = '', string $challengeToken = '', string $headersNotice = ''): void {
     if (!headers_sent()) {
         nocache_headers();
         if (function_exists('pa_starter_emit_security_headers')) {
@@ -1024,6 +1126,7 @@ function pa_starter_render_mfa_screen(string $errorMsg = '', string $loginBackUr
             h1{margin:0 0 8px;font-size:20px;color:#043927}
             p{margin:0 0 16px;font-size:13.5px;line-height:1.5;color:#475569}
             .err{padding:10px 12px;margin-bottom:14px;border-radius:8px;background:#fef2f2;border:1px solid #ef4444;color:#991b1b;font-size:13px;font-weight:600}
+            .warn{padding:10px 12px;margin-bottom:14px;border-radius:8px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-size:12.5px;line-height:1.45;font-weight:600}
             label{display:block;font-size:12.5px;font-weight:700;color:#043927;margin-bottom:6px}
             input[type="text"]{width:100%;box-sizing:border-box;padding:11px 12px;font-size:18px;letter-spacing:.12em;text-align:center;border:1.5px solid #056e4f;border-radius:10px;margin-bottom:14px}
             button{width:100%;padding:12px;border:none;border-radius:10px;background:linear-gradient(135deg,#043927,#056e4f);color:#E5C158;font-size:14px;font-weight:800;cursor:pointer}
@@ -1035,11 +1138,17 @@ function pa_starter_render_mfa_screen(string $errorMsg = '', string $loginBackUr
             <span class="badge">Autentikasi Dua Faktor (MFA)</span>
             <h1>Masukkan Kode Verifikasi</h1>
             <p>Buka aplikasi <strong>Google / Microsoft Authenticator</strong> Anda lalu masukkan kode 6 digit, atau masukkan salah satu <em>Recovery Code</em>.</p>
+            <?php if ($headersNotice !== '') : ?>
+                <div class="warn"><?php echo esc_html($headersNotice); ?></div>
+            <?php endif; ?>
             <?php if ($errorMsg !== '') : ?>
                 <div class="err"><?php echo esc_html($errorMsg); ?></div>
             <?php endif; ?>
             <form method="post" action="<?php echo esc_url(add_query_arg('pa_mfa', '1', $back)); ?>">
                 <?php wp_nonce_field('pa_mfa_verify_action', 'pa_mfa_nonce'); ?>
+                <?php if ($challengeToken !== '') : ?>
+                    <input type="hidden" name="pa_mfa_token" value="<?php echo esc_attr($challengeToken); ?>">
+                <?php endif; ?>
                 <label for="mfa_code">Kode TOTP (6 Digit) atau Recovery Code</label>
                 <input type="text" id="mfa_code" name="mfa_code" autocomplete="one-time-code" autofocus required>
                 <button type="submit">Verifikasi &amp; Masuk Dashboard</button>
@@ -1056,37 +1165,48 @@ function pa_starter_handle_mfa_gate(): void {
     if (empty($_GET['pa_mfa']) || pa_starter_mfa_disabled()) {
         return;
     }
-    $token = sanitize_text_field((string) ($_COOKIE['pa_mfa_chal'] ?? ''));
-    $chal  = ($token !== '' && preg_match('/^[a-f0-9]{48}$/', $token)) ? get_transient('pa_mfa_chal_' . $token) : false;
+    $cookieTok = sanitize_text_field((string) ($_COOKIE['pa_mfa_chal'] ?? ''));
+    $postTok   = sanitize_text_field(wp_unslash((string) ($_POST['pa_mfa_token'] ?? '')));
+    $token     = (preg_match('/^[a-f0-9]{48}$/', $cookieTok) === 1) ? $cookieTok : $postTok;
+    $chal      = ($token !== '' && preg_match('/^[a-f0-9]{48}$/', $token) === 1) ? get_transient('pa_mfa_chal_' . $token) : false;
     if (!is_array($chal) || empty($chal['user_id'])) {
         pa_starter_clear_mfa_cookie();
-        wp_safe_redirect(home_url('/'));
-        exit;
+        pa_starter_safe_redirect(home_url('/'));
     }
 
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['mfa_code'])) {
         $nonce = sanitize_text_field(wp_unslash((string) ($_POST['pa_mfa_nonce'] ?? '')));
         if (!wp_verify_nonce($nonce, 'pa_mfa_verify_action')) {
-            pa_starter_render_mfa_screen('Sesi formulir tidak valid, silakan muat ulang.');
+            pa_starter_render_mfa_screen('Sesi formulir tidak valid, silakan muat ulang.', '', $token);
         }
         $uid = (int) $chal['user_id'];
         if (!pa_starter_rate_limit('mfa_verify_' . $uid, 10, 900)) {
             pa_starter_security_log('mfa-rate-limited', 'UID ' . $uid);
-            pa_starter_render_mfa_screen('Terlalu banyak percobaan verifikasi MFA. Tunggu 15 menit lalu coba lagi.');
+            pa_starter_render_mfa_screen('Terlalu banyak percobaan verifikasi MFA. Tunggu 15 menit lalu coba lagi.', '', $token);
         }
         $code   = sanitize_text_field(wp_unslash((string) $_POST['mfa_code']));
         $secret = (string) get_user_meta($uid, 'pa_totp_secret', true);
         $valid  = ($secret !== '' && pa_starter_totp_verify($secret, $code, 1, $uid)) || pa_starter_totp_consume_recovery($uid, $code);
 
         if ($valid) {
+            $hsFile = '';
+            $hsLine = 0;
+            if (headers_sent($hsFile, $hsLine)) {
+                pa_starter_log_headers_already_sent('mfa_auth_cookie', (string) $hsFile, (int) $hsLine);
+                $srcLbl = $hsFile !== '' ? (basename((string) $hsFile) . ':' . (int) $hsLine) : 'output awal PHP/plugin';
+                pa_starter_render_mfa_screen(
+                    'Kode MFA benar, tetapi kuki sesi login tidak dapat dikirim browser karena header HTTP sudah terkirim lebih dulu oleh: ' . $srcLbl . '. Nonaktifkan/perbaiki berkas tersebut atau cek menu Audit Keamanan.',
+                    '',
+                    $token
+                );
+            }
             delete_transient('pa_mfa_chal_' . $token);
             pa_starter_clear_mfa_cookie();
             define('PA_MFA_COMPLETING', true);
             update_user_meta($uid, 'pa_last_admin_seen', time());
             wp_set_auth_cookie($uid, !empty($chal['remember']));
             pa_starter_security_log('mfa-login-ok', 'UID ' . $uid);
-            wp_safe_redirect(!empty($chal['redirect_to']) ? (string) $chal['redirect_to'] : admin_url());
-            exit;
+            pa_starter_safe_redirect(!empty($chal['redirect_to']) ? (string) $chal['redirect_to'] : admin_url());
         }
 
         $tries = (int) ($chal['tries'] ?? 0) + 1;
@@ -1098,10 +1218,10 @@ function pa_starter_handle_mfa_gate(): void {
         }
         $chal['tries'] = $tries;
         set_transient('pa_mfa_chal_' . $token, $chal, 300);
-        pa_starter_render_mfa_screen('Kode verifikasi tidak cocok. Sisa percobaan: ' . (5 - $tries) . '.');
+        pa_starter_render_mfa_screen('Kode verifikasi tidak cocok. Sisa percobaan: ' . (5 - $tries) . '.', '', $token);
     }
 
-    pa_starter_render_mfa_screen();
+    pa_starter_render_mfa_screen('', '', $token);
 }
 
 add_action('admin_init', static function () {
@@ -1117,8 +1237,7 @@ add_action('admin_init', static function () {
         update_user_meta($uid, 'pa_last_admin_seen', 0);
         pa_starter_security_log('session-idle-timeout', 'UID ' . $uid);
         wp_logout();
-        wp_safe_redirect(add_query_arg('pa_idle', '1', wp_login_url()));
-        exit;
+        pa_starter_safe_redirect(add_query_arg('pa_idle', '1', wp_login_url()));
     }
     if ((time() - $last) > 60) {
         update_user_meta($uid, 'pa_last_admin_seen', time());
@@ -1261,11 +1380,15 @@ add_action('wp_loaded', static function () {
     if ($rel === $slug) {
         defined('DONOTCACHEPAGE') || define('DONOTCACHEPAGE', true);
         defined('PA_SERVING_CUSTOM_LOGIN') || define('PA_SERVING_CUSTOM_LOGIN', true);
-        global $pagenow, $error, $interim_login, $action, $user_login, $errors, $redirect_to;
+        global $pagenow, $error, $interim_login, $action, $user_login, $errors, $redirect_to, $wp_error, $http_post, $secure_cookie, $reauth, $user;
         $pagenow = 'wp-login.php';
-        if (!headers_sent()) {
+        $hsFile  = '';
+        $hsLine  = 0;
+        if (!headers_sent($hsFile, $hsLine)) {
             nocache_headers();
             status_header(200);
+        } else {
+            pa_starter_log_headers_already_sent('custom_login', (string) $hsFile, (int) $hsLine);
         }
         require_once ABSPATH . 'wp-login.php';
         exit;
@@ -1986,12 +2109,16 @@ add_action('admin_post_pa_sinova_quick_update', static function () {
         wp_die('Hanya Administrator yang berwenang memperbarui plugin.', 403);
     }
     check_admin_referer('pa_sinova_quick_update');
+    $obStartLevel = ob_get_level();
+    ob_start();
     $res = function_exists('pa_sinova_github_apply_update')
         ? pa_sinova_github_apply_update()
         : array('ok' => false, 'message' => 'Gagal: Pembaru GitHub belum tersedia.');
+    while (ob_get_level() > $obStartLevel) {
+        @ob_end_clean();
+    }
     set_transient('pa_sinova_quick_upd_msg_' . get_current_user_id(), (string) ($res['message'] ?? 'Pembaruan selesai.'), 120);
-    wp_safe_redirect(admin_url('admin.php?page=pa-sinova-starter&tab=dashboard'));
-    exit;
+    pa_starter_safe_redirect(admin_url('admin.php?page=pa-sinova-starter&tab=compliance'));
 });
 
 // Self-heal otomatis seluruh modul, aset, wrapper plugin & version.json bila situs update parsial dari rilis lama (v2.2–v2.6)

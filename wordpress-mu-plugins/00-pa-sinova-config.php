@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.2.6
+ * Version: 3.2.7
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.2.6');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261211-1');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.2.7');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261212-1');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -20,7 +20,7 @@ defined('PA_SINOVA_RELEASE_PUBKEYS_B64') || define('PA_SINOVA_RELEASE_PUBKEYS_B6
  * Pemetaan nama generasi bintang berdasarkan nomor versi mayor (Altair / Baham / Canopus / Dubhe).
  */
 function pa_sinova_version_codename(?string $version = null): string {
-    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6')));
+    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.7')));
     if (preg_match('/^\D*(\d+)/', $ver, $m)) {
         $map = array(
             1 => 'Altair',
@@ -37,9 +37,9 @@ function pa_sinova_version_codename(?string $version = null): string {
  * Format label tampilan versi dengan codename generasi (contoh: "v3.1.1 — Canopus"), tanpa mengubah angka versi updater.
  */
 function pa_sinova_format_version_label(?string $version = null, bool $withPrefix = true): string {
-    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6'))), 'vV');
+    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.7'))), 'vV');
     if ($ver === '') {
-        $ver = '3.2.6';
+        $ver = '3.2.7';
     }
     $code = pa_sinova_version_codename($ver);
     $head = ($withPrefix ? 'v' : '') . $ver;
@@ -376,7 +376,7 @@ function pa_sinova_telemetry_should_show_banner(): bool {
     if (get_option('pa_sinova_telemetry_optout_forever', false)) {
         return false;
     }
-    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.6';
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.7';
     $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
     return $dismissedVer !== $curVer;
 }
@@ -434,7 +434,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.6',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.7',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -482,7 +482,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.7'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -753,6 +753,28 @@ function pa_sinova_get_settings(): array {
     );
 
     return $merged;
+}
+
+/**
+ * Mengekstrak hanya API Key ResponsiveVoice (mis. "JPFQle2K") dari input mentah
+ * baik berupa kode kunci langsung, URL lengkap responsivevoice.org, maupun tag <script>.
+ */
+function pa_sinova_extract_responsivevoice_key(string $raw): string {
+    $val = html_entity_decode(trim($raw), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    if ($val === '') {
+        return '';
+    }
+    if ((preg_match('#https?://#i', $val) || strpos($val, '/') !== false || strpos($val, '<') !== false)
+        && stripos($val, 'responsivevoice.org') === false) {
+        return '';
+    }
+    if (preg_match('/[?&]key\s*=\s*([A-Za-z0-9_-]{4,64})/i', $val, $m)) {
+        return $m[1];
+    }
+    if (preg_match('/^[A-Za-z0-9_-]{4,64}$/', $val)) {
+        return $val;
+    }
+    return '';
 }
 
 /**
@@ -1498,7 +1520,7 @@ function pa_sinova_resolve_google_maps_short_url(string $rawUrl): string {
         'google.co.id',
         'www.google.co.id',
     );
-    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.6';
+    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.7';
     for ($hop = 0; $hop < 3; $hop++) {
         $resp = wp_remote_head($cur, array(
             'timeout'     => 5,
@@ -1763,7 +1785,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.7'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -2077,7 +2099,7 @@ function pa_starter_security_headers_map(bool $isPublic = true, ?string $nonce =
     }
 
     $cfgRv = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
-    $rvKey = trim((string) ($cfgRv['responsivevoice_api_key'] ?? ''));
+    $rvKey = pa_sinova_extract_responsivevoice_key((string) ($cfgRv['responsivevoice_api_key'] ?? ''));
     $rvSrc = $rvKey !== '' ? ' https://code.responsivevoice.org' : '';
     $rvCon = $rvKey !== '' ? ' https://code.responsivevoice.org https://texttospeech.responsivevoice.org' : '';
     $rvMed = $rvKey !== '' ? " media-src 'self' https://code.responsivevoice.org https://texttospeech.responsivevoice.org;" : '';
@@ -3556,7 +3578,7 @@ function pa_sinova_default_home_blocks(): array {
         array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('height' => 480)),
         array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Statistik Perkara', 'x' => 8, 'y' => 4, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_sipp_perkara', 'type' => 'sipp_perkara', 'title' => 'Daftar Perkara Terbaru (Live SIPP)', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5)),
-        array('id' => 'blk_inovasi', 'type' => 'inovasi', 'title' => 'Inovasi Layanan Unggulan', 'x' => 1, 'y' => 6, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('count' => 4)),
+        array('id' => 'blk_inovasi', 'type' => 'inovasi', 'title' => 'Inovasi Layanan Unggulan', 'x' => 1, 'y' => 6, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('count' => 12)),
         array('id' => 'blk_welcome', 'type' => 'welcome', 'title' => 'Sambutan Pimpinan & Maklumat', 'x' => 1, 'y' => 7, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_ann', 'type' => 'announcements', 'title' => 'Pengumuman & Panggilan Ghaib', 'x' => 1, 'y' => 8, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5)),
         array('id' => 'blk_news', 'type' => 'news', 'title' => 'Berita Pelayanan & Inovasi Satker', 'x' => 6, 'y' => 8, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('count' => 4)),
@@ -4008,7 +4030,7 @@ function pa_sinova_capture_current_theme_state(string $label = 'Potret Tampilan 
         'label'          => sanitize_text_field($label) ?: 'Potret Tampilan Satker',
         'preset'         => $presetKey,
         'saved_at'       => pa_sinova_format_now_local('d/m/Y H:i'),
-        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6',
+        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.7',
         'visual'         => $visualOut,
         'blocks'         => $blocks,
     );
@@ -4248,7 +4270,7 @@ function pa_sinova_home_layout_presets(): array {
                 array('id' => 'blk_ann', 'type' => 'announcements', 'title' => 'Pengumuman & Panggilan Ghaib', 'x' => 9, 'y' => 4, 'w' => 4, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5)),
                 array('id' => 'blk_articles', 'type' => 'articles', 'title' => 'Pojok Edukasi & Artikel Hukum', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('count' => 6, 'article_layout' => 'tabs', 'fallback_berita' => '0', 'article_cat' => 'artikel,edukasi,opini,tulisan-hukum')),
                 array('id' => 'blk_central', 'type' => 'central_feeds', 'title' => 'Kanal Peradilan Pusat (MA / Badilag / PTA)', 'x' => 1, 'y' => 6, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 3, 'central_style' => 'tabs')),
-                array('id' => 'blk_inovasi', 'type' => 'inovasi', 'title' => 'Inovasi Layanan Unggulan', 'x' => 1, 'y' => 7, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('count' => 4)),
+                array('id' => 'blk_inovasi', 'type' => 'inovasi', 'title' => 'Inovasi Layanan Unggulan', 'x' => 1, 'y' => 7, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('count' => 12)),
                 array('id' => 'blk_welcome', 'type' => 'welcome', 'title' => 'Sambutan Pimpinan & Maklumat', 'x' => 1, 'y' => 8, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
                 array('id' => 'blk_zi', 'type' => 'zi', 'title' => 'Zona Integritas (6 Area)', 'x' => 1, 'y' => 9, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
                 array('id' => 'blk_survey', 'type' => 'survey', 'title' => 'Indeks Kepuasan & Integritas Pelayanan', 'x' => 1, 'y' => 10, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
@@ -4412,11 +4434,16 @@ function pa_sinova_sanitize_home_blocks($rawBlocks, bool $forRead = false): arra
                 $bCfg['ticker_scroll'] = ((string) $rawCfg['ticker_scroll'] === '0' || $rawCfg['ticker_scroll'] === false) ? '0' : '1';
             }
         } else {
+            $maxCount = ($type === 'inovasi') ? 20 : 12;
+            $minCount = ($type === 'inovasi') ? 2 : 1;
             if (isset($rawCfg['count'])) {
-                $bCfg['count'] = max(1, min(12, (int) $rawCfg['count']));
+                $bCfg['count'] = max($minCount, min($maxCount, (int) $rawCfg['count']));
             }
             if (isset($rawCfg['limit'])) {
                 $bCfg['limit'] = max(2, min(25, (int) $rawCfg['limit']));
+            }
+            if ($type === 'inovasi' && !empty($rawCfg['count_custom'])) {
+                $bCfg['count_custom'] = '1';
             }
         }
         if ($type === 'stats') {

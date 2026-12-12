@@ -2081,7 +2081,9 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
     }
 
     if ($type === 'inovasi') {
-        $cnt = !empty($bCfg['count']) ? (int) $bCfg['count'] : (!empty($bCfg['limit']) ? (int) $bCfg['limit'] : 4);
+        $rawCnt = !empty($bCfg['count']) ? (int) $bCfg['count'] : (!empty($bCfg['limit']) ? (int) $bCfg['limit'] : 12);
+        /* Auto-upgrade legacy v3.0-v3.2.6 default count=4 (tanpa count_custom) ke 12 agar inovasi > 4 tampil dalam slider */
+        $cnt = ($rawCnt === 4 && empty($bCfg['count_custom'])) ? 12 : max(2, min(20, $rawCnt));
         return function_exists('pa_portal_render_inovasi_grid') ? pa_portal_render_inovasi_grid($title ?: 'Inovasi Layanan Unggulan', $cnt) : '';
     }
 
@@ -8662,6 +8664,23 @@ html[data-pa-nomotion="1"] #pa-aco-float.pa-aco-is-gif .pa-aco-float-static { di
 .pa-ino-card p { margin: 0; font-size: 12.5px; line-height: 1.5; color: #475569; flex: 1; }
 .pa-ino-link { font-size: 12px; font-weight: 800; color: #056e4f !important; text-decoration: none !important; margin-top: 2px; }
 .pa-ino-link:hover { text-decoration: underline !important; }
+.pa-ino-slider-wrap { position: relative; }
+.pa-inovasi-grid.is-slider { display: flex; flex-wrap: nowrap; gap: 14px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scroll-behavior: smooth; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 4px 2px 10px; box-sizing: border-box; }
+.pa-inovasi-grid.is-slider::-webkit-scrollbar { display: none; }
+.pa-inovasi-grid.is-slider:focus-visible { outline: 2px solid #C9A227; outline-offset: 2px; border-radius: 14px; }
+.pa-inovasi-grid.is-slider .pa-ino-card { flex: 0 0 calc((100% - 42px) / 4); min-width: 0; box-sizing: border-box; scroll-snap-align: start; }
+@media (max-width: 1024px) { .pa-inovasi-grid.is-slider .pa-ino-card { flex: 0 0 calc((100% - 28px) / 3); } }
+@media (max-width: 768px) { .pa-inovasi-grid.is-slider .pa-ino-card { flex: 0 0 calc((100% - 14px) / 2); } }
+@media (max-width: 520px) { .pa-inovasi-grid.is-slider .pa-ino-card { flex: 0 0 84%; } }
+@media (prefers-reduced-motion: reduce) { .pa-inovasi-grid.is-slider { scroll-behavior: auto; } }
+.pa-ino-slider-nav { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.pa-ino-nav-btn { width: 34px; height: 34px; border-radius: 999px; border: 1.5px solid #cbd5e1; background: #ffffff; color: #043927; font-size: 20px; font-weight: 800; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s; }
+.pa-ino-nav-btn:hover:not(:disabled), .pa-ino-nav-btn:focus-visible:not(:disabled) { background: #056e4f; border-color: #056e4f; color: #ffffff; outline: none; }
+.pa-ino-nav-btn:disabled { opacity: 0.38; cursor: default; }
+.pa-ino-dots { display: inline-flex; align-items: center; gap: 6px; }
+.pa-ino-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 999px; background: #cbd5e1; cursor: pointer; transition: width 0.18s ease, background-color 0.18s ease; }
+.pa-ino-dot.is-active { width: 22px; background: #056e4f; }
+.pa-ino-count { font-size: 11.5px; font-weight: 700; color: #64748b; padding: 3px 9px; border-radius: 999px; background: #f1f5f9; border: 1px solid #e2e8f0; }
 
 .pa-sipp-tracker { padding: 18px 20px; border-radius: 16px; background: linear-gradient(135deg, #f4faf7 0%, #ffffff 100%); border: 1.5px solid #d5e6dc; border-left: 5px solid var(--pa-gold, #C9A227); text-align: left; display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; }
 .pa-st-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
@@ -8704,6 +8723,11 @@ html[data-pa-theme="dark"] .pa-st-res-meta span,
 html[data-pa-theme="dark"] .pa-wc-role { color: #cbd5e1; }
 html[data-pa-theme="dark"] .pa-wc-motto { color: #fde68a; }
 html[data-pa-theme="dark"] .pa-st-input { background: #0f1d16; border-color: #355241; color: #f8fafc; }
+html[data-pa-theme="dark"] .pa-ino-nav-btn { background: #14241c; border-color: #2c4c3b; color: #e6f4ee; }
+html[data-pa-theme="dark"] .pa-ino-nav-btn:hover:not(:disabled), html[data-pa-theme="dark"] .pa-ino-nav-btn:focus-visible:not(:disabled) { background: #C9A227; border-color: #C9A227; color: #022c22; }
+html[data-pa-theme="dark"] .pa-ino-dot { background: #355241; }
+html[data-pa-theme="dark"] .pa-ino-dot.is-active { background: #E5C158; }
+html[data-pa-theme="dark"] .pa-ino-count { background: #14241c; border-color: #2c4c3b; color: #cbd5e1; }
 
 /* Pencarian Terpadu (Modal Ctrl+K + Full-Site Submit) */
 .pa-cmdk-head-ico { width: 17px; height: 17px; color: #E5C158; flex-shrink: 0; }
@@ -11440,7 +11464,7 @@ html[data-pa-theme="dark"] .pa-promo-body p { color: #cbd5e1; }
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.6') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.7') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -11911,7 +11935,9 @@ if ($showPopupNow) :
     </div>
 </dialog>
 <?php endif;
-$rvKeyOpt = trim((string) ($cfg['responsivevoice_api_key'] ?? ''));
+$rvKeyOpt = function_exists('pa_sinova_extract_responsivevoice_key')
+    ? pa_sinova_extract_responsivevoice_key((string) ($cfg['responsivevoice_api_key'] ?? ''))
+    : trim((string) ($cfg['responsivevoice_api_key'] ?? ''));
 if ($rvKeyOpt !== '') :
     $rvSrc = 'https://code.responsivevoice.org/responsivevoice.js?key=' . rawurlencode($rvKeyOpt);
 ?>
@@ -14628,6 +14654,119 @@ if ($rvKeyOpt !== '') :
         });
     });
 
+    safeInit(function initPaInovasiSliders(){
+        document.querySelectorAll('[data-pa-ino-slider]').forEach(function(wrap){
+            var track = wrap.querySelector('[data-ino-track]');
+            var prevBtn = wrap.querySelector('[data-ino-prev]');
+            var nextBtn = wrap.querySelector('[data-ino-next]');
+            var dotsBox = wrap.querySelector('[data-ino-dots]');
+            if(!track) return;
+
+            var scrollTick = 0;
+            var resizeTick = 0;
+            function prefersReduced(){
+                return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            }
+            function scrollToX(x){
+                var maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+                var clamped = Math.max(0, Math.min(maxScroll, x));
+                if(typeof track.scrollTo === 'function'){
+                    track.scrollTo({ left: clamped, behavior: prefersReduced() ? 'auto' : 'smooth' });
+                } else {
+                    track.scrollLeft = clamped;
+                }
+            }
+            function stepAmount(){
+                var firstCard = track.querySelector('.pa-ino-card');
+                if(!firstCard) return Math.max(220, Math.round(track.clientWidth * 0.85));
+                var cardW = firstCard.getBoundingClientRect().width + 14;
+                if(cardW < 40) return Math.max(220, Math.round(track.clientWidth * 0.85));
+                var perView = Math.max(1, Math.floor((track.clientWidth + 14) / cardW));
+                return Math.max(cardW, perView * cardW);
+            }
+            function pageCount(){
+                var vw = Math.max(1, track.clientWidth);
+                if(track.scrollWidth <= vw + 6) return 1;
+                return Math.max(2, Math.ceil((track.scrollWidth - 4) / vw));
+            }
+            function buildDots(){
+                if(!dotsBox) return;
+                while(dotsBox.firstChild) dotsBox.removeChild(dotsBox.firstChild);
+                var pages = pageCount();
+                if(pages <= 1) return;
+                for(var i = 0; i < pages; i++){
+                    (function(idx){
+                        var dot = document.createElement('button');
+                        dot.type = 'button';
+                        dot.className = 'pa-ino-dot' + (idx === 0 ? ' is-active' : '');
+                        dot.setAttribute('aria-label', 'Halaman inovasi ' + (idx + 1));
+                        dot.addEventListener('click', function(){
+                            var maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+                            var target = (idx >= pages - 1) ? maxScroll : Math.round((maxScroll / Math.max(1, pages - 1)) * idx);
+                            scrollToX(target);
+                        });
+                        dotsBox.appendChild(dot);
+                    })(i);
+                }
+            }
+            function syncControls(){
+                var maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+                var sl = track.scrollLeft;
+                if(prevBtn) prevBtn.disabled = (sl <= 4);
+                if(nextBtn) nextBtn.disabled = (maxScroll <= 4 || sl >= maxScroll - 4);
+                if(dotsBox){
+                    var dots = dotsBox.querySelectorAll('.pa-ino-dot');
+                    var activeIdx = 0;
+                    if(dots.length > 1 && maxScroll > 4){
+                        activeIdx = Math.min(dots.length - 1, Math.max(0, Math.round((sl / maxScroll) * (dots.length - 1))));
+                    }
+                    dots.forEach(function(d, idx){
+                        var on = (idx === activeIdx);
+                        d.classList.toggle('is-active', on);
+                        d.setAttribute('aria-current', on ? 'true' : 'false');
+                    });
+                }
+            }
+
+            if(prevBtn){
+                prevBtn.addEventListener('click', function(){
+                    scrollToX(track.scrollLeft - stepAmount());
+                });
+            }
+            if(nextBtn){
+                nextBtn.addEventListener('click', function(){
+                    scrollToX(track.scrollLeft + stepAmount());
+                });
+            }
+            track.addEventListener('keydown', function(e){
+                if(e.key === 'ArrowRight'){
+                    e.preventDefault();
+                    scrollToX(track.scrollLeft + stepAmount());
+                } else if(e.key === 'ArrowLeft'){
+                    e.preventDefault();
+                    scrollToX(track.scrollLeft - stepAmount());
+                }
+            });
+            track.addEventListener('scroll', function(){
+                if(scrollTick) return;
+                scrollTick = requestAnimationFrame(function(){
+                    scrollTick = 0;
+                    syncControls();
+                });
+            }, { passive: true });
+            window.addEventListener('resize', function(){
+                if(resizeTick) clearTimeout(resizeTick);
+                resizeTick = setTimeout(function(){
+                    buildDots();
+                    syncControls();
+                }, 120);
+            });
+
+            buildDots();
+            syncControls();
+        });
+    });
+
     safeInit(function initPaAcoChannels(){
         document.querySelectorAll('.pa-aco-panel').forEach(function(panel){
             var stage = panel.querySelector('.pa-aco-stage');
@@ -14782,7 +14921,7 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.6') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.7') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';

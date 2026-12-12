@@ -931,4 +931,210 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString("in_array(\$navIn, array('classic', 'ma_centered', 'clean_flat'), true)", $admSrc);
         $this->assertStringContainsString('value="clean_flat"', $admSrc);
     }
+
+    public function testDataOperasionalFormToolVisibilityAndMeta1Picker(): void {
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+
+        $this->assertStringContainsString('.pa-rec-inline-tools[hidden],#pa-ghaib-attachment[hidden],#pa-ghaib-attach-note[hidden],#pa-rec-img-picker[hidden],#pa-rec-m1-img-picker[hidden]{display:none !important}', $admSrc);
+        $this->assertStringContainsString('id="pa-rec-meta-1"', $admSrc);
+        $this->assertStringContainsString('id="pa-rec-m1-img-picker"', $admSrc);
+        $this->assertStringContainsString('data-target="pa-rec-meta-1" data-library-type="image"', $admSrc);
+        $this->assertStringContainsString('id="pa-ghaib-attachment" class="pa-rec-inline-tools"', $admSrc);
+        $this->assertStringContainsString('id="pa-rec-img-picker" class="pa-rec-inline-tools"', $admSrc);
+        $this->assertStringNotContainsString('id="pa-ghaib-attachment" <?php echo $formRecType !== \'ghaib\' ? \'hidden\' : \'\'; ?> style="display:inline-flex', $admSrc);
+        $this->assertStringNotContainsString('id="pa-rec-img-picker" <?php echo !in_array($formRecType, array(\'inovasi\', \'video\'), true) ? \'hidden\' : \'\'; ?> style="display:inline-flex', $admSrc);
+        $this->assertStringContainsString("m1ImgPick.hidden = !(sel.value === 'ucapan' || sel.value === 'slider')", $admSrc);
+    }
+
+    public function testInovasiLimitUpgradeAndConditionalSlider(): void {
+        $defaults = pa_sinova_default_home_blocks();
+        $found    = null;
+        foreach ($defaults as $blk) {
+            if (($blk['id'] ?? '') === 'blk_inovasi') {
+                $found = $blk;
+                break;
+            }
+        }
+        $this->assertTrue(is_array($found));
+        $this->assertSame(12, (int) ($found['config']['count'] ?? 0));
+
+        $san = pa_sinova_sanitize_home_blocks(array(
+            array(
+                'id'     => 'blk_inovasi',
+                'type'   => 'inovasi',
+                'title'  => 'Inovasi Satker',
+                'x'      => 1,
+                'y'      => 1,
+                'w'      => 12,
+                'h'      => 1,
+                'config' => array('count' => 20, 'count_custom' => '1'),
+            ),
+            array(
+                'id'     => 'blk_inovasi_cap',
+                'type'   => 'inovasi',
+                'title'  => 'Inovasi Cap',
+                'x'      => 1,
+                'y'      => 2,
+                'w'      => 12,
+                'h'      => 1,
+                'config' => array('count' => 99),
+            ),
+        ));
+        $this->assertSame(20, (int) ($san[0]['config']['count'] ?? 0));
+        $this->assertSame('1', (string) ($san[0]['config']['count_custom'] ?? ''));
+        $this->assertSame(20, (int) ($san[1]['config']['count'] ?? 0));
+        $this->assertFalse(isset($san[1]['config']['count_custom']));
+
+        if (!function_exists('pa_portal_render_inovasi_grid')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+        if (!defined('ARRAY_A')) {
+            define('ARRAY_A', 'ARRAY_A');
+        }
+
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+
+        // 1. <= 4 items must stay a normal 1-row grid (no slider chrome)
+        $GLOBALS['wpdb'] = new class {
+            public string $prefix = 'wp_';
+            public function get_var($q) { return 'wp_pa_portal_records'; }
+            public function get_results($q) {
+                return array(
+                    array('title' => 'Inovasi 1', 'subtitle' => 'Desc 1', 'category' => 'PTSP', 'meta_json' => '{"app_url":"https://pa-satker.go.id/1"}'),
+                    array('title' => 'Inovasi 2', 'subtitle' => 'Desc 2', 'category' => 'PTSP', 'meta_json' => '{"app_url":"https://pa-satker.go.id/2"}'),
+                    array('title' => 'Inovasi 3', 'subtitle' => 'Desc 3', 'category' => 'PTSP', 'meta_json' => '{"app_url":"https://pa-satker.go.id/3"}'),
+                    array('title' => 'Inovasi 4', 'subtitle' => 'Desc 4', 'category' => 'PTSP', 'meta_json' => '{"app_url":"https://pa-satker.go.id/4"}'),
+                );
+            }
+            public function get_row($q) { return null; }
+            public function query($q) { return true; }
+            public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+            public function prepare($q, ...$a) { return $q; }
+        };
+        $GLOBALS['pa_test_options']['pa_portal_records_db_ver'] = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+        $gridHtml = pa_portal_render_inovasi_grid('Inovasi Layanan Unggulan', 12);
+        $this->assertStringContainsString('pa-inovasi-grid', $gridHtml);
+        $this->assertStringNotContainsString('is-slider', $gridHtml);
+        $this->assertStringNotContainsString('data-pa-ino-slider', $gridHtml);
+        $this->assertStringNotContainsString('data-ino-prev', $gridHtml);
+
+        // 2. >= 5 items must activate the 1-row horizontal slider
+        $GLOBALS['wpdb'] = new class {
+            public string $prefix = 'wp_';
+            public function get_var($q) { return 'wp_pa_portal_records'; }
+            public function get_results($q) {
+                $out = array();
+                for ($i = 1; $i <= 5; $i++) {
+                    $out[] = array(
+                        'title'     => 'Inovasi ' . $i,
+                        'subtitle'  => 'Desc ' . $i,
+                        'category'  => 'Layanan',
+                        'meta_json' => '{"app_url":"https://pa-satker.go.id/' . $i . '"}',
+                    );
+                }
+                return $out;
+            }
+            public function get_row($q) { return null; }
+            public function query($q) { return true; }
+            public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+            public function prepare($q, ...$a) { return $q; }
+        };
+        $sliderHtml = pa_portal_render_inovasi_grid('Inovasi Layanan Unggulan', 12);
+
+        $GLOBALS['pa_test_options'] = $prevOpts;
+        $GLOBALS['wpdb']            = $prevWpdb;
+
+        $this->assertStringContainsString('pa-inovasi-grid is-slider', $sliderHtml);
+        $this->assertStringContainsString('data-pa-ino-slider', $sliderHtml);
+        $this->assertStringContainsString('data-ino-track', $sliderHtml);
+        $this->assertStringContainsString('data-ino-prev', $sliderHtml);
+        $this->assertStringContainsString('data-ino-next', $sliderHtml);
+        $this->assertStringContainsString('data-ino-dots', $sliderHtml);
+        $this->assertStringContainsString('5 Inovasi', $sliderHtml);
+        $this->assertStringContainsString('Inovasi 5', $sliderHtml);
+
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString('.pa-inovasi-grid.is-slider', $uiSrc);
+        $this->assertStringContainsString('initPaInovasiSliders', $uiSrc);
+        $this->assertStringContainsString("(\$rawCnt === 4 && empty(\$bCfg['count_custom'])) ? 12", $uiSrc);
+    }
+
+    public function testResponsiveVoiceKeyAutoExtractorAndCsp(): void {
+        $this->assertSame('JPFQle2K', pa_sinova_extract_responsivevoice_key('JPFQle2K'));
+        $this->assertSame('JPFQle2K', pa_sinova_extract_responsivevoice_key('https://code.responsivevoice.org/responsivevoice.js?key=JPFQle2K'));
+        $this->assertSame('JPFQle2K', pa_sinova_extract_responsivevoice_key(' https://code.responsivevoice.org/responsivevoice.js?key= JPFQle2K '));
+        $this->assertSame('JPFQle2K', pa_sinova_extract_responsivevoice_key('<script src="https://code.responsivevoice.org/responsivevoice.js?key=JPFQle2K"></script>'));
+        $this->assertSame('', pa_sinova_extract_responsivevoice_key('https://evil.example/a.js?key=FAKE1234'));
+        $this->assertSame('', pa_sinova_extract_responsivevoice_key('//evil.example/a.js?key=FAKE1234'));
+        $this->assertSame('', pa_sinova_extract_responsivevoice_key('<script>alert(1)</script>'));
+        $this->assertSame('', pa_sinova_extract_responsivevoice_key(''));
+
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+
+        update_option('pa_sinova_starter_settings', array(
+            'csp_mode'                => 'strict',
+            'responsivevoice_api_key' => 'https://code.responsivevoice.org/responsivevoice.js?key=JPFQle2K',
+        ));
+        $GLOBALS['pa_sinova_settings_memo'] = null;
+        $hdrValid = pa_starter_security_headers_map(true, 'TESTNONCE123');
+        $this->assertStringContainsString('https://code.responsivevoice.org', $hdrValid['Content-Security-Policy'] ?? '');
+
+        update_option('pa_sinova_starter_settings', array(
+            'csp_mode'                => 'strict',
+            'responsivevoice_api_key' => 'https://evil.example/a.js?key=FAKE1234',
+        ));
+        $GLOBALS['pa_sinova_settings_memo'] = null;
+        $hdrInvalid = pa_starter_security_headers_map(true, 'TESTNONCE123');
+        $this->assertStringNotContainsString('responsivevoice.org', $hdrInvalid['Content-Security-Policy'] ?? '');
+
+        $GLOBALS['pa_test_options']        = $prevOpts;
+        $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringContainsString('pa_sinova_extract_responsivevoice_key', $admSrc);
+        $this->assertStringContainsString('Contoh: JPFQle2K', $admSrc);
+    }
+
+    public function testAntiBlankRedirectAndMfaHeadersSentHardening(): void {
+        if (!function_exists('pa_starter_safe_redirect')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-security-hardening.php';
+        }
+
+        $this->assertSame(
+            '/wp-admin/admin.php?page=pa-sinova-starter&tab=compliance',
+            pa_starter_sanitize_safe_redirect_url('/wp-admin/admin.php?page=pa-sinova-starter&tab=compliance')
+        );
+        $this->assertSame(
+            'https://pa-satker.go.id/wp-admin/',
+            pa_starter_sanitize_safe_redirect_url('https://pa-satker.go.id/wp-admin/')
+        );
+        $this->assertSame(
+            admin_url(),
+            pa_starter_sanitize_safe_redirect_url('https://evil.example/phish')
+        );
+        $this->assertSame(
+            admin_url(),
+            pa_starter_sanitize_safe_redirect_url('//evil.example/phish')
+        );
+        $this->assertSame(
+            admin_url(),
+            pa_starter_sanitize_safe_redirect_url('javascript:alert(1)')
+        );
+
+        $fallbackHtml = pa_starter_redirect_fallback_html('/wp-admin/admin.php?page=pa-sinova-starter&tab=compliance');
+        $this->assertStringContainsString('<meta http-equiv="refresh"', $fallbackHtml);
+        $this->assertStringContainsString('window.location.replace(', $fallbackHtml);
+        $this->assertStringContainsString('Lanjutkan →', $fallbackHtml);
+
+        $secSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-security-hardening.php');
+        $this->assertStringContainsString('function pa_starter_safe_redirect(', $secSrc);
+        $this->assertStringContainsString('name="pa_mfa_token"', $secSrc);
+        $this->assertStringContainsString('wp_set_current_user(0)', $secSrc);
+        $this->assertStringContainsString("pa_starter_security_log('headers-already-sent'", $secSrc);
+        $this->assertStringContainsString("admin_url('admin.php?page=pa-sinova-starter&tab=compliance')", $secSrc);
+        $this->assertStringContainsString('ob_get_level()', $secSrc);
+        $this->assertStringContainsString("pa_starter_clear_mfa_cookie(): void {\n    if (headers_sent()) {", $secSrc);
+    }
 }

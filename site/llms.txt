@@ -3,7 +3,7 @@
 > Plugin & templat website WordPress kolaboratif (gratis & sumber terbuka, Lisensi MIT) untuk satuan kerja Pengadilan Agama di Indonesia, diselaraskan dengan standar penilaian aplikasi SINOVA Ditjen Badilag (SK Dirjen Badilag 2722/2026) dan SK KMA 2-144/2022.
 
 ## Rilis Aktif
-- Versi: v3.2.6 — Canopus (build 20261211-1)
+- Versi: v3.2.7 — Canopus (build 20261212-1)
 - Fitur Utama: 5 Paket Tampilan (Opsi A Altair, Opsi B Baham, Opsi C Canopus, Opsi D Sirius berheader putih adaptif Dark Mode, & Opsi E Custom Satker), Statistik & Grafik Perkara (SIPP Web / Rekap Excel / Iframe), Folder Explorer ZI & DIPA, Bagan Struktur & Statistik Pegawai SIMTEPA tahan gangguan, serta Hardening Keamanan & Integritas v3.2.2 (Ed25519 Fail-Closed, Strict CSP anti-nonce-reuse, Visual Builder Anti-XSS, HMAC Replay/Rate-Limit, FIM & MFA Recovery).
 - Unduh Plugin Siap Pakai (.zip): https://github.com/kang-devlp/pa-wordpress-sinova-starter/raw/main/dist/pa-sinova-starter.zip
 - Repositori Resmi: https://github.com/kang-devlp/pa-wordpress-sinova-starter

@@ -163,7 +163,7 @@ function pa_portal_ssrf_safe_post(string $url, array $postBody = array(), array 
         'redirection'         => 0,
         'sslverify'           => true,
         'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.6'),
+        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.7'),
         'body'                => $postBody,
     );
     if (!empty($headers)) {
@@ -4181,8 +4181,8 @@ add_shortcode('pa_kpi_bar', static function ($atts = array()) {
 });
 
 // Blok Khusus Inovasi Layanan Satker
-function pa_portal_render_inovasi_grid(string $title = 'Inovasi Layanan Satker', int $limit = 6): string {
-    $limit    = max(2, min(12, $limit));
+function pa_portal_render_inovasi_grid(string $title = 'Inovasi Layanan Satker', int $limit = 12): string {
+    $limit    = max(2, min(20, $limit));
     $rows     = pa_portal_get_records('inovasi', $limit);
     $isSample = empty($rows);
     $adminTip = function_exists('pa_sinova_frontend_admin_tip')
@@ -4224,12 +4224,17 @@ function pa_portal_render_inovasi_grid(string $title = 'Inovasi Layanan Satker',
             ),
         );
     }
+    $rowCount = count($rows);
+    $isSlider = ($rowCount > 4);
     ob_start();
     ?>
     <section class="pa-section-block pa-inovasi-sec pa-hg-flush" aria-label="<?php echo esc_attr($title ?: 'Inovasi Layanan Satker'); ?>">
         <h2 class="pa-starter-heading"><?php echo esc_html(strtoupper($title ?: 'INOVASI LAYANAN SATKER')); ?> <span class="pa-hint-i" aria-hidden="true">i</span><?php echo $adminTip; ?></h2>
         <p class="pa-starter-sub">Inovasi Layanan Digital, Prioritas Rentan, &amp; Ciri Khas Pelayanan Satuan Kerja</p>
-        <div class="pa-inovasi-grid">
+        <?php if ($isSlider) : ?>
+        <div class="pa-ino-slider-wrap" data-pa-ino-slider>
+        <?php endif; ?>
+        <div class="pa-inovasi-grid<?php echo $isSlider ? ' is-slider' : ''; ?>"<?php echo $isSlider ? ' data-ino-track tabindex="0" role="region" aria-label="' . esc_attr($title ?: 'Inovasi Layanan Satker') . '"' : ''; ?>>
             <?php foreach ($rows as $r) :
                 $m      = json_decode((string) ($r['meta_json'] ?? ''), true);
                 $m      = is_array($m) ? $m : array();
@@ -4258,12 +4263,21 @@ function pa_portal_render_inovasi_grid(string $title = 'Inovasi Layanan Satker',
                 </article>
             <?php endforeach; ?>
         </div>
+        <?php if ($isSlider) : ?>
+            <div class="pa-ino-slider-nav" aria-label="Navigasi slider inovasi">
+                <button type="button" class="pa-ino-nav-btn" data-ino-prev aria-label="Inovasi sebelumnya" disabled><span aria-hidden="true">&#8249;</span></button>
+                <div class="pa-ino-dots" data-ino-dots role="group" aria-label="Halaman inovasi"></div>
+                <button type="button" class="pa-ino-nav-btn" data-ino-next aria-label="Inovasi berikutnya"><span aria-hidden="true">&#8250;</span></button>
+                <span class="pa-ino-count" data-ino-count><?php echo esc_html((string) $rowCount); ?> Inovasi</span>
+            </div>
+        </div>
+        <?php endif; ?>
     </section>
     <?php
     return (string) ob_get_clean();
 }
 add_shortcode('pa_inovasi_satker', static function ($atts = array()) {
-    $a = shortcode_atts(array('title' => 'Inovasi Layanan Satker', 'limit' => 6), $atts, 'pa_inovasi_satker');
+    $a = shortcode_atts(array('title' => 'Inovasi Layanan Satker', 'limit' => 12), $atts, 'pa_inovasi_satker');
     return pa_portal_render_inovasi_grid((string) $a['title'], (int) $a['limit']);
 });
 

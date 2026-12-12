@@ -8,8 +8,26 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.2.6`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Kanal CCTV ACO Opsional (Facade Click-to-Load), 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Recovery |
+| **`v3.0 – v3.2.7`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Kanal CCTV ACO Opsional (Facade Click-to-Load), Slider 1-Baris Inovasi Layanan (>4 item, maks. 20), 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Anti-Blank Fallback |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.2.7] — Canopus (`build 20261212-1`) · Slider Inovasi (>4 Item), ResponsiveVoice Auto-Key, Form Picker & Anti-Blank MFA/Update
+
+### Diperbaiki & Ditambahkan
+- **Inovasi Layanan Unggulan: Batas 12–20 Item & Slider 1 Baris Otomatis (`00-pa-sinova-config.php`, `pa-official-feeds-and-data.php`, `pa-ui-performance-a11y.php`, `admin/pa-sinova-hub-admin.php`):**
+  - Menaikkan batas bawaan blok `blk_inovasi` dari `4` menjadi `12` (dan mendukung hingga `20` item di Editor Grid Beranda serta shortcode `[pa_inovasi_satker]`), disertai upgrade otomatis konfigurasi lama `count = 4` (tanpa pengaturan kustom eksplisit) agar inovasi ke-5 dst. langsung tampil di beranda.
+  - Saat inovasi berjumlah `<= 4`, tampilan tetap grid 1 baris biasa; saat berjumlah `>= 5`, kartu otomatis berubah menjadi **slider/carousel horizontal 1 baris** (`scroll-snap-type: x mandatory`) dengan tombol panah kiri/kanan (`‹`/`›`), indikator halaman (dot), navigasi keyboard/sentuh, dan dukungan Dark Mode sehingga tidak menambah baris ke bawah.
+- **Perbaikan Visibilitas Tombol Form Data Operasional & Picker Foto Ucapan (`admin/pa-sinova-hub-admin.php`):**
+  - Menghapus `style="display:inline-flex"` inline pada `#pa-ghaib-attachment` dan `#pa-rec-img-picker` yang sebelumnya menimpa atribut HTML `[hidden]` (sehingga tombol *Pilih PDF / Cek Link / Pilih Gambar* sempat tampil nyasar pada kolom *Pengirim* milik *Ucapan & Belasungkawa* atau jenis data lain).
+  - Menambahkan tombol **Pilih Gambar** (Media Library) pada kolom `rec_meta_1` (`#pa-rec-m1-img-picker`) khusus untuk **Ucapan & Belasungkawa** (*URL Foto / Poster*) serta **Slider Beranda** (*URL Gambar Slide*).
+- **ResponsiveVoice API Key Auto-Extractor & Panduan Contoh (`00-pa-sinova-config.php`, `pa-ui-performance-a11y.php`, `admin/pa-sinova-hub-admin.php`):**
+  - Menambahkan helper `pa_sinova_extract_responsivevoice_key()` yang mengekstrak kode kunci secara otomatis saat admin menempelkan kode key saja (`JPFQle2K`), URL penuh (`https://code.responsivevoice.org/responsivevoice.js?key=JPFQle2K`), maupun tag `<script>` lengkap (termasuk menolak URL/domain asing di luar `responsivevoice.org`), serta memperbarui placeholder dan tooltip `(i)` dengan contoh nyata.
+- **Anti-Blank White Screen MFA & Pembaruan 1-Klik + Diagnostik `Headers Already Sent` (`pa-security-hardening.php`):**
+  - Menambahkan `pa_starter_safe_redirect()` (mengirim redirect HTTP normal bila header belum terkirim, dan fallback halaman HTML `<meta http-equiv="refresh">` + tombol **Lanjutkan →** bila ada plugin/berkas pihak ketiga yang telanjur mencetak output ke browser) sehingga proses MFA maupun `admin-post.php?action=pa_sinova_quick_update` tidak pernah berhenti di layar putih kosong.
+  - Memperkuat alur MFA TOTP: saat `headers_sent()` terjadi pada hook `wp_login`, layar verifikasi MFA tetap dirender langsung dengan penanda `pa_mfa_token` tersembunyi + sinkronisasi `wp_set_current_user(0)` sehingga tantangan TOTP tidak terlewati/hilang, dan menambahkan log event `headers-already-sent` (*nama file:baris*) di **SINOVA Hub → Keamanan & Login** untuk melacak plugin/berkas penyebab error *"Kuki diblok akibat kendala yang tak terduga"*.
+  - Memperbaiki target redirect `admin_post_pa_sinova_quick_update` ke tab yang valid (`tab=compliance`) dengan penjaga output buffering (`ob_start()`).
 
 ---
 

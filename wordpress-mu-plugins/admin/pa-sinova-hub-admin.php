@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.2.6
+ * Version: 3.2.7
  */
 
 defined('ABSPATH') || exit;
@@ -978,7 +978,16 @@ function pa_sinova_render_admin_page(): void {
                 if ($tsErr !== '') {
                     $notice = $tsErr;
                 } else {
-                    $rvKey = trim(sanitize_text_field(wp_unslash((string) ($_POST['responsivevoice_api_key'] ?? ($cur['responsivevoice_api_key'] ?? '')))));
+                    $rvRaw = trim((string) wp_unslash((string) ($_POST['responsivevoice_api_key'] ?? ($cur['responsivevoice_api_key'] ?? ''))));
+                    $rvKey = function_exists('pa_sinova_extract_responsivevoice_key')
+                        ? pa_sinova_extract_responsivevoice_key($rvRaw)
+                        : trim(sanitize_text_field($rvRaw));
+                    $rvNote = '';
+                    if ($rvRaw !== '' && $rvKey !== '' && $rvRaw !== $rvKey) {
+                        $rvNote = ' API Key ResponsiveVoice otomatis diekstrak menjadi kode kunci (' . $rvKey . ').';
+                    } elseif ($rvRaw !== '' && $rvKey === '') {
+                        $rvNote = ' Catatan: Format ResponsiveVoice API Key tidak dikenali dan dikosongkan.';
+                    }
                     $rawS  = get_option('pa_sinova_starter_settings', array());
                     if (!is_array($rawS)) {
                         $rawS = array();
@@ -1000,7 +1009,8 @@ function pa_sinova_render_admin_page(): void {
                     pa_sinova_purge_html_cache_files();
                     $notice = 'Pengaturan Lanjutan IT (Mode CSP, Kunci HMAC API, Cloudflare Turnstile & URL Login Kustom) berhasil disimpan.'
                         . ($genKey ? ' Kunci HMAC baru berhasil digenerate!' : '')
-                        . ($tsClear ? ' Cloudflare Turnstile dinonaktifkan (kembali ke CAPTCHA offline).' : '');
+                        . ($tsClear ? ' Cloudflare Turnstile dinonaktifkan (kembali ke CAPTCHA offline).' : '')
+                        . $rvNote;
                 }
             }
         } elseif ($action === 'save_home_layout' && $requireAdmin()) {
@@ -3245,6 +3255,8 @@ function pa_sinova_render_admin_page(): void {
         .pa-slot-qhead{font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#123d30;margin-bottom:7px;display:flex;align-items:center;gap:6px}
         .pa-slot-card.is-cur-month{border-color:#ff9900;border-style:solid;background:#fffbeb}
         .pa-slot-card.is-future{opacity:.72;background:#f8fafc}
+        .pa-rec-inline-tools{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+        .pa-rec-inline-tools[hidden],#pa-ghaib-attachment[hidden],#pa-ghaib-attach-note[hidden],#pa-rec-img-picker[hidden],#pa-rec-m1-img-picker[hidden]{display:none !important}
 
         /* SINOVA Hub Appearance Switcher: Light/Dark Toggle + 5 Modern Themes (v3.2.6) */
         .pa-hub-appearance{display:inline-flex;align-items:center;gap:4px;padding:3px;border-radius:999px;background:#eef3ef;border:1px solid #cbd5e1;position:relative}
@@ -3916,12 +3928,11 @@ function pa_sinova_render_admin_page(): void {
                         <div class="pa-ver-hover-card" role="tooltip" aria-label="Ringkasan pembaruan versi">
                             <div class="pa-ver-hover-head">Baru di <?php echo esc_html(pa_sinova_format_version_label(PA_SINOVA_STARTER_VERSION)); ?></div>
                             <ul class="pa-ver-hover-list">
-                                <li>• Kanal CCTV ACO Badilag Opsional (Click-to-Load)</li>
-                                <li>• 5 Tema Modern + Mode Gelap SINOVA Hub Admin</li>
-                                <li>• Perbaikan Thumbnail YouTube di Sorotan Medsos</li>
-                                <li>• Reset Spasi Beranda Tema Blok &amp; Ikon Inovasi</li>
-                                <li>• Pilih Gambar Media Library di Inovasi &amp; Video</li>
-                                <li>• Mega Menu Split-Pane &amp; Frontend Bebas Hint</li>
+                                <li>• Inovasi Layanan 1-Baris Slider Otomatis (&gt; 4 Kartu, Maks. 20)</li>
+                                <li>• Tombol Pilih Gambar Foto/Poster Ucapan &amp; Slider + Perbaikan Form</li>
+                                <li>• Ekstraksi Otomatis API Key ResponsiveVoice (Kode / URL / Script)</li>
+                                <li>• Anti Blank Putih MFA &amp; Pembaruan 1-Klik + Log Headers Already Sent</li>
+                                <li>• Kanal CCTV ACO Badilag Opsional &amp; 5 Tema SINOVA Hub</li>
                             </ul>
                             <div class="pa-ver-hover-foot">
                                 <a href="<?php echo esc_url($ghCommitsUrl); ?>" target="_blank" rel="noopener noreferrer">Detail di GitHub ↗</a>
@@ -6925,18 +6936,28 @@ function pa_sinova_render_admin_page(): void {
                                     <option value="Radius Khusus"></option>
                                 </datalist>
                             </td></tr>
-                            <tr><th id="pa-lbl-m1">Meta 1</th><td><input type="text" name="rec_meta_1" class="regular-text" aria-labelledby="pa-lbl-m1" value="<?php echo esc_attr($formRecM1); ?>"></td></tr>
+                            <tr><th id="pa-lbl-m1">Meta 1</th><td>
+                                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                                    <input type="text" id="pa-rec-meta-1" name="rec_meta_1" class="regular-text" style="flex:1;min-width:190px;" aria-labelledby="pa-lbl-m1" value="<?php echo esc_attr($formRecM1); ?>">
+                                    <span id="pa-rec-m1-img-picker" class="pa-rec-inline-tools"<?php echo !in_array($formRecType, array('ucapan', 'slider'), true) ? ' hidden' : ''; ?>>
+                                        <?php if (current_user_can('upload_files')) : ?>
+                                            <button type="button" class="button pa-btn-lite pa-media-pick-btn" data-target="pa-rec-meta-1" data-library-type="image">🖼 Pilih Gambar</button>
+                                        <?php endif; ?>
+                                        <span><?php echo pa_sinova_info_tip('Opsional. Pilih foto, poster, atau gambar slide dari Media WordPress (PNG/JPG/WebP) atau tempel URL HTTPS langsung.', 'Info Gambar / Poster'); ?></span>
+                                    </span>
+                                </div>
+                            </td></tr>
                             <tr><th id="pa-lbl-m2">Meta 2</th><td>
                                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                                    <input type="text" id="pa-rec-meta-2" name="rec_meta_2" class="regular-text" style="flex:1;min-width:190px;" aria-labelledby="pa-lbl-m2" value="<?php echo esc_attr($formRecM2); ?>" placeholder="<?php echo $formRecType === 'ghaib' ? 'https://drive.google.com/... atau klik Pilih / Unggah PDF' : ''; ?>">
-                                    <span id="pa-ghaib-attachment" <?php echo $formRecType !== 'ghaib' ? 'hidden' : ''; ?> style="display:inline-flex;gap:6px;align-items:center;">
+                                    <input type="text" id="pa-rec-meta-2" name="rec_meta_2" class="regular-text" style="flex:1;min-width:190px;" aria-labelledby="pa-lbl-m2" value="<?php echo esc_attr($formRecM2); ?>" placeholder="<?php echo $formRecType === 'ghaib' ? 'https://drive.google.com/... atau klik Pilih / Unggah PDF' : ($formRecType === 'ucapan' ? 'Contoh: Keluarga Besar Pengadilan Agama' : ''); ?>">
+                                    <span id="pa-ghaib-attachment" class="pa-rec-inline-tools"<?php echo $formRecType !== 'ghaib' ? ' hidden' : ''; ?>>
                                         <?php if (current_user_can('upload_files')) : ?>
                                             <button type="button" class="button pa-btn-lite pa-media-pick-btn" data-target="pa-rec-meta-2" data-library-type="application/pdf">📄 Pilih PDF</button>
                                         <?php endif; ?>
                                         <button type="button" class="button pa-btn-lite" id="pa-ghaib-test-url" title="Buka tautan relaas di tab baru">👁 Cek Link</button>
-                                        <span id="pa-ghaib-attach-note" <?php echo $formRecType !== 'ghaib' ? 'hidden' : ''; ?>><?php echo pa_sinova_info_tip('Opsional. Unggah PDF relaas langsung ke Media WordPress atau tempel tautan Google Drive (pastikan akses "Siapa saja yang memiliki link").', 'Info Lampiran Ghaib'); ?></span>
+                                        <span id="pa-ghaib-attach-note"<?php echo $formRecType !== 'ghaib' ? ' hidden' : ''; ?>><?php echo pa_sinova_info_tip('Opsional. Unggah PDF relaas langsung ke Media WordPress atau tempel tautan Google Drive (pastikan akses "Siapa saja yang memiliki link").', 'Info Lampiran Ghaib'); ?></span>
                                     </span>
-                                    <span id="pa-rec-img-picker" <?php echo !in_array($formRecType, array('inovasi', 'video'), true) ? 'hidden' : ''; ?> style="display:inline-flex;gap:6px;align-items:center;">
+                                    <span id="pa-rec-img-picker" class="pa-rec-inline-tools"<?php echo !in_array($formRecType, array('inovasi', 'video'), true) ? ' hidden' : ''; ?>>
                                         <?php if (current_user_can('upload_files')) : ?>
                                             <button type="button" class="button pa-btn-lite pa-media-pick-btn" data-target="pa-rec-meta-2" data-library-type="image">🖼 Pilih Gambar</button>
                                         <?php endif; ?>
@@ -6998,6 +7019,10 @@ function pa_sinova_render_admin_page(): void {
                                 if (ghNote) ghNote.hidden = !isGh;
                                 var imgPick = document.getElementById('pa-rec-img-picker');
                                 if (imgPick) imgPick.hidden = !(sel.value === 'inovasi' || sel.value === 'video');
+                                var m1ImgPick = document.getElementById('pa-rec-m1-img-picker');
+                                if (m1ImgPick) m1ImgPick.hidden = !(sel.value === 'ucapan' || sel.value === 'slider');
+                                var m2Inp = document.getElementById('pa-rec-meta-2');
+                                if (m2Inp) m2Inp.placeholder = isGh ? 'https://drive.google.com/... atau klik Pilih / Unggah PDF' : (sel.value === 'ucapan' ? 'Contoh: Keluarga Besar Pengadilan Agama' : '');
                                 var lblDate = document.getElementById('pa-lbl-date');
                                 if (lblDate) lblDate.textContent = isGh ? 'Tanggal Sidang' : 'Tanggal';
                                 var catInp = document.getElementById('pa-rec-cat-inp');
@@ -8946,6 +8971,12 @@ function pa_sinova_render_admin_page(): void {
                             cntInp.value = b.config.limit || b.config.count || 5;
                             if (cntLbl) cntLbl.textContent = 'Jumlah Perkara Tampil Sekaligus (3–25, default 5 · gulir vertikal)';
                             if (cntPre) cntPre.hidden = false;
+                        } else if (b.type === 'inovasi') {
+                            cntInp.min = '2';
+                            cntInp.max = '20';
+                            cntInp.value = b.config.count || b.config.limit || 12;
+                            if (cntLbl) cntLbl.textContent = 'Maksimal Kartu Inovasi (2–20, default 12 · otomatis slider jika > 4)';
+                            if (cntPre) cntPre.hidden = true;
                         } else {
                             cntInp.min = '1';
                             cntInp.max = '12';
@@ -9374,15 +9405,19 @@ function pa_sinova_render_admin_page(): void {
                         globals.home_survey_spak   = document.getElementById('pa-ed-spak').value.trim();
                         globals.home_survey_spkp   = document.getElementById('pa-ed-spkp').value.trim();
                     } else if (b.type === 'news' || b.type === 'category_posts' || b.type === 'announcements' || b.type === 'videos' || b.type === 'greetings' || b.type === 'dirput' || b.type === 'inovasi' || b.type === 'sipp_perkara' || b.type === 'central_feeds' || b.type === 'articles' || b.type === 'pimpinan_coverflow' || b.type === 'youtube_channel' || b.type === 'social_feed') {
-                        var maxCnt = (b.type === 'sipp_perkara') ? 25 : 12;
-                        var minCnt = (b.type === 'sipp_perkara') ? 3 : 1;
-                        var cnt = clamp(parseInt(document.getElementById('pa-ed-count').value, 10) || (b.type === 'sipp_perkara' ? 5 : 4), minCnt, maxCnt);
+                        var maxCnt = (b.type === 'sipp_perkara') ? 25 : (b.type === 'inovasi' ? 20 : 12);
+                        var minCnt = (b.type === 'sipp_perkara') ? 3 : (b.type === 'inovasi' ? 2 : 1);
+                        var defSaveCnt = (b.type === 'sipp_perkara') ? 5 : (b.type === 'inovasi' ? 12 : 4);
+                        var cnt = clamp(parseInt(document.getElementById('pa-ed-count').value, 10) || defSaveCnt, minCnt, maxCnt);
                         if (b.type === 'sipp_perkara') {
                             b.config.limit = cnt;
                             delete b.config.count;
                         } else {
                             b.config.count = cnt;
                             b.config.limit = cnt;
+                            if (b.type === 'inovasi') {
+                                b.config.count_custom = '1';
+                            }
                         }
                         if (b.type === 'news' || b.type === 'category_posts') {
                             b.config.category_slug = document.getElementById('pa-ed-news-cat').value.trim();
@@ -11019,9 +11054,9 @@ function pa_sinova_render_admin_page(): void {
 
                             <tr><th colspan="2" style="padding:14px 0 4px;border-bottom:1px solid #e2e8f0;color:#056e4f;font-size:13.5px;">Aksesibilitas Suara — Institutional Voice Reader Pro &amp; BYO API Key</th></tr>
                             <tr>
-                                <th>ResponsiveVoice API Key (Opsional) <?php echo pa_sinova_info_tip('Secara bawaan, Pembaca Suara Pro memakai Web Speech API gratis dengan Mini Player dan Klik-Baca. Isi API key pribadi hanya bila satker memiliki langganan ResponsiveVoice berbayar; domain responsivevoice.org hanya diizinkan pada CSP bila kolom ini diisi.', 'Info ResponsiveVoice'); ?></th>
+                                <th>ResponsiveVoice API Key (Opsional) <?php echo pa_sinova_info_tip('Boleh isi KODE API KEY saja (contoh: JPFQle2K) atau tempel URL/kode script lengkap dari ResponsiveVoice — sistem otomatis mengekstrak kuncinya saat disimpan. Secara bawaan, Pembaca Suara Pro sudah memakai Web Speech API gratis tanpa API Key. Domain responsivevoice.org hanya diizinkan pada CSP bila kolom ini diisi.', 'Info & Contoh ResponsiveVoice'); ?></th>
                                 <td>
-                                    <input type="text" name="responsivevoice_api_key" class="regular-text" value="<?php echo esc_attr($cfg['responsivevoice_api_key'] ?? ''); ?>" placeholder="Kosongkan untuk Pembaca Suara Bawaan (Gratis & Bebas API Key)" style="max-width:420px;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true">
+                                    <input type="text" name="responsivevoice_api_key" class="regular-text" value="<?php echo esc_attr($cfg['responsivevoice_api_key'] ?? ''); ?>" placeholder="Contoh: JPFQle2K (atau kosongkan untuk suara gratis bawaan)" style="max-width:440px;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true">
                                 </td>
                             </tr>
                         </table>
