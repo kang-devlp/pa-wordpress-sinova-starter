@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.2.9
+ * Version: 3.3.0
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.2.9');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261212-3');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.0');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261216-1');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -20,7 +20,7 @@ defined('PA_SINOVA_RELEASE_PUBKEYS_B64') || define('PA_SINOVA_RELEASE_PUBKEYS_B6
  * Pemetaan nama generasi bintang berdasarkan nomor versi mayor (Altair / Baham / Canopus / Dubhe).
  */
 function pa_sinova_version_codename(?string $version = null): string {
-    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.9')));
+    $ver = trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.0')));
     if (preg_match('/^\D*(\d+)/', $ver, $m)) {
         $map = array(
             1 => 'Altair',
@@ -37,9 +37,9 @@ function pa_sinova_version_codename(?string $version = null): string {
  * Format label tampilan versi dengan codename generasi (contoh: "v3.1.1 — Canopus"), tanpa mengubah angka versi updater.
  */
 function pa_sinova_format_version_label(?string $version = null, bool $withPrefix = true): string {
-    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.9'))), 'vV');
+    $ver  = ltrim(trim((string) ($version ?? (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.0'))), 'vV');
     if ($ver === '') {
-        $ver = '3.2.9';
+        $ver = '3.3.0';
     }
     $code = pa_sinova_version_codename($ver);
     $head = ($withPrefix ? 'v' : '') . $ver;
@@ -253,6 +253,7 @@ function pa_sinova_safe_shortcode(string $tag, string $shortcode): string {
         'pa_struktur_organisasi'       => 'pa-official-feeds-and-data.php',
         'pa_jadwal_sidang'             => 'pa-official-feeds-and-data.php',
         'pa_panggilan_ghaib'           => 'pa-official-feeds-and-data.php',
+        'pa_panggilan_relaas'          => 'pa-official-feeds-and-data.php',
         'pa_statistik_perkara'         => 'pa-official-feeds-and-data.php',
         'pa_statistik_pegawai'         => 'pa-official-feeds-and-data.php',
         'pa_kpi_bar'                   => 'pa-official-feeds-and-data.php',
@@ -376,7 +377,7 @@ function pa_sinova_telemetry_should_show_banner(): bool {
     if (get_option('pa_sinova_telemetry_optout_forever', false)) {
         return false;
     }
-    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.9';
+    $curVer       = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.3.0';
     $dismissedVer = (string) get_option('pa_sinova_telemetry_dismissed_ver', '');
     return $dismissedVer !== $curVer;
 }
@@ -434,7 +435,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
-        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.9',
+        'version'      => defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.3.0',
         'build'        => defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '',
         'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'wp_version'   => get_bloginfo('version') ?: '-',
@@ -482,7 +483,7 @@ function pa_sinova_telemetry_unregister(): void {
         wp_remote_post($endpoint . '/v1/unregister', array(
             'timeout'    => 4,
             'blocking'   => false,
-            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.9'),
+            'user-agent' => 'PA-SINOVA-Directory/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.0'),
             'headers'    => array('Content-Type' => 'application/json'),
             'body'       => wp_json_encode(array('site_id' => $siteId, 'domain' => $host)),
         ));
@@ -708,6 +709,8 @@ function pa_sinova_get_settings(): array {
         'popup_frequency'           => 'session',
         'popup_scope'               => 'home',
         'responsivevoice_api_key'   => '',
+        'ghaib_service_label'       => 'Panggilan Ghaib',
+        'submenu_icons_enabled'     => '0',
     );
     $merged = array_merge($defaults, $saved);
     // Adapt only bundled text; never reinterpret a court's custom schedule.
@@ -1522,7 +1525,7 @@ function pa_sinova_resolve_google_maps_short_url(string $rawUrl): string {
         'google.co.id',
         'www.google.co.id',
     );
-    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.2.9';
+    $ver = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.3.0';
     for ($hop = 0; $hop < 3; $hop++) {
         $resp = wp_remote_head($cur, array(
             'timeout'     => 5,
@@ -1787,7 +1790,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'timeout'     => 5,
         'redirection' => 5,
         'sslverify'   => true,
-        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.9'),
+        'user-agent'  => 'PA-SINOVA-IframeCheck/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.0'),
     ));
     $status = !is_wp_error($resp) ? (int) wp_remote_retrieve_response_code($resp) : 0;
     if (is_wp_error($resp) || in_array($status, array(403, 405, 501), true)) {
@@ -2058,9 +2061,59 @@ add_filter('wp_get_nav_menu_items', static function ($items) {
     return $items;
 }, 20);
 
+/** Selesaikan ikon sub-menu navbar dan catat ikon terpakai untuk disuntikkan secara ringan di footer. */
+function pa_sinova_resolve_nav_submenu_icon(object $item): array {
+    $cfg = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    if (((string) ($cfg['submenu_icons_enabled'] ?? '0')) !== '1') {
+        return array('ico' => '', 'url' => '');
+    }
+    if ((int) ($item->menu_item_parent ?? 0) === 0) {
+        return array('ico' => '', 'url' => '');
+    }
+    $itemId = (int) ($item->ID ?? 0);
+    $meta   = $itemId > 0 && function_exists('get_post_meta') ? sanitize_key((string) get_post_meta($itemId, '_pa_mm_icon', true)) : '';
+    if ($meta === 'none') {
+        return array('ico' => '', 'url' => '');
+    }
+    if ($meta === 'custom') {
+        $rawUrl = $itemId > 0 && function_exists('get_post_meta') ? trim((string) get_post_meta($itemId, '_pa_mm_icon_url', true)) : '';
+        if ($rawUrl !== '') {
+            $safeUrl = strpos($rawUrl, '/') === 0
+                ? esc_url_raw(home_url($rawUrl), array('http', 'https'))
+                : esc_url_raw($rawUrl, array('http', 'https'));
+            if ($safeUrl !== '') {
+                return array('ico' => 'custom', 'url' => $safeUrl);
+            }
+        }
+    }
+    $catalog = function_exists('pa_sinova_menu_icon_pack_catalog') ? pa_sinova_menu_icon_pack_catalog() : array();
+    if ($meta !== '' && isset($catalog[$meta])) {
+        $effKey = $meta;
+    } else {
+        $effKey = function_exists('pa_sinova_guess_menu_icon_key')
+            ? pa_sinova_guess_menu_icon_key((string) ($item->title ?? ''), (string) ($item->url ?? ''), (string) ($item->object ?? ''))
+            : 'file-text';
+    }
+    if ($effKey !== '' && isset($catalog[$effKey])) {
+        if (!isset($GLOBALS['pa_nav_used_icons']) || !is_array($GLOBALS['pa_nav_used_icons'])) {
+            $GLOBALS['pa_nav_used_icons'] = array();
+        }
+        $GLOBALS['pa_nav_used_icons'][$effKey] = true;
+        return array('ico' => $effKey, 'url' => '');
+    }
+    return array('ico' => '', 'url' => '');
+}
+
 add_filter('nav_menu_link_attributes', static function ($atts, $item) {
     if (is_admin() || !is_array($atts) || !is_object($item)) {
         return $atts;
+    }
+    $icoInfo = pa_sinova_resolve_nav_submenu_icon($item);
+    if ($icoInfo['ico'] !== '') {
+        $atts['data-pa-ico'] = $icoInfo['ico'];
+        if ($icoInfo['url'] !== '') {
+            $atts['data-pa-ico-url'] = $icoInfo['url'];
+        }
     }
     if (!empty($item->pa_mm_force_same_tab)) {
         unset($atts['target']);
@@ -4032,7 +4085,7 @@ function pa_sinova_capture_current_theme_state(string $label = 'Potret Tampilan 
         'label'          => sanitize_text_field($label) ?: 'Potret Tampilan Satker',
         'preset'         => $presetKey,
         'saved_at'       => pa_sinova_format_now_local('d/m/Y H:i'),
-        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.9',
+        'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.0',
         'visual'         => $visualOut,
         'blocks'         => $blocks,
     );
@@ -5579,27 +5632,40 @@ function pa_sinova_totp_qr_svg(string $payload): string {
         }
     }
     $fmt = (($fmtData << 10) | $rem) ^ 0x5412;
+    // ISO/IEC 18004 Section 7.9 format information placement:
+    // Bit 14 (MSB) starts at top-left (8,0) & bottom-left ($size-1,8); Bit 0 (LSB) at (0,8) & (8,$size-1).
     for ($i = 0; $i < 15; $i++) {
         $b = (bool) (($fmt >> $i) & 1);
-        if ($i < 6) $grid[8][$i] = $b;
-        elseif ($i < 8) $grid[8][$i + 1] = $b;
-        else $grid[8][$size - 15 + $i] = $b;
+        if ($i < 6) {
+            $grid[$i][8] = $b;
+        } elseif ($i === 6) {
+            $grid[7][8] = $b;
+        } elseif ($i === 7) {
+            $grid[8][8] = $b;
+        } elseif ($i === 8) {
+            $grid[8][7] = $b;
+        } else {
+            $grid[8][14 - $i] = $b;
+        }
 
-        if ($i < 8) $grid[$size - 1 - $i][8] = $b;
-        elseif ($i < 9) $grid[7][8] = $b;
-        else $grid[14 - $i][8] = $b;
+        if ($i < 8) {
+            $grid[8][$size - 1 - $i] = $b;
+        } else {
+            $grid[$size - 15 + $i][8] = $b;
+        }
     }
 
     $paths = '';
     for ($r = 0; $r < $size; $r++) {
         for ($c = 0; $c < $size; $c++) {
             if (!empty($grid[$r][$c])) {
-                $paths .= 'M' . ($c + 2) . ',' . ($r + 2) . 'h1v1h-1z';
+                // Standard 4-module ISO/IEC 18004 quiet zone on all edges
+                $paths .= 'M' . ($c + 4) . ',' . ($r + 4) . 'h1v1h-1z';
             }
         }
     }
-    $vb = $size + 4;
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' . $vb . ' ' . $vb . '" width="180" height="180" shape-rendering="crispEdges" role="img" aria-label="Kode QR Autentikator TOTP"><rect width="' . $vb . '" height="' . $vb . '" fill="#ffffff"/><path d="' . $paths . '" fill="#0f172a"/></svg>';
+    $vb = $size + 8;
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' . $vb . ' ' . $vb . '" width="196" height="196" shape-rendering="crispEdges" role="img" aria-label="Kode QR Autentikator TOTP"><rect width="' . $vb . '" height="' . $vb . '" fill="#ffffff"/><path d="' . $paths . '" fill="#0f172a"/></svg>';
 }
 
 /** Validate raw PDF bytes (header, MIME, anti-script, <=10MB) and persist to sinova-docs storage. */
@@ -5757,7 +5823,59 @@ function pa_sinova_build_record_payload(array $input): array {
         if ($rawDocUrl !== '' && (!preg_match('#^https?://#i', $rawDocUrl) || !wp_parse_url($docUrl, PHP_URL_HOST))) {
             return array('error' => 'Gagal: Tautan relaas harus berupa alamat web lengkap (contoh: https://drive.google.com/...) atau pilih PDF lewat tombol Pilih / Unggah PDF.');
         }
-        $metaArr = array('pihak' => ($recM1 !== '' ? $recM1 : $recSub), 'doc_url' => $docUrl);
+        $opts        = pa_sinova_ghaib_dropdown_options();
+        $jenisRelaas = sanitize_text_field(wp_unslash((string) ($input['rec_ghaib_jenis_relaas'] ?? ($input['rec_meta_3'] ?? 'Relaas Panggilan Ghoib'))));
+        if (!isset($opts['jenis_relaas'][$jenisRelaas])) {
+            $jenisRelaas = stripos($jenisRelaas, 'pemberitahuan') !== false || stripos($jenisRelaas, 'pbt') !== false
+                ? 'Relaas Pemberitahuan Putusan Ghoib'
+                : 'Relaas Panggilan Ghoib';
+        }
+        $statusPihak = sanitize_text_field(wp_unslash((string) ($input['rec_ghaib_status_pihak'] ?? ($input['rec_meta_4'] ?? ($recSub ?: 'Tergugat Ghoib/Tidak Diketahui Alamatnya')))));
+        if ($statusPihak === '' || !isset($opts['status_pihak'][$statusPihak])) {
+            if (stripos($statusPihak, 'turut') !== false) {
+                $statusPihak = 'Turut Tergugat Ghoib/Tidak Diketahui Alamatnya';
+            } elseif (stripos($statusPihak, 'termohon') !== false || stripos($recCat, 'permohonan') !== false) {
+                $statusPihak = 'Termohon Ghoib/Tidak Diketahui Alamatnya';
+            } elseif (isset($opts['status_pihak'][$recSub])) {
+                $statusPihak = $recSub;
+            } elseif ($recSub === '' || stripos($statusPihak, 'tergugat') !== false) {
+                $statusPihak = 'Tergugat Ghoib/Tidak Diketahui Alamatnya';
+            }
+        }
+        $jenisPerkara = sanitize_text_field(wp_unslash((string) ($input['rec_ghaib_jenis_perkara'] ?? ($input['rec_meta_5'] ?? $recCat))));
+        if (!isset($opts['jenis_perkara'][$jenisPerkara])) {
+            $jenisPerkara = stripos($jenisPerkara, 'permohonan') !== false ? 'Permohonan' : 'Gugatan';
+        }
+        $recCat = $jenisPerkara;
+        $uploadRelaas = sanitize_text_field(wp_unslash((string) ($input['rec_ghaib_upload_relaas'] ?? ($input['rec_meta_6'] ?? ''))));
+        if (!isset($opts['upload_relaas'][$uploadRelaas])) {
+            $uploadRelaas = ($jenisRelaas === 'Relaas Pemberitahuan Putusan Ghoib')
+                ? 'Relaas Pemberitahuan Tergugat/Termohon Ghoib'
+                : 'Relaas Panggilan Tergugat/Termohon Ghoib';
+        }
+        $statusHukum = sanitize_text_field(wp_unslash((string) ($input['rec_ghaib_status_hukum'] ?? ($input['rec_meta_7'] ?? ''))));
+        if ($statusHukum !== '' && !isset($opts['status_hukum'][$statusHukum])) {
+            if (stripos($statusHukum, 'kasasi') !== false) {
+                $statusHukum = 'Kasasi';
+            } elseif (stripos($statusHukum, 'bht') !== false || stripos($statusHukum, 'berkekuatan') !== false) {
+                $statusHukum = 'BHT';
+            }
+        }
+        if ($recSub === '') {
+            $recSub = $statusPihak;
+        }
+        $pihakDisplay = $recM1 !== '' ? $recM1 : ($recSub !== '' ? $recSub : $statusPihak);
+        $metaArr = array(
+            'pihak'         => $pihakDisplay,
+            'status_pihak'  => $statusPihak,
+            'jenis_relaas'  => $jenisRelaas,
+            'jenis_perkara' => $jenisPerkara,
+            'upload_relaas' => $uploadRelaas,
+            'status_hukum'  => $statusHukum,
+            'tanggal_relaas'=> $recDate,
+            'nomor_urut'    => max(0, $recOrder),
+            'doc_url'       => $docUrl,
+        );
     } elseif ($recType === 'statistik') {
         $ecourtIn = isset($input['rec_meta_4_ecourt']) ? $input['rec_meta_4_ecourt'] : $recM4;
         $metaArr  = array('diterima' => (int) $recM1, 'diputus' => (int) $recM2, 'sisa' => (int) $recM3, 'ecourt' => max(0, (int) $ecourtIn));
@@ -5836,3 +5954,144 @@ function pa_sinova_delete_records_by_ids(array $rawIds): int {
     }
     return $deleted;
 }
+
+/** Label tampilan layanan Panggilan Ghaib / Panggilan Relaas yang dapat dikustomisasi satker. */
+function pa_sinova_ghaib_label(?array $settings = null): string {
+    $s   = is_array($settings) ? $settings : pa_sinova_get_settings();
+    $lbl = trim((string) ($s['ghaib_service_label'] ?? ''));
+    return $lbl !== '' ? $lbl : 'Panggilan Ghaib';
+}
+
+/** Opsi dropdown standar untuk formulir & filter publik Panggilan Ghaib / Panggilan Relaas & PBT. */
+function pa_sinova_ghaib_dropdown_options(): array {
+    return array(
+        'jenis_relaas' => array(
+            'Relaas Panggilan Ghoib'             => 'Relaas Panggilan Ghoib',
+            'Relaas Pemberitahuan Putusan Ghoib' => 'Relaas Pemberitahuan Putusan Ghoib',
+        ),
+        'status_pihak' => array(
+            'Tergugat Ghoib/Tidak Diketahui Alamatnya'       => 'Tergugat Ghoib/Tidak Diketahui Alamatnya',
+            'Termohon Ghoib/Tidak Diketahui Alamatnya'       => 'Termohon Ghoib/Tidak Diketahui Alamatnya',
+            'Turut Tergugat Ghoib/Tidak Diketahui Alamatnya' => 'Turut Tergugat Ghoib/Tidak Diketahui Alamatnya',
+        ),
+        'jenis_perkara' => array(
+            'Gugatan'    => 'Gugatan',
+            'Permohonan' => 'Permohonan',
+        ),
+        'upload_relaas' => array(
+            'Relaas Panggilan Tergugat/Termohon Ghoib'     => 'Relaas Panggilan Tergugat/Termohon Ghoib',
+            'Relaas Pemberitahuan Tergugat/Termohon Ghoib' => 'Relaas Pemberitahuan Tergugat/Termohon Ghoib',
+        ),
+        'status_hukum' => array(
+            'BHT'                     => 'BHT',
+            'Kasasi'                  => 'Kasasi',
+            'Banding'                 => 'Banding',
+            'Peninjauan Kembali (PK)' => 'Peninjauan Kembali (PK)',
+            'Proses Persidangan'      => 'Proses Persidangan',
+        ),
+    );
+}
+
+/** Katalog 48 ikon SVG ringan built-in (0 request eksternal) untuk sub-menu navbar. */
+function pa_sinova_menu_icon_pack_catalog(): array {
+    return array(
+        // Umum & Navigasi
+        'home'           => array('label' => 'Beranda', 'cat' => 'Umum & Navigasi', 'body' => '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>'),
+        'building'       => array('label' => 'Gedung Satker', 'cat' => 'Umum & Navigasi', 'body' => '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h1m4 0h1M9 11h1m4 0h1M9 15h1m4 0h1M10 21v-3h4v3"/>'),
+        'landmark'       => array('label' => 'Institusi', 'cat' => 'Umum & Navigasi', 'body' => '<path d="M3 21h18M4 10h16M12 3 3 8h18L12 3z"/><path d="M6 10v8M10 10v8M14 10v8M18 10v8"/>'),
+        'info'           => array('label' => 'Informasi', 'cat' => 'Umum & Navigasi', 'body' => '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>'),
+        'compass'        => array('label' => 'Visi & Misi', 'cat' => 'Umum & Navigasi', 'body' => '<circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>'),
+        'map-pin'        => array('label' => 'Lokasi & Yurisdiksi', 'cat' => 'Umum & Navigasi', 'body' => '<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="2.5"/>'),
+        'globe'          => array('label' => 'Portal Web', 'cat' => 'Umum & Navigasi', 'body' => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/>'),
+        'layers'         => array('label' => 'Struktur & Bagian', 'cat' => 'Umum & Navigasi', 'body' => '<polygon points="12 3 3 8 12 13 21 8 12 3"/><path d="M3 13l9 5 9-5M3 17.5l9 5 9-5"/>'),
+        // Hukum & Peradilan
+        'scale'          => array('label' => 'Keadilan', 'cat' => 'Hukum & Peradilan', 'body' => '<path d="M12 3v18M5 7h14M7 21h10"/><path d="M5 7 2.5 13h5L5 7zM19 7l-2.5 6h5L19 7z"/>'),
+        'gavel'          => array('label' => 'Putusan & Sidang', 'cat' => 'Hukum & Peradilan', 'body' => '<path d="m14 5 5 5-4 4-5-5 4-4z"/><path d="m11 10-7 7 2 2 7-7M15 19h6"/>'),
+        'book-open'      => array('label' => 'Direktori & Pedoman', 'cat' => 'Hukum & Peradilan', 'body' => '<path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2V5z"/><path d="M22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8V5z"/>'),
+        'scroll-text'    => array('label' => 'Relaas & Panggilan', 'cat' => 'Hukum & Peradilan', 'body' => '<path d="M6 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 9h8M8 13h8M8 17h5"/>'),
+        'file-text'      => array('label' => 'Dokumen & Akta', 'cat' => 'Hukum & Peradilan', 'body' => '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>'),
+        'folder-open'    => array('label' => 'Arsip Berkas', 'cat' => 'Hukum & Peradilan', 'body' => '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H5l-2 9V7z"/><path d="M4 19h15l2-9H6l-2 9z"/>'),
+        'clipboard-check'=> array('label' => 'Prosedur & Syarat', 'cat' => 'Hukum & Peradilan', 'body' => '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-4"/>'),
+        'badge-check'    => array('label' => 'Akreditasi & Resmi', 'cat' => 'Hukum & Peradilan', 'body' => '<path d="M12 3l2.2 1.8 2.8-.2.8 2.7 2.4 1.5-.8 2.7.8 2.7-2.4 1.5-.8 2.7-2.8-.2L12 21l-2.2-1.8-2.8.2-.8-2.7-2.4-1.5.8-2.7-.8-2.7 2.4-1.5.8-2.7 2.8.2L12 3z"/><path d="m9 12 2 2 4-4"/>'),
+        'briefcase'      => array('label' => 'Posbakum & Tugas', 'cat' => 'Hukum & Peradilan', 'body' => '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>'),
+        'stamp'          => array('label' => 'Produk Hukum', 'cat' => 'Hukum & Peradilan', 'body' => '<path d="M10 10V6a2 2 0 1 1 4 0v4"/><path d="M5 14h14l1 4H4l1-4zM6 21h12"/>'),
+        // Keuangan, Kinerja & Transparansi
+        'banknote'       => array('label' => 'Biaya & Panjar', 'cat' => 'Keuangan & Transparansi', 'body' => '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>'),
+        'wallet'         => array('label' => 'Keuangan & DIPA', 'cat' => 'Keuangan & Transparansi', 'body' => '<path d="M4 6a2 2 0 0 1 2-2h12v4H6a2 2 0 0 1-2-2z"/><path d="M4 6v12a2 2 0 0 0 2 2h14V8H6"/><circle cx="16.5" cy="14" r="1"/>'),
+        'calculator'     => array('label' => 'Taksiran Biaya', 'cat' => 'Keuangan & Transparansi', 'body' => '<rect x="5" y="3" width="14" height="18" rx="2"/><rect x="8" y="6" width="8" height="3"/><path d="M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01M16 17h.01"/>'),
+        'bar-chart'      => array('label' => 'Statistik Perkara', 'cat' => 'Keuangan & Transparansi', 'body' => '<path d="M4 20h16"/><rect x="6" y="12" width="3" height="8"/><rect x="11" y="7" width="3" height="13"/><rect x="16" y="4" width="3" height="16"/>'),
+        'pie-chart'      => array('label' => 'Anggaran & Rasio', 'cat' => 'Keuangan & Transparansi', 'body' => '<path d="M21 12a9 9 0 1 1-9-9v9h9z"/><path d="M14.5 3.5A9 9 0 0 1 20.5 9.5H14.5v-6z"/>'),
+        'trending-up'    => array('label' => 'Kinerja & SAKIP', 'cat' => 'Keuangan & Transparansi', 'body' => '<polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/>'),
+        'award'          => array('label' => 'Zona Integritas', 'cat' => 'Keuangan & Transparansi', 'body' => '<circle cx="12" cy="9" r="5.5"/><path d="M9 14.5 8 21l4-2 4 2-1-6.5"/>'),
+        'shield-check'   => array('label' => 'Integritas & Pengawasan', 'cat' => 'Keuangan & Transparansi', 'body' => '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>'),
+        'eye'            => array('label' => 'Transparansi PPID', 'cat' => 'Keuangan & Transparansi', 'body' => '<path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>'),
+        'lock'           => array('label' => 'Whistleblowing', 'cat' => 'Keuangan & Transparansi', 'body' => '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+        // Layanan Publik & Digital
+        'calendar'       => array('label' => 'Jadwal Sidang', 'cat' => 'Layanan & Digital', 'body' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M8 14h4"/>'),
+        'clock'          => array('label' => 'Jam & Antrian', 'cat' => 'Layanan & Digital', 'body' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
+        'monitor'        => array('label' => 'e-Court & Digital', 'cat' => 'Layanan & Digital', 'body' => '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
+        'smartphone'     => array('label' => 'Layanan Mobile', 'cat' => 'Layanan & Digital', 'body' => '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/>'),
+        'megaphone'      => array('label' => 'Pengumuman', 'cat' => 'Layanan & Digital', 'body' => '<path d="M3 11v2a1 1 0 0 0 1 1h2l4 5V5L6 10H4a1 1 0 0 0-1 1z"/><path d="M14 8l6-2v12l-6-2"/>'),
+        'bell'           => array('label' => 'Notifikasi & Panggilan', 'cat' => 'Layanan & Digital', 'body' => '<path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4l2-2z"/><path d="M10 18a2 2 0 0 0 4 0"/>'),
+        'video'          => array('label' => 'Video & CCTV', 'cat' => 'Layanan & Digital', 'body' => '<rect x="3" y="6" width="13" height="12" rx="2"/><polygon points="16 10 21 7 21 17 16 14 16 10"/>'),
+        'camera'         => array('label' => 'Galeri Foto', 'cat' => 'Layanan & Digital', 'body' => '<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"/><circle cx="12" cy="13" r="3"/>'),
+        'newspaper'      => array('label' => 'Berita & Artikel', 'cat' => 'Layanan & Digital', 'body' => '<path d="M4 5h12v14H6a2 2 0 0 1-2-2V5z"/><path d="M16 8h4v9a2 2 0 0 1-2 2h-2M8 9h5M8 13h5M8 16h3"/>'),
+        'download'       => array('label' => 'Unduhan & Formulir', 'cat' => 'Layanan & Digital', 'body' => '<path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/>'),
+        // SDM, Masyarakat & Disabilitas
+        'users'          => array('label' => 'Pimpinan & SDM', 'cat' => 'SDM & Masyarakat', 'body' => '<circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 19a4.5 4.5 0 0 1 5-3.5"/>'),
+        'user-check'     => array('label' => 'Hakim & Pejabat', 'cat' => 'SDM & Masyarakat', 'body' => '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 19.5a6.5 6.5 0 0 1 13 0"/><path d="m16 11 2 2 3.5-3.5"/>'),
+        'heart-handshake'=> array('label' => 'Prodeo & Pelayanan', 'cat' => 'SDM & Masyarakat', 'body' => '<path d="M12 20s-7.5-4.8-7.5-10A4.5 4.5 0 0 1 12 6.8 4.5 4.5 0 0 1 19.5 10c0 5.2-7.5 10-7.5 10z"/><path d="M9 12.5 11 14l4-4"/>'),
+        'accessibility'  => array('label' => 'Disabilitas & Lansia', 'cat' => 'SDM & Masyarakat', 'body' => '<circle cx="12" cy="5" r="2"/><path d="M6 9h12M12 9v5l-3.5 6M12 14l3.5 6"/>'),
+        'message-circle' => array('label' => 'Pengaduan & SIWAS', 'cat' => 'SDM & Masyarakat', 'body' => '<path d="M20 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.2A8 8 0 1 1 20 11.5z"/>'),
+        'mail'           => array('label' => 'Surat & Kontak', 'cat' => 'SDM & Masyarakat', 'body' => '<rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/>'),
+        'phone'          => array('label' => 'Hotline PTSP', 'cat' => 'SDM & Masyarakat', 'body' => '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2C9.5 21 3 14.5 3 6a2 2 0 0 1 2-2z"/>'),
+        'help-circle'    => array('label' => 'FAQ & Panduan', 'cat' => 'SDM & Masyarakat', 'body' => '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2-2.3 3.7M12 17h.01"/>'),
+        'star'           => array('label' => 'Inovasi Unggulan', 'cat' => 'SDM & Masyarakat', 'body' => '<polygon points="12 3 14.9 8.9 21 9.8 16.5 14.1 17.6 20.5 12 17.4 6.4 20.5 7.5 14.1 3 9.8 9.1 8.9 12 3"/>'),
+        'link'           => array('label' => 'Tautan Eksternal', 'cat' => 'SDM & Masyarakat', 'body' => '<path d="M10 14a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7L11 7.2M14 10a4 4 0 0 0-5.7 0L5.5 12.8a4 4 0 0 0 5.7 5.7l1.7-1.7"/>'),
+    );
+}
+
+/** Pilih ikon SVG kontekstual secara otomatis berdasarkan judul/tautan item sub-menu. */
+function pa_sinova_guess_menu_icon_key(string $title, string $url = '', string $obj = ''): string {
+    $hay = strtolower(trim($title . ' ' . $url . ' ' . $obj));
+    $rules = array(
+        'beranda|home'                                 => 'home',
+        'visi|misi|tujuan'                             => 'compass',
+        'struktur|bagian|organisasi'                   => 'layers',
+        'pimpinan|ketua|wakil|panitera|sekretaris|pegawai|sdm|aparatur' => 'users',
+        'hakim|pejabat'                                => 'user-check',
+        'sejarah|profil|tentang|gedung|pengadilan'     => 'landmark',
+        'yurisdiksi|wilayah|peta|radius|alamat|lokasi' => 'map-pin',
+        'jadwal|sidang|agenda'                         => 'calendar',
+        'putusan|direktori|yurisprudensi'              => 'book-open',
+        'ghaib|relaas|panggilan|pbt|pemberitahuan'     => 'scroll-text',
+        'ecourt|e-court|sipp|aplikasi|e-ac|eac|online' => 'monitor',
+        'biaya|panjar|tarif|kalkulator'                => 'banknote',
+        'dipa|lra|neraca|calk|pnbp|anggaran|keuangan|bmn|aset|pengadaan' => 'wallet',
+        'statistik|lipa|rekap|laporan perkara'         => 'bar-chart',
+        'sakip|lkjip|kinerja|iku|renstra|program kerja'=> 'trending-up',
+        'zona|wbk|wbbm|integritas'                     => 'award',
+        'lhkpn|lhkasn|gratifikasi|pengawasan|anti korupsi' => 'shield-check',
+        'ppid|transparansi|keterbukaan'                => 'eye',
+        'siwas|whistleblowing|pengaduan|lapor'         => 'message-circle',
+        'disabilitas|rentan|lansia|difabel|inklusi'    => 'accessibility',
+        'prodeo|posbakum|bantuan hukum|miskin'         => 'heart-handshake',
+        'prosedur|syarat|alur|berperkara|pedoman'      => 'clipboard-check',
+        'survei|skm|spak|spkp|ikm'                     => 'star',
+        'inovasi|unggulan|ptsp'                        => 'star',
+        'pengumuman|maklumat|pemberitahuan resmi'      => 'megaphone',
+        'video|youtube|cctv|aco'                       => 'video',
+        'galeri|foto|dokumentasi'                      => 'camera',
+        'berita|artikel|opini|tulisan|publikasi|edukasi'=> 'newspaper',
+        'unduh|download|formulir|blangko|dokumen|arsip'=> 'file-text',
+        'kontak|telepon|hotline|whatsapp'              => 'phone',
+        'faq|tanya|bantuan|panduan'                    => 'help-circle',
+    );
+    foreach ($rules as $pattern => $iconKey) {
+        if (preg_match('/(' . $pattern . ')/i', $hay)) {
+            return $iconKey;
+        }
+    }
+    return ($obj === 'custom' && preg_match('#^https?://#i', $url)) ? 'link' : 'file-text';
+}
+

@@ -2,7 +2,7 @@
 /**
  * Module Name: PA SINOVA Starter - Hub Admin UI & Export Handlers
  * Description: Antarmuka pengelola SINOVA Hub WP Admin & penangan ekspor CSV/XLSX/JSON (dimuat malas di area admin).
- * Version: 3.2.9
+ * Version: 3.3.0
  */
 
 defined('ABSPATH') || exit;
@@ -423,6 +423,16 @@ function pa_sinova_render_admin_page(): void {
             $enableGhaibIn = isset($_POST['enable_panggilan_ghaib'])
                 ? (!empty($_POST['enable_panggilan_ghaib']) ? '1' : '0')
                 : ((string) ($cur['enable_panggilan_ghaib'] ?? '1'));
+            $ghaibLblIn = isset($_POST['ghaib_service_label'])
+                ? sanitize_text_field(wp_unslash((string) $_POST['ghaib_service_label']))
+                : ((string) ($cur['ghaib_service_label'] ?? 'Panggilan Ghaib'));
+            $ghaibLblIn = trim(function_exists('mb_substr') ? mb_substr($ghaibLblIn, 0, 60, 'UTF-8') : substr($ghaibLblIn, 0, 60));
+            if ($ghaibLblIn === '') {
+                $ghaibLblIn = 'Panggilan Ghaib';
+            }
+            $submenuIconsIn = isset($_POST['submenu_icons_enabled'])
+                ? (!empty($_POST['submenu_icons_enabled']) ? '1' : '0')
+                : ((string) ($cur['submenu_icons_enabled'] ?? '0'));
             $enablePtaAnnIn = isset($_POST['enable_pta_announcements'])
                 ? (!empty($_POST['enable_pta_announcements']) ? '1' : '0')
                 : ((string) ($cur['enable_pta_announcements'] ?? '1'));
@@ -595,6 +605,8 @@ function pa_sinova_render_admin_page(): void {
                 'rss_pta_url'              => $rssPtaCheck['url'],
                 'rss_pta_label'            => $rssPtaLblIn,
                 'enable_panggilan_ghaib'   => $enableGhaibIn,
+                'ghaib_service_label'      => $ghaibLblIn,
+                'submenu_icons_enabled'    => $submenuIconsIn,
                 'enable_pta_announcements' => $enablePtaAnnIn,
                 'enforce_mfa'              => (string) ($cur['enforce_mfa'] ?? '0'),
                 'custom_login_slug'        => (string) ($cur['custom_login_slug'] ?? ''),
@@ -3750,7 +3762,8 @@ function pa_sinova_render_admin_page(): void {
             array('label' => 'Putusan Pilihan', 'url' => $tabBaseUrl . 'data&rec_type=putusan', 'active' => ($activeTab === 'data' && $curRecType === 'putusan'), 'ico' => 'scale'),
         );
         if (!function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg)) {
-            $kepaItems[] = array('label' => 'Panggilan Ghaib', 'url' => $tabBaseUrl . 'data&rec_type=ghaib', 'active' => ($activeTab === 'data' && $curRecType === 'ghaib'), 'ico' => 'megaphone');
+            $kepaGhaibLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib';
+            $kepaItems[]  = array('label' => $kepaGhaibLbl, 'url' => $tabBaseUrl . 'data&rec_type=ghaib', 'active' => ($activeTab === 'data' && $curRecType === 'ghaib'), 'ico' => 'megaphone');
         }
         $kepaItems[] = array('label' => 'Statistik Perkara', 'url' => $tabBaseUrl . 'data&rec_type=statistik', 'active' => ($activeTab === 'data' && $curRecType === 'statistik'), 'ico' => 'chart');
         $admNavGroups[] = array(
@@ -5859,6 +5872,9 @@ function pa_sinova_render_admin_page(): void {
             global $wpdb;
             $rTable   = function_exists('pa_portal_records_table') ? pa_portal_records_table() : ($wpdb->prefix . 'pa_portal_records');
             $recTypes = pa_sinova_record_types_catalog();
+            if (function_exists('pa_sinova_ghaib_label') && isset($recTypes['ghaib'])) {
+                $recTypes['ghaib'] = pa_sinova_ghaib_label($cfg);
+            }
             if (function_exists('pa_sinova_is_ghaib_enabled') && !pa_sinova_is_ghaib_enabled($cfg)) {
                 unset($recTypes['ghaib']);
             }
@@ -5880,12 +5896,13 @@ function pa_sinova_render_admin_page(): void {
             $maxOrdRows      = $wpdb->get_results("SELECT record_type, COALESCE(MAX(sort_order), 0) AS max_ord FROM `{$rTable}` GROUP BY record_type", ARRAY_A);
             $nextOrderByType = array();
             foreach ($recTypes as $rk => $_rl) {
-                $nextOrderByType[$rk] = 10;
+                $nextOrderByType[$rk] = ($rk === 'ghaib') ? 1 : 10;
             }
             foreach ((array) $maxOrdRows as $mr) {
                 $rt = (string) ($mr['record_type'] ?? '');
                 if (isset($nextOrderByType[$rt])) {
-                    $nextOrderByType[$rt] = max(10, ((int) ($mr['max_ord'] ?? 0)) + 10);
+                    $maxOrd = (int) ($mr['max_ord'] ?? 0);
+                    $nextOrderByType[$rt] = ($rt === 'ghaib') ? max(1, $maxOrd + 1) : max(10, $maxOrd + 10);
                 }
             }
 
@@ -5975,6 +5992,26 @@ function pa_sinova_render_admin_page(): void {
             } else {
                 $formRecM1 = $formRecM2 = $formRecM3 = $formRecM4 = $formRecM5 = $formRecM6 = $formRecM7 = '';
             }
+            if ($recordFormFailed) {
+                $formGhaibJenisRelaas  = sanitize_text_field(wp_unslash((string) ($_POST['rec_ghaib_jenis_relaas'] ?? 'Relaas Panggilan Ghoib')));
+                $formGhaibStatusPihak  = sanitize_text_field(wp_unslash((string) ($_POST['rec_ghaib_status_pihak'] ?? 'Tergugat Ghoib/Tidak Diketahui Alamatnya')));
+                $formGhaibJenisPerkara = sanitize_text_field(wp_unslash((string) ($_POST['rec_ghaib_jenis_perkara'] ?? 'Gugatan')));
+                $formGhaibUploadRelaas = sanitize_text_field(wp_unslash((string) ($_POST['rec_ghaib_upload_relaas'] ?? 'Relaas Panggilan Tergugat/Termohon Ghoib')));
+                $formGhaibStatusHukum  = sanitize_text_field(wp_unslash((string) ($_POST['rec_ghaib_status_hukum'] ?? '')));
+            } elseif ($isEditingRec && $formRecType === 'ghaib') {
+                $formGhaibJenisRelaas  = (string) ($editMeta['jenis_relaas'] ?? 'Relaas Panggilan Ghoib');
+                $formGhaibStatusPihak  = (string) ($editMeta['status_pihak'] ?? ($formRecSub ?: 'Tergugat Ghoib/Tidak Diketahui Alamatnya'));
+                $formGhaibJenisPerkara = (string) ($editMeta['jenis_perkara'] ?? ($formRecCat === 'Permohonan' ? 'Permohonan' : 'Gugatan'));
+                $formGhaibUploadRelaas = (string) ($editMeta['upload_relaas'] ?? 'Relaas Panggilan Tergugat/Termohon Ghoib');
+                $formGhaibStatusHukum  = (string) ($editMeta['status_hukum'] ?? '');
+            } else {
+                $formGhaibJenisRelaas  = 'Relaas Panggilan Ghoib';
+                $formGhaibStatusPihak  = 'Tergugat Ghoib/Tidak Diketahui Alamatnya';
+                $formGhaibJenisPerkara = 'Gugatan';
+                $formGhaibUploadRelaas = 'Relaas Panggilan Tergugat/Termohon Ghoib';
+                $formGhaibStatusHukum  = '';
+            }
+            $ghaibDropdowns = function_exists('pa_sinova_ghaib_dropdown_options') ? pa_sinova_ghaib_dropdown_options() : array();
 
             $recLimit = ($filterRecType === 'yurisdiksi') ? 300 : 100;
             $recRows  = ($filterRecType === 'perkara')
@@ -6989,6 +7026,42 @@ function pa_sinova_render_admin_page(): void {
                                 </div>
                             </td></tr>
                             <tr><th id="pa-lbl-m3">Meta 3</th><td><input type="text" name="rec_meta_3" class="regular-text" value="<?php echo esc_attr($formRecM3); ?>"></td></tr>
+                            <tr class="pa-ghaib-extra" <?php echo $formRecType !== 'ghaib' ? 'style="display:none;"' : ''; ?>><th>Jenis Relaas</th><td>
+                                <select name="rec_ghaib_jenis_relaas" id="pa-ghaib-jenis-relaas" class="regular-text">
+                                    <?php foreach ((array) ($ghaibDropdowns['jenis_relaas'] ?? array()) as $gk => $gl) : ?>
+                                        <option value="<?php echo esc_attr($gk); ?>" <?php selected($formGhaibJenisRelaas, $gk); ?>><?php echo esc_html($gl); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </td></tr>
+                            <tr class="pa-ghaib-extra" <?php echo $formRecType !== 'ghaib' ? 'style="display:none;"' : ''; ?>><th>Status Pihak</th><td>
+                                <select name="rec_ghaib_status_pihak" id="pa-ghaib-status-pihak" class="regular-text">
+                                    <?php foreach ((array) ($ghaibDropdowns['status_pihak'] ?? array()) as $gk => $gl) : ?>
+                                        <option value="<?php echo esc_attr($gk); ?>" <?php selected($formGhaibStatusPihak, $gk); ?>><?php echo esc_html($gl); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </td></tr>
+                            <tr class="pa-ghaib-extra" <?php echo $formRecType !== 'ghaib' ? 'style="display:none;"' : ''; ?>><th>Jenis Perkara</th><td>
+                                <select name="rec_ghaib_jenis_perkara" id="pa-ghaib-jenis-perkara" class="regular-text">
+                                    <?php foreach ((array) ($ghaibDropdowns['jenis_perkara'] ?? array()) as $gk => $gl) : ?>
+                                        <option value="<?php echo esc_attr($gk); ?>" <?php selected($formGhaibJenisPerkara, $gk); ?>><?php echo esc_html($gl); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </td></tr>
+                            <tr class="pa-ghaib-extra" <?php echo $formRecType !== 'ghaib' ? 'style="display:none;"' : ''; ?>><th>Upload Relaas (Jenis)</th><td>
+                                <select name="rec_ghaib_upload_relaas" id="pa-ghaib-upload-relaas" class="regular-text">
+                                    <?php foreach ((array) ($ghaibDropdowns['upload_relaas'] ?? array()) as $gk => $gl) : ?>
+                                        <option value="<?php echo esc_attr($gk); ?>" <?php selected($formGhaibUploadRelaas, $gk); ?>><?php echo esc_html($gl); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </td></tr>
+                            <tr class="pa-ghaib-extra" <?php echo $formRecType !== 'ghaib' ? 'style="display:none;"' : ''; ?>><th>Status Hukum</th><td>
+                                <select name="rec_ghaib_status_hukum" id="pa-ghaib-status-hukum" class="regular-text">
+                                    <option value="" <?php selected($formGhaibStatusHukum, ''); ?>>-- Pilih Status Hukum (Opsional) --</option>
+                                    <?php foreach ((array) ($ghaibDropdowns['status_hukum'] ?? array()) as $gk => $gl) : ?>
+                                        <option value="<?php echo esc_attr($gk); ?>" <?php selected($formGhaibStatusHukum, $gk); ?>><?php echo esc_html($gl); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </td></tr>
                             <tr class="pa-peg-extra" <?php echo $formRecType !== 'pegawai' ? 'style="display:none;"' : ''; ?>><th>Foto Pegawai</th><td>
                                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                                     <input type="url" id="pa-rec-peg-photo" name="rec_meta_4" class="regular-text" style="flex:1;min-width:180px;" value="<?php echo esc_attr($formRecM4); ?>" placeholder="Kosongkan untuk monogram inisial">
@@ -6999,8 +7072,8 @@ function pa_sinova_render_admin_page(): void {
                             <tr class="pa-peg-extra" <?php echo $formRecType !== 'pegawai' ? 'style="display:none;"' : ''; ?>><th>Riwayat Pendidikan</th><td><textarea name="rec_meta_6" rows="2" class="regular-text" placeholder="S1 Syariah (2005); S2 Ilmu Hukum (2012)"><?php echo esc_textarea($formRecM6); ?></textarea></td></tr>
                             <tr class="pa-peg-extra" <?php echo $formRecType !== 'pegawai' ? 'style="display:none;"' : ''; ?>><th>Riwayat Jabatan / Diklat</th><td><textarea name="rec_meta_7" rows="2" class="regular-text" placeholder="Hakim PA A (2018); Wakil Ketua PA B (2023)"><?php echo esc_textarea($formRecM7); ?></textarea></td></tr>
                             <tr class="pa-stat-extra" <?php echo $formRecType !== 'statistik' ? 'style="display:none;"' : ''; ?>><th>Perkara E-Court (Opsional) <?php echo pa_sinova_info_tip('Jumlah perkara masuk lewat e-Court pada bulan terkait untuk ditampilkan di grafik & rasio e-Court.', 'Info Perkara E-Court'); ?></th><td><input type="number" min="0" name="rec_meta_4_ecourt" class="regular-text" value="<?php echo esc_attr(($recordFormFailed && $formRecType === 'statistik') ? sanitize_text_field(wp_unslash((string) ($_POST['rec_meta_4_ecourt'] ?? ''))) : ($formRecType === 'statistik' ? $formRecM4 : '')); ?>" placeholder="0"></td></tr>
-                            <tr><th id="pa-lbl-date"><?php echo $formRecType === 'ghaib' ? 'Tanggal Sidang' : 'Tanggal'; ?></th><td><input type="date" name="rec_date" value="<?php echo esc_attr($formRecDate); ?>"></td></tr>
-                            <tr><th>Urutan <?php echo pa_sinova_info_tip('Setiap data disimpan dengan ID unik sehingga angka urutan yang sama TIDAK akan menimpa data sebelumnya. Nomor otomatis naik +10 untuk entri baru.', 'Info Urutan'); ?></th><td><input type="number" id="pa-rec-sort-order" name="rec_sort_order" data-editing="<?php echo $isEditingRec ? '1' : '0'; ?>" value="<?php echo esc_attr((string) $formRecOrder); ?>" style="width:90px;"></td></tr>
+                            <tr><th id="pa-lbl-date"><?php echo $formRecType === 'ghaib' ? 'Tanggal Relaas' : 'Tanggal'; ?></th><td><input type="date" name="rec_date" value="<?php echo esc_attr($formRecDate); ?>"></td></tr>
+                            <tr><th><span id="pa-lbl-order-txt"><?php echo $formRecType === 'ghaib' ? 'Nomor Urut' : 'Urutan'; ?></span> <?php echo pa_sinova_info_tip('Setiap data disimpan dengan ID unik sehingga angka urutan yang sama TIDAK akan menimpa data sebelumnya.', 'Info Urutan'); ?></th><td><input type="number" id="pa-rec-sort-order" name="rec_sort_order" data-editing="<?php echo $isEditingRec ? '1' : '0'; ?>" value="<?php echo esc_attr((string) $formRecOrder); ?>" style="width:90px;"></td></tr>
                         </table>
                         <p style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                             <button type="submit" class="button button-primary"><?php echo $isEditingRec ? 'Simpan Perubahan' : 'Simpan'; ?></button>
@@ -7021,7 +7094,7 @@ function pa_sinova_render_admin_page(): void {
                                 jadwal:     ['Nomor Perkara', 'Agenda Sidang', 'Ruang Sidang', 'Jam (' + tzLabel + ')', 'Catatan', 'Opsional'],
                                 putusan:    ['Nomor Perkara / Judul Putusan', 'Amar / Ringkasan Putusan', 'Jenis Perkara', 'URL Salinan PDF / Putusan3 (HTTPS)', 'Majelis Hakim (Opsional)', 'Status Hukum (BHT / Kasasi)'],
                                 pegawai:    ['Nama Lengkap', 'Jabatan', 'Kelompok (Pimpinan/Hakim/dll)', 'NIP', 'Pangkat / Golongan', 'Pendidikan Terakhir'],
-                                ghaib:      ['Nomor Perkara', 'Status Pihak', 'Keterangan Singkat', 'Nama Pihak Dipanggil', 'Tautan Relaas', ''],
+                                ghaib:      ['Nomor Perkara', 'Status Pihak (Cadangan)', 'Jenis Perkara', 'Nama Pihak Dipanggil (Opsional)', 'Upload Relaas / Tautan PDF', ''],
                                 statistik:  ['Periode (Bulan Tahun)', 'Keterangan', 'Tahun', 'Jumlah Diterima', 'Jumlah Diputus', 'Jumlah Sisa'],
                                 inovasi:    ['Nama Aplikasi / Inovasi', 'Deskripsi Singkat Manfaat', 'Kategori (PTSP / Antrean / dll)', 'URL Aplikasi / Layanan (HTTPS)', 'URL Ikon / Gambar (Opsional)', 'Label Badge (mis. Unggulan)'],
                                 slider:     ['Judul Slide', 'Subjudul Singkat', 'Label Atas (Kicker)', 'URL Gambar Slide (HTTPS)', 'URL Tombol (Opsional)', 'Label Tombol'],
@@ -7036,6 +7109,11 @@ function pa_sinova_render_admin_page(): void {
                                 document.querySelectorAll('.pa-peg-extra').forEach(function(tr){ tr.style.display = (sel.value === 'pegawai') ? '' : 'none'; });
                                 document.querySelectorAll('.pa-stat-extra').forEach(function(tr){ tr.style.display = (sel.value === 'statistik') ? '' : 'none'; });
                                 var isGh = sel.value === 'ghaib';
+                                document.querySelectorAll('.pa-ghaib-extra').forEach(function(tr){ tr.style.display = isGh ? '' : 'none'; });
+                                var subRow = document.getElementById('pa-lbl-sub');
+                                if (subRow && subRow.parentElement) subRow.parentElement.hidden = isGh;
+                                var catRow = document.getElementById('pa-lbl-cat');
+                                if (catRow && catRow.parentElement) catRow.parentElement.hidden = isGh;
                                 var ghBox = document.getElementById('pa-ghaib-attachment');
                                 if (ghBox) ghBox.hidden = !isGh;
                                 var ghNote = document.getElementById('pa-ghaib-attach-note');
@@ -7047,18 +7125,41 @@ function pa_sinova_render_admin_page(): void {
                                 var m2Inp = document.getElementById('pa-rec-meta-2');
                                 if (m2Inp) m2Inp.placeholder = isGh ? 'https://drive.google.com/... atau klik Pilih / Unggah PDF' : (sel.value === 'ucapan' ? 'Contoh: Keluarga Besar Pengadilan Agama' : '');
                                 var lblDate = document.getElementById('pa-lbl-date');
-                                if (lblDate) lblDate.textContent = isGh ? 'Tanggal Sidang' : 'Tanggal';
+                                if (lblDate) lblDate.textContent = isGh ? 'Tanggal Relaas' : 'Tanggal';
+                                var lblOrd = document.getElementById('pa-lbl-order-txt');
+                                if (lblOrd) lblOrd.textContent = isGh ? 'Nomor Urut' : 'Urutan';
                                 var catInp = document.getElementById('pa-rec-cat-inp');
                                 if (catInp) catInp.setAttribute('list', isGh ? 'pa-ghaib-cat-list' : (sel.value === 'yurisdiksi' ? 'pa-yur-rad-list' : 'pa-peg-groups-list'));
                                 var titleInp = document.getElementById('pa-rec-title-inp');
                                 if (titleInp) {
                                     if (sel.value === 'yurisdiksi') titleInp.setAttribute('list', 'pa-yur-kec-list');
                                     else titleInp.removeAttribute('list');
+                                    titleInp.placeholder = isGh ? 'Contoh: 0214/Pdt.G/2026/PA.Cth' : '';
                                 }
                                 document.getElementById('pa-lbl-m3').parentElement.hidden = isGh;
                                 if (fromChange && !recEditing && sortInp) {
-                                    sortInp.value = (nextOrderMap && nextOrderMap[sel.value]) ? nextOrderMap[sel.value] : 10;
+                                    sortInp.value = (nextOrderMap && nextOrderMap[sel.value]) ? nextOrderMap[sel.value] : (isGh ? 1 : 10);
                                 }
+                            }
+                            var ghJR = document.getElementById('pa-ghaib-jenis-relaas');
+                            var ghUR = document.getElementById('pa-ghaib-upload-relaas');
+                            var ghSH = document.getElementById('pa-ghaib-status-hukum');
+                            var ghJP = document.getElementById('pa-ghaib-jenis-perkara');
+                            if (ghJR && ghUR) {
+                                ghJR.addEventListener('change', function(){
+                                    var isPbt = ghJR.value.indexOf('Pemberitahuan') !== -1;
+                                    ghUR.value = isPbt ? 'Relaas Pemberitahuan Tergugat/Termohon Ghoib' : 'Relaas Panggilan Tergugat/Termohon Ghoib';
+                                    if (isPbt && ghSH && ghSH.value === '') ghSH.value = 'BHT';
+                                });
+                            }
+                            var tInp = document.getElementById('pa-rec-title-inp');
+                            if (tInp && ghJP) {
+                                tInp.addEventListener('input', function(){
+                                    if (sel.value !== 'ghaib') return;
+                                    var v = tInp.value || '';
+                                    if (/Pdt\.P/i.test(v)) ghJP.value = 'Permohonan';
+                                    else if (/Pdt\.G/i.test(v)) ghJP.value = 'Gugatan';
+                                });
                             }
                             var testGhBtn = document.getElementById('pa-ghaib-test-url');
                             if (testGhBtn) {
@@ -7088,7 +7189,7 @@ function pa_sinova_render_admin_page(): void {
                             <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=all'); ?>" class="button button-small <?php echo $filterRecType === 'all' ? 'button-primary' : ''; ?>">Semua</a>
                             <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=perkara'); ?>" class="button button-small">Daftar Perkara (LIPA 1)</a>
                             <?php foreach ($recTypes as $rk => $rl) : ?>
-                                <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=' . $rk); ?>" class="button button-small <?php echo $filterRecType === $rk ? 'button-primary' : ''; ?>"><?php echo esc_html(ucfirst($rk)); ?></a>
+                                <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=' . $rk); ?>" class="button button-small <?php echo $filterRecType === $rk ? 'button-primary' : ''; ?>"><?php echo esc_html($rk === 'ghaib' ? $rl : ucfirst($rk)); ?></a>
                             <?php endforeach; ?>
                         </div>
                     </div>
@@ -7157,6 +7258,20 @@ function pa_sinova_render_admin_page(): void {
                                             $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#ecfdf5;color:#043927;font-size:10.5px;font-weight:700;">Push SIMTEPA</span>';
                                         } else {
                                             $rrSrcTag = '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:10.5px;font-weight:600;">Manual</span>';
+                                        }
+                                    } elseif (($rr['record_type'] ?? '') === 'ghaib' && is_array($rrMeta)) {
+                                        $jR = trim((string) ($rrMeta['jenis_relaas'] ?? ''));
+                                        $sH = trim((string) ($rrMeta['status_hukum'] ?? ''));
+                                        $nU = (int) ($rrMeta['nomor_urut'] ?? ($rr['sort_order'] ?? 0));
+                                        if ($jR !== '') {
+                                            $isPbtTag = stripos($jR, 'pemberitahuan') !== false;
+                                            $rrSrcTag .= '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:700;' . ($isPbtTag ? 'background:#fef3c7;color:#92400e;' : 'background:#ecfdf5;color:#065f46;') . '">' . esc_html($isPbtTag ? 'PBT Ghoib' : 'Panggilan Ghoib') . '</span>';
+                                        }
+                                        if ($sH !== '') {
+                                            $rrSrcTag .= '<span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:999px;background:#f1f5f9;color:#0f172a;font-size:10.5px;font-weight:700;">' . esc_html($sH) . '</span>';
+                                        }
+                                        if ($nU > 0) {
+                                            $rrSrcTag .= '<span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:10.5px;font-weight:700;">#' . (int) $nU . '</span>';
                                         }
                                     }
                                     $rrSubSummary = (string) ($rr['subtitle'] ?? '') . (!empty($rr['category']) ? ' · ' . $rr['category'] : '');
@@ -10134,6 +10249,14 @@ function pa_sinova_render_admin_page(): void {
                                             <option value="white_auto_dark" <?php selected($cfg['header_top_style'] ?? 'emerald', 'white_auto_dark'); ?>>Putih Bersih (Otomatis Hijau Zamrud di Dark Mode)</option>
                                         </select>
                                     </td></tr>
+                                    <tr><th>Ikon Sub-Menu Navbar <?php echo pa_sinova_info_tip('Opsional & bebas pilih per item. Menggunakan SVG vektor ringan internal (0 request eksternal) dan hanya ikon yang dipakai di menu yang dikirim ke halaman depan.', 'Info Ikon Sub-Menu'); ?></th><td>
+                                        <input type="hidden" name="submenu_icons_enabled" value="0">
+                                        <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">
+                                            <input type="checkbox" name="submenu_icons_enabled" value="1" <?php checked((string) ($cfg['submenu_icons_enabled'] ?? '0'), '1'); ?>>
+                                            Tampilkan Ikon SVG Ringan pada Sub-Menu Bilah Navigasi (48 Ikon Built-In + Ikon Kustom)
+                                        </label>
+                                        <p style="font-size:12px;color:#475569;margin:4px 0 0;">Pilihan ikon per item (bawaan, otomatis, tanpa ikon, atau unggah gambar/SVG sendiri) diatur melalui tab <a href="<?php echo esc_url($tabBaseUrl . 'menu_manager'); ?>">Menu, Sub-Menu &amp; Sematan</a>.</p>
+                                    </td></tr>
                                     <tr><th>Palet Aksen Visual <?php echo pa_sinova_info_tip('Pilih kombinasi warna standar atau aktifkan warna kustom satker di bawah.', 'Info Palet Aksen'); ?></th><td>
                                         <select name="accent_palette" class="regular-text">
                                             <option value="gold" <?php selected($cfg['accent_palette'] ?? 'gold', 'gold'); ?>>Hijau Institusional &amp; Royal Gold (#056e4f / #C9A227)</option>
@@ -10536,16 +10659,31 @@ function pa_sinova_render_admin_page(): void {
                             <summary><span>Panggilan Ghaib &amp; RSS Pengumuman MA RI, Badilag &amp; PTA</span><span class="pa-acc-meta"><span class="pa-set-badge<?php echo $ghaibEnabledNow ? ' is-ok' : ''; ?>">Ghaib: <?php echo $ghaibEnabledNow ? 'Aktif' : 'Nonaktif'; ?></span><span class="pa-set-badge<?php echo ($ptaAnnSettingOn && trim((string) ($cfg['rss_pta_url'] ?? '')) !== '') ? ' is-ok' : ''; ?>">PTA: <?php echo $ptaAnnSettingOn ? 'Tampil' : 'Disembunyikan'; ?></span><span class="pa-acc-chev" aria-hidden="true">▾</span></span></summary>
                             <div class="pa-set-acc-body">
                                 <table class="form-table">
-                                    <tr><th>Fitur &amp; Menu Panggilan Ghaib <?php echo pa_sinova_info_tip('Hilangkan centang untuk menyembunyikan menu navigasi publik, pintasan layanan, tab Panggilan Ghaib, & menu Kepaniteraan Panggilan Ghaib (cocok untuk PTA atau satker yang tidak memiliki panggilan ghaib). Kriteria B2.4 otomatis disesuaikan.', 'Info Fitur Panggilan Ghaib'); ?></th><td>
+                                    <tr><th>Fitur &amp; Label Layanan <?php echo pa_sinova_info_tip('Satker bebas menentukan label layanan (misal Panggilan Ghaib atau Panggilan Relaas), atau menonaktifkannya untuk PTA/satker tertentu. Kriteria B2.4 otomatis disesuaikan.', 'Info Fitur Panggilan Ghaib / Relaas'); ?></th><td>
                                         <input type="hidden" name="enable_panggilan_ghaib" value="0">
                                         <label style="display:inline-flex;align-items:center;gap:6px;margin-bottom:6px;font-weight:600;">
                                             <input type="checkbox" id="pa-set-enable-ghaib" name="enable_panggilan_ghaib" value="1" <?php checked($ghaibEnabledNow); ?>>
-                                            Tampilkan fitur, menu navigasi, &amp; tab Panggilan Ghaib
+                                            Tampilkan fitur, menu navigasi, &amp; tab <?php echo esc_html(function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib'); ?>
                                         </label><br>
+                                        <div style="margin:6px 0 8px;">
+                                            <label for="pa-set-ghaib-label" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Nama / Label Layanan (dapat diganti menjadi Panggilan Relaas):</label>
+                                            <input type="text" id="pa-set-ghaib-label" name="ghaib_service_label" maxlength="60" class="regular-text" value="<?php echo esc_attr(function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib'); ?>" placeholder="Panggilan Ghaib atau Panggilan Relaas" style="max-width:320px;">
+                                            <p style="font-size:12px;color:#475569;margin:4px 0 0;">Mendukung pengumuman terpadu (filter Panggilan Ghoib &amp; PBT Putusan) maupun pemisahan blok lewat shortcode <code>[pa_panggilan_relaas jenis="panggilan"]</code> dan <code>[pa_panggilan_relaas jenis="pbt"]</code>.</p>
+                                        </div>
                                         <label id="pa-set-remove-ghaib-wrap" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#475569;<?php echo $ghaibEnabledNow ? 'opacity:.65;' : ''; ?>">
                                             <input type="checkbox" name="remove_ghaib_menu_item" value="1">
                                             Sekalian hapus permanen item &ldquo;Panggilan Ghaib&rdquo; dari Menu Utama WordPress saat disimpan (opsional; tanpa ini pun menu sudah otomatis disembunyikan)
                                         </label>
+                                    </td></tr>
+                                    <tr><th>Panduan Singkat Pengumuman Satker &amp; PTA</th><td>
+                                        <div style="background:#f8fbf9;border:1px solid #d5e6dc;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.55;">
+                                            <div style="margin-bottom:6px;">• <strong>Pengumuman Satker:</strong> Buat Pos WordPress dengan kategori <code>pengumuman</code> / <code>pengumuman-satker</code>, atau input data Relaas Ghoib / PBT.</div>
+                                            <div style="margin-bottom:8px;">• <strong>Pengumuman PTA:</strong> Isi URL RSS PTA Wilayah &amp; centang opsi <em>Tampilkan Pengumuman PTA Wilayah</em> di bawah.</div>
+                                            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                                <a href="<?php echo esc_url(admin_url('post-new.php')); ?>" class="button button-small">+ Buat Pos Pengumuman Satker</a>
+                                                <a href="<?php echo esc_url($tabBaseUrl . 'data&rec_type=ghaib'); ?>" class="button button-small">+ Input <?php echo esc_html(function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib / Relaas'); ?></a>
+                                            </div>
+                                        </div>
                                     </td></tr>
                                     <tr><th>Fitur Pengumuman PTA Wilayah <?php echo pa_sinova_info_tip('Hilangkan centang untuk menyembunyikan tab & panel Pengumuman PTA secara instan tanpa menghapus URL RSS PTA di bawah. Untuk menampilkannya, pastikan URL RSS PTA Wilayah terisi.', 'Info Pengumuman PTA'); ?></th><td>
                                         <input type="hidden" name="enable_pta_announcements" value="0">

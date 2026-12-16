@@ -95,10 +95,24 @@ if (!function_exists('pa_sinova_joomla_placeholder_rules')) {
 
 if (!function_exists('pa_sinova_joomla_clean_tags')) {
     function pa_sinova_joomla_clean_tags(string $html): string {
-        $html = (string) preg_replace('/\{source\}.*?\{\/source\}/is', '', $html);
+        $html = (string) preg_replace('/\{source(?:\s+[^}]*)?\}.*?\{\/source\}/is', '', $html);
         $html = (string) preg_replace('/\{loadposition\s+[^}]+\}/i', '', $html);
         $html = (string) preg_replace('/\{loadmodule\s+[^}]+\}/i', '', $html);
-        $html = (string) preg_replace('/\{gallery\}.*?\{\/gallery\}/is', '', $html);
+        $html = (string) preg_replace('/\{gallery(?:\s+[^}]*)?\}.*?\{\/gallery\}/is', '', $html);
+        $html = (string) preg_replace_callback('/\{pdf\s*=\s*([^|}\s]+)(?:\|([^}]*))?\}/i', static function (array $m): string {
+            $rawUrl = trim((string) ($m[1] ?? ''));
+            $label  = trim((string) ($m[2] ?? ''));
+            $safeU  = function_exists('esc_url') ? esc_url($rawUrl, array('http', 'https')) : $rawUrl;
+            if ($safeU === '' && strpos($rawUrl, '/') === 0) {
+                $safeU = function_exists('esc_url') ? esc_url($rawUrl) : $rawUrl;
+            }
+            if ($safeU === '') {
+                return '';
+            }
+            $txt = $label !== '' ? $label : basename((string) parse_url($rawUrl, PHP_URL_PATH) ?: 'Unduh Dokumen PDF');
+            return '<a href="' . $safeU . '" target="_blank" rel="noopener noreferrer">' . esc_html($txt) . '</a>';
+        }, $html);
+        $html = (string) preg_replace('/\{\/pdf\}/i', '', $html);
         return trim($html);
     }
 }

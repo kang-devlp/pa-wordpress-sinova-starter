@@ -509,6 +509,9 @@ add_filter('body_class', static function ($classes) {
     if ($hdrTopStyle === 'white_auto_dark') {
         $classes[] = 'pa-hdr-top-white';
     }
+    if (((string) ($cfg['submenu_icons_enabled'] ?? '0')) === '1') {
+        $classes[] = 'pa-submenu-icons-on';
+    }
     return $classes;
 });
 
@@ -1313,7 +1316,7 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
                         <?php endif; ?>
                         <a class="pa-sipp-btn-open" href="<?php echo esc_url($embedUrl); ?>" target="_blank" rel="noopener noreferrer">Layar Penuh &#8599;</a>
                     <?php else : ?>
-                        <?php if ($ghaibOn) : ?><a class="pa-sipp-btn-sec" href="<?php echo esc_url($ghaibUrl); ?>">Panggilan Ghaib</a><?php endif; ?>
+                        <?php if ($ghaibOn) : $gLblBtn = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib'; ?><a class="pa-sipp-btn-sec" href="<?php echo esc_url($ghaibUrl); ?>"><?php echo esc_html($gLblBtn); ?></a><?php endif; ?>
                         <a class="pa-sipp-btn-open" href="<?php echo esc_url($agendaUrl); ?>">Lihat Semua Jadwal →</a>
                     <?php endif; ?>
                 </div>
@@ -1389,9 +1392,9 @@ function pa_sinova_render_schedule_dashboard(array $atts = array()): string {
                 <span>Sumber resmi: <strong><?php echo esc_html($satker); ?></strong> · Persidangan terbuka untuk umum sesuai ketentuan peradilan.</span>
                 <div class="pa-sched-foot-links">
                     <a href="<?php echo esc_url($agendaUrl); ?>">Halaman Jadwal Sidang</a>
-                    <?php if ($ghaibOn) : ?>
+                    <?php if ($ghaibOn) : $gLblFoot = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib'; ?>
                         <span aria-hidden="true">·</span>
-                        <a href="<?php echo esc_url($ghaibUrl); ?>">Panggilan Ghaib</a>
+                        <a href="<?php echo esc_url($ghaibUrl); ?>"><?php echo esc_html($gLblFoot); ?></a>
                     <?php endif; ?>
                     <?php if ($sippPortal !== '' && stripos($sippPortal, 'pa-contoh') === false) : ?>
                         <span aria-hidden="true">·</span>
@@ -1569,10 +1572,11 @@ function pa_sinova_render_services_judicial_registry(array $svcItems, array $cfg
         );
     };
 
-    $ghaibRegOn = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+    $ghaibRegOn  = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+    $ghaibRegLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib';
     $infoPubItems = array();
     if ($ghaibRegOn) {
-        $infoPubItems[] = $mkRow('panggilan-ghaib', 'Panggilan Ghaib', 'Pengumuman panggilan sidang bagi pihak yang tidak diketahui alamatnya.', 'ghaib');
+        $infoPubItems[] = $mkRow('panggilan-ghaib', $ghaibRegLbl, 'Pengumuman relaas panggilan & pemberitahuan putusan pihak tidak diketahui alamatnya.', 'ghaib');
     }
     $infoPubItems[] = $mkRow('akses-informasi', 'PPID & Pengaduan', 'Permohonan informasi publik dan penyampaian pengaduan masyarakat.', 'ppid');
 
@@ -2243,10 +2247,11 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         $tabOrd  = (string) ($bCfg['tab_order'] ?? ($cfg['announcements_tab_order'] ?? ''));
         $annOpts = array('default_tab' => $defTab, 'tab_order' => $tabOrd);
         if ($w <= 6 && function_exists('pa_portal_render_announcements_compact')) {
-            $ghaibOnAnn = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+            $ghaibOnAnn  = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+            $ghaibLblAnn = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib';
             $annHeading = ($title !== '' && ($ghaibOnAnn || $title !== 'Pengumuman & Panggilan Ghaib'))
-                ? $title
-                : ($ghaibOnAnn ? 'Pengumuman & Panggilan Ghaib' : 'Pengumuman Resmi');
+                ? (($title === 'Pengumuman & Panggilan Ghaib' && $ghaibLblAnn !== 'Panggilan Ghaib') ? ('Pengumuman & ' . $ghaibLblAnn) : $title)
+                : ($ghaibOnAnn ? ('Pengumuman & ' . $ghaibLblAnn) : 'Pengumuman Resmi');
             return pa_portal_render_announcements_compact($annHeading, $lim, $annOpts);
         }
         return pa_ui_safe_shortcode('pa_official_announcements', '[pa_official_announcements limit="' . $lim . '" title="' . esc_attr($title) . '" default_tab="' . esc_attr($defTab) . '" tab_order="' . esc_attr($tabOrd) . '"]');
@@ -2759,11 +2764,12 @@ function pa_sinova_render_beranda(): string {
     $tickerTxt = trim((string) ($cfg['home_ticker_text'] ?? ''));
     $tickLen   = function_exists('mb_strlen') ? mb_strlen($tickerTxt, 'UTF-8') : strlen($tickerTxt);
     $tickDur   = max(18, min(65, (int) round(max(40, $tickLen) * 0.24)));
-    $ghaibOn   = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+    $ghaibOn       = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+    $ghaibTickLbl  = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib';
     $tickerLinkUrl = function_exists('pa_sinova_resolve_page_url')
         ? pa_sinova_resolve_page_url($ghaibOn ? 'panggilan-ghaib' : 'pengumuman-resmi')
         : home_url($ghaibOn ? '/panggilan-ghaib/' : '/pengumuman-resmi/');
-    $tickerLinkLbl = $ghaibOn ? 'Panggilan Ghaib →' : 'Pengumuman →';
+    $tickerLinkLbl = $ghaibOn ? ($ghaibTickLbl . ' →') : 'Pengumuman →';
 
     $slots              = array();
     $hasSocialFeedBlock = false;
@@ -5040,6 +5046,47 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
     min-width: 0;
     overflow-wrap: break-word;
 }
+.pa-mega-ico {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: rgba(var(--pa-green-rgb, 5, 110, 79), 0.08);
+    color: var(--pa-green, #056e4f);
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+.pa-mega-ico svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+}
+.pa-mega-ico img {
+    width: 15px;
+    height: 15px;
+    object-fit: contain;
+    display: block;
+    border-radius: 3px;
+}
+.pa-mega-ico-custom {
+    background: transparent;
+}
+.pa-mega-card-link:hover .pa-mega-ico,
+.pa-mega-group-card.is-detail-active .pa-mega-ico,
+.pa-mega-sublink:hover .pa-mega-ico {
+    background: rgba(var(--pa-green-rgb, 5, 110, 79), 0.14);
+    color: var(--pa-green-dark, #043927);
+}
+body.pa-submenu-icons-on .pa-mega-sublink.has-pa-ico,
+body.pa-submenu-icons-on .pa-mega-group-link.has-pa-ico,
+body.pa-submenu-icons-on .pa-mega-group-trigger.has-pa-ico {
+    align-items: center !important;
+}
+body.pa-submenu-icons-on .pa-mega-sublink.has-pa-ico::before {
+    display: none !important;
+}
 .pa-mega-group-card {
     display: flex;
     flex-direction: column;
@@ -5109,6 +5156,7 @@ body.pa-sinova-classic-shell #ast-desktop-header .main-header-menu .sub-menu .pa
     min-width: 0 !important;
     display: flex !important;
     align-items: center !important;
+    gap: 8px !important;
     min-height: 40px !important;
     font-size: 13px !important;
     font-weight: 700 !important;
@@ -8530,6 +8578,19 @@ html[data-pa-theme="dark"] .pa-mega-detail-title,
 html[data-pa-theme="dark"] .pa-mega-detail-direct {
     color: #E5C158;
 }
+html[data-pa-theme="dark"] .pa-mega-ico {
+    background: rgba(229, 193, 88, 0.12);
+    color: #E5C158;
+}
+html[data-pa-theme="dark"] .pa-mega-ico-custom {
+    background: rgba(255, 255, 255, 0.08);
+}
+html[data-pa-theme="dark"] .pa-mega-card-link:hover .pa-mega-ico,
+html[data-pa-theme="dark"] .pa-mega-group-card.is-detail-active .pa-mega-ico,
+html[data-pa-theme="dark"] .pa-mega-sublink:hover .pa-mega-ico {
+    background: rgba(229, 193, 88, 0.22);
+    color: #fde68a;
+}
 html[data-pa-theme="dark"] .pa-shell-menu > li > a,
 html[data-pa-theme="dark"] .pa-shell-submenu a,
 html[data-pa-theme="dark"] .pa-ticker-link,
@@ -10486,7 +10547,7 @@ html[data-pa-theme="dark"] .pa-sf-date { color: #94a3b8; }
     .pa-starter-showcase { padding: 0 2px; }
     .pa-grid-panel { padding: 14px; border-radius: 14px; }
 }
-/* Kanal YouTube & Playlist Satker (v3.2.9 · Adaptif 1 / 2-3 / >3 Video) */
+/* Kanal YouTube & Playlist Satker (v3.3.0 · Adaptif 1 / 2-3 / >3 Video) */
 .pa-yt-panel {
     display: flex;
     flex-direction: column;
@@ -11688,7 +11749,7 @@ html[data-pa-theme="dark"] .pa-promo-body p { color: #cbd5e1; }
     $cssMin = (string) preg_replace('/\s*\r?\n\s*/', '', $cssMin);
     $cssMin = (string) preg_replace('/\s{2,}/', ' ', $cssMin);
     $cssMin = trim(str_replace(array(' {', '{ ', ' }', '; '), array('{', '{', '}', ';'), $cssMin));
-    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.9') . '|' . md5($cssMin)), 0, 12);
+    $cssKey = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.3.0') . '|' . md5($cssMin)), 0, 12);
     $cssUrl = pa_sinova_write_cached_asset('pa-ui-' . $cssKey . '-min.css', $cssMin);
     if ($cssUrl !== '') : ?>
 <link rel="stylesheet" id="pa-sinova-starter-ui-css" href="<?php echo esc_url($cssUrl); ?>">
@@ -11827,13 +11888,23 @@ add_action('wp_body_open', static function () {
                                 $h = strtolower((string) wp_parse_url($u, PHP_URL_HOST));
                                 return ($h !== '' && $siteHostNav !== '' && $h !== $siteHostNav) || (!empty($navItem->target) && $navItem->target === '_blank');
                             };
+                            $navIcoAttrs = static function (object $navItem): string {
+                                if (!function_exists('pa_sinova_resolve_nav_submenu_icon')) {
+                                    return '';
+                                }
+                                $info = pa_sinova_resolve_nav_submenu_icon($navItem);
+                                if ($info['ico'] === '') {
+                                    return '';
+                                }
+                                return ' data-pa-ico="' . esc_attr($info['ico']) . '"' . ($info['url'] !== '' ? ' data-pa-ico-url="' . esc_attr($info['url']) . '"' : '');
+                            };
                             foreach ($kids as $kid) :
                                 $kidUrl    = (string) ($kid->url ?? '');
                                 $isExtNd   = $isExtLink($kid);
                                 $grandkids = $children[(int) $kid->ID] ?? array();
                             ?>
                                 <li>
-                                    <a href="<?php echo esc_url($kidUrl); ?>"<?php echo $isExtNd ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html($kid->title); ?></a>
+                                    <a href="<?php echo esc_url($kidUrl); ?>"<?php echo $isExtNd ? ' target="_blank" rel="noopener noreferrer"' : ''; ?><?php echo $navIcoAttrs($kid); ?>><?php echo esc_html($kid->title); ?></a>
                                     <?php if (!empty($grandkids)) : ?>
                                         <ul class="pa-shell-sub2">
                                             <?php foreach ($grandkids as $gk) :
@@ -11842,14 +11913,14 @@ add_action('wp_body_open', static function () {
                                                 $ggrandkids = $children[(int) $gk->ID] ?? array();
                                             ?>
                                                 <li>
-                                                    <a href="<?php echo esc_url($gkUrl); ?>"<?php echo $isExtGk ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html($gk->title); ?></a>
+                                                    <a href="<?php echo esc_url($gkUrl); ?>"<?php echo $isExtGk ? ' target="_blank" rel="noopener noreferrer"' : ''; ?><?php echo $navIcoAttrs($gk); ?>><?php echo esc_html($gk->title); ?></a>
                                                     <?php if (!empty($ggrandkids)) : ?>
                                                         <ul class="pa-shell-sub3">
                                                             <?php foreach ($ggrandkids as $ggk) :
                                                                 $ggkUrl = (string) ($ggk->url ?? '');
                                                                 $isExtGgk = $isExtLink($ggk);
                                                             ?>
-                                                                <li><a href="<?php echo esc_url($ggkUrl); ?>"<?php echo $isExtGgk ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>><?php echo esc_html($ggk->title); ?></a></li>
+                                                                <li><a href="<?php echo esc_url($ggkUrl); ?>"<?php echo $isExtGgk ? ' target="_blank" rel="noopener noreferrer"' : ''; ?><?php echo $navIcoAttrs($ggk); ?>><?php echo esc_html($ggk->title); ?></a></li>
                                                             <?php endforeach; ?>
                                                         </ul>
                                                     <?php endif; ?>
@@ -12597,12 +12668,68 @@ if ($rvKeyOpt !== '') :
                 if(!sub) return;
                 trigger.setAttribute('aria-expanded', 'false');
 
+                var navIconsOn = document.body.classList.contains('pa-submenu-icons-on');
+                var navIconMap = {};
+                if(navIconsOn){
+                    try {
+                        var mapEl = document.getElementById('pa-nav-icons-map');
+                        if(mapEl && mapEl.textContent) navIconMap = JSON.parse(mapEl.textContent) || {};
+                    } catch(e){ navIconMap = {}; }
+                }
+                function makeNavIconEl(obj){
+                    if(!navIconsOn || !obj || !obj.ico || obj.ico === 'none') return null;
+                    if(obj.ico === 'custom' && obj.icoUrl){
+                        var spc = document.createElement('span');
+                        spc.className = 'pa-mega-ico pa-mega-ico-custom';
+                        spc.setAttribute('aria-hidden', 'true');
+                        var im = document.createElement('img');
+                        im.src = obj.icoUrl;
+                        im.alt = '';
+                        im.width = 16;
+                        im.height = 16;
+                        im.loading = 'lazy';
+                        im.decoding = 'async';
+                        spc.appendChild(im);
+                        return spc;
+                    }
+                    var bodyMarkup = navIconMap[obj.ico] || '';
+                    if(!bodyMarkup) return null;
+                    var sp = document.createElement('span');
+                    sp.className = 'pa-mega-ico';
+                    sp.setAttribute('aria-hidden', 'true');
+                    var svg = document.createElementNS(svgNs, 'svg');
+                    svg.setAttribute('viewBox', '0 0 24 24');
+                    svg.setAttribute('width', '14');
+                    svg.setAttribute('height', '14');
+                    svg.setAttribute('fill', 'none');
+                    svg.setAttribute('stroke', 'currentColor');
+                    svg.setAttribute('stroke-width', '1.8');
+                    svg.setAttribute('stroke-linecap', 'round');
+                    svg.setAttribute('stroke-linejoin', 'round');
+                    svg.setAttribute('aria-hidden', 'true');
+                    var tagRe = /<(path|circle|rect|line|polyline|polygon)\b([^>]*?)\s*\/?>/gi;
+                    var attrRe = /([a-zA-Z0-9_-]+)="([^"]*)"/g;
+                    var tm;
+                    while((tm = tagRe.exec(bodyMarkup)) !== null){
+                        var shape = document.createElementNS(svgNs, tm[1]);
+                        var am;
+                        attrRe.lastIndex = 0;
+                        while((am = attrRe.exec(tm[2])) !== null){
+                            shape.setAttribute(am[1], am[2]);
+                        }
+                        svg.appendChild(shape);
+                    }
+                    sp.appendChild(svg);
+                    return sp;
+                }
                 function makeLinkObj(a){
                     return {
                         label: extractLabel(a),
                         href: (a.getAttribute('href') || '').trim(),
                         target: a.getAttribute('target') || '',
-                        rel: a.getAttribute('rel') || ''
+                        rel: a.getAttribute('rel') || '',
+                        ico: a.getAttribute('data-pa-ico') || '',
+                        icoUrl: a.getAttribute('data-pa-ico-url') || ''
                     };
                 }
                 function buildAnchorEl(cls, obj, txt){
@@ -12611,7 +12738,19 @@ if ($rvKeyOpt !== '') :
                     a.setAttribute('href', obj.href);
                     if(obj.target) a.setAttribute('target', obj.target);
                     if(obj.rel) a.setAttribute('rel', obj.rel);
-                    a.textContent = txt || obj.label;
+                    var labelText = txt || obj.label;
+                    var showIco = cls.indexOf('pa-mega-detail-direct') === -1;
+                    var icoEl = showIco ? makeNavIconEl(obj) : null;
+                    if(icoEl){
+                        a.classList.add('has-pa-ico');
+                        a.appendChild(icoEl);
+                        var lblSpan = document.createElement('span');
+                        lblSpan.className = 'pa-mega-card-label';
+                        lblSpan.textContent = labelText;
+                        a.appendChild(lblSpan);
+                    } else {
+                        a.textContent = labelText;
+                    }
                     return a;
                 }
 
@@ -12818,6 +12957,8 @@ if ($rvKeyOpt !== '') :
                                 dl4Btn.type = 'button';
                                 dl4Btn.className = 'pa-mega-sub3-trigger';
                                 dl4Btn.setAttribute('aria-expanded', 'false');
+                                var dl4Ico = makeNavIconEl(ch.node);
+                                if(dl4Ico) dl4Btn.appendChild(dl4Ico);
                                 var dl4Txt = document.createElement('span');
                                 dl4Txt.className = 'pa-mega-card-label';
                                 dl4Txt.textContent = ch.node.label;
@@ -12869,7 +13010,9 @@ if ($rvKeyOpt !== '') :
                     if(!g.children.length){
                         if(isNavigableHref(g.node.href)){
                             var cardA = buildAnchorEl('pa-mega-card-link', g.node, '');
-                            cardA.textContent = '';
+                            while(cardA.firstChild) cardA.removeChild(cardA.firstChild);
+                            var cIco = makeNavIconEl(g.node);
+                            if(cIco) cardA.appendChild(cIco);
                             var lbl = document.createElement('span');
                             lbl.className = 'pa-mega-card-label';
                             lbl.textContent = g.node.label;
@@ -12879,6 +13022,8 @@ if ($rvKeyOpt !== '') :
                         } else {
                             var cardS = document.createElement('span');
                             cardS.className = 'pa-mega-card-link is-static';
+                            var sIco = makeNavIconEl(g.node);
+                            if(sIco) cardS.appendChild(sIco);
                             var sLbl = document.createElement('span');
                             sLbl.className = 'pa-mega-card-label';
                             sLbl.textContent = g.node.label;
@@ -12912,6 +13057,11 @@ if ($rvKeyOpt !== '') :
                             grpBtn.type = 'button';
                             grpBtn.className = 'pa-mega-group-trigger';
                             grpBtn.setAttribute('aria-expanded', 'false');
+                            var grpIco = makeNavIconEl(g.node);
+                            if(grpIco){
+                                grpBtn.classList.add('has-pa-ico');
+                                grpBtn.appendChild(grpIco);
+                            }
                             var gSpan = document.createElement('span');
                             gSpan.className = 'pa-mega-card-label';
                             gSpan.textContent = g.node.label;
@@ -12971,6 +13121,8 @@ if ($rvKeyOpt !== '') :
                                     l4Btn.type = 'button';
                                     l4Btn.className = 'pa-mega-sub3-trigger';
                                     l4Btn.setAttribute('aria-expanded', 'false');
+                                    var l4Ico = makeNavIconEl(ch.node);
+                                    if(l4Ico) l4Btn.appendChild(l4Ico);
                                     var l4Txt = document.createElement('span');
                                     l4Txt.className = 'pa-mega-card-label';
                                     l4Txt.textContent = ch.node.label;
@@ -15246,10 +15398,24 @@ if ($rvKeyOpt !== '') :
 })();
 <?php
     $jsRaw     = trim((string) ob_get_clean());
-    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.2.9') . '|' . md5($jsRaw)), 0, 10);
+    $jsKey     = substr(md5((defined('PA_SINOVA_STARTER_BUILD') ? PA_SINOVA_STARTER_BUILD : '3.3.0') . '|' . md5($jsRaw)), 0, 10);
     $jsUrl     = pa_sinova_write_cached_asset('pa-a11y-' . $jsKey . '-min.js', $jsRaw);
     $jsNonce   = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
     $jsNonceAt = $jsNonce !== '' ? ' nonce="' . esc_attr($jsNonce) . '"' : '';
+    $navCfg    = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    if (((string) ($navCfg['submenu_icons_enabled'] ?? '0')) === '1' && !empty($GLOBALS['pa_nav_used_icons']) && function_exists('pa_sinova_menu_icon_pack_catalog')) {
+        $fullCat  = pa_sinova_menu_icon_pack_catalog();
+        $usedBodies = array();
+        foreach (array_keys((array) $GLOBALS['pa_nav_used_icons']) as $uSlug) {
+            if (isset($fullCat[$uSlug]['body'])) {
+                $usedBodies[$uSlug] = $fullCat[$uSlug]['body'];
+            }
+        }
+        if (!empty($usedBodies)) {
+            $jsonBodies = str_replace('</', '<\\/', (string) wp_json_encode($usedBodies));
+            echo '<script id="pa-nav-icons-map" type="application/json"' . $jsNonceAt . '>' . $jsonBodies . "</script>\n";
+        }
+    }
     if ($jsUrl !== '') : ?>
 <script id="pa-a11y-js" src="<?php echo esc_url($jsUrl); ?>" defer></script>
     <?php else : ?>

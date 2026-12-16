@@ -29,6 +29,7 @@ if (!function_exists('pa_kd_builder_sinova_widgets')) {
             'pa_jadwal_sidang'             => 'Jadwal Sidang',
             'pa_sinova_schedule_dashboard' => 'Dashboard Jadwal Sidang & Slide SIPP',
             'pa_panggilan_ghaib'           => 'Daftar Panggilan Ghaib',
+            'pa_panggilan_relaas'          => 'Daftar Panggilan Relaas & PBT',
             'pa_statistik_perkara'         => 'Statistik Perkara',
             'pa_pegawai_grid'              => 'Profil Pejabat & Pegawai',
             'pa_pimpinan_showcase'         => 'Coverflow 3D Pimpinan & Pegawai (Gaya MA RI)',
@@ -265,7 +266,7 @@ if (!function_exists('pa_kd_builder_sanitize_blocks')) {
                         'title'  => sanitize_text_field((string) ($d['title'] ?? '')),
                         'source' => sanitize_text_field((string) ($d['source'] ?? '')),
                         'manual' => sanitize_textarea_field((string) ($d['manual'] ?? '')),
-                        'limit'  => max(2, min(12, (int) ($d['limit'] ?? 6))),
+                        'limit'  => max(1, min(12, (int) ($d['limit'] ?? 6))),
                     );
                     break;
             }
@@ -400,8 +401,10 @@ if (!function_exists('pa_kd_builder_compile_block')) {
                 $rawUrl = trim((string) ($data['url'] ?? ''));
                 $title  = trim((string) ($data['title'] ?? 'Pratinjau Dokumen PDF'));
                 $height = max(280, min(1000, (int) ($data['height'] ?? 540)));
-                $embedUrl = $rawUrl;
-                if (preg_match('#drive\.google\.com/file/d/([^/]+)#i', $rawUrl, $m)) {
+                $embedUrl = function_exists('pa_sinova_build_preview_url')
+                    ? (pa_sinova_build_preview_url($rawUrl, false) ?: $rawUrl)
+                    : $rawUrl;
+                if ($embedUrl === $rawUrl && preg_match('#drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^\#]*&)?id=)([A-Za-z0-9_-]+)#i', $rawUrl, $m)) {
                     $embedUrl = 'https://drive.google.com/file/d/' . $m[1] . '/preview';
                 }
                 if ($embedUrl !== '') {
@@ -446,7 +449,7 @@ if (!function_exists('pa_kd_builder_compile_block')) {
                             continue;
                         }
                         $cells = array_map('trim', explode('|', $line));
-                        if ($idx === 0) {
+                        if ($thead === '') {
                             $ths = array_map(static function ($c) { return '<th>' . esc_html($c) . '</th>'; }, $cells);
                             $thead = '<thead><tr>' . implode('', $ths) . '</tr></thead>';
                         } else {

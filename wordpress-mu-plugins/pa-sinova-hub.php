@@ -472,11 +472,18 @@ function pa_sinova_verify_hmac(WP_REST_Request $req) {
 }
 
 function pa_sinova_safe_unlink_local_pdf(string $docUrl): void {
-    $baseUrl = trailingslashit(content_url('uploads/sinova-docs'));
-    if (strpos($docUrl, $baseUrl) !== 0) {
+    $baseUrl  = trailingslashit(content_url('uploads/sinova-docs'));
+    $baseHost = strtolower((string) parse_url($baseUrl, PHP_URL_HOST));
+    $docHost  = strtolower((string) parse_url($docUrl, PHP_URL_HOST));
+    if ($baseHost !== '' && $docHost !== '' && $baseHost !== $docHost) {
         return;
     }
-    $rel  = ltrim(substr($docUrl, strlen($baseUrl)), '/');
+    $basePath = rtrim((string) parse_url($baseUrl, PHP_URL_PATH), '/') . '/';
+    $docPath  = (string) parse_url($docUrl, PHP_URL_PATH);
+    if ($basePath === '/' || $docPath === '' || strpos($docPath, $basePath) !== 0) {
+        return;
+    }
+    $rel  = rawurldecode(ltrim(substr($docPath, strlen($basePath)), '/'));
     $root = realpath(WP_CONTENT_DIR . '/uploads/sinova-docs');
     if (!$root || $rel === '') {
         return;
@@ -956,15 +963,17 @@ function pa_sinova_split_archive_years(array $allYears, array $yearDocCounts, in
 
 function pa_sinova_build_preview_url(string $url, bool $isPdf = false): string {
     $clean = trim($url);
-    if ($clean === '') {
+    if ($clean === '' || preg_match('#drive\.google\.com/(?:drive/)?folders/#i', $clean)) {
         return '';
     }
-    if ($isPdf || preg_match('/\.pdf(?:$|\?)/i', $clean)) {
-        return $clean;
-    }
-    if (preg_match('#drive\.google\.com/file/d/([A-Za-z0-9_-]+)#i', $clean, $dm)
-        || preg_match('#drive\.google\.com/open\?id=([A-Za-z0-9_-]+)#i', $clean, $dm)) {
+    if (preg_match('#drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^\#]*&)?id=)([A-Za-z0-9_-]+)#i', $clean, $dm)) {
         return 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
+    }
+    if (preg_match('#docs\.google\.com/(document|spreadsheets|presentation)/d/([A-Za-z0-9_-]+)#i', $clean, $gm)) {
+        return 'https://docs.google.com/' . strtolower($gm[1]) . '/d/' . $gm[2] . '/preview';
+    }
+    if ($isPdf || preg_match('/\.pdf(?:$|\?|\#)/i', $clean)) {
+        return $clean;
     }
     return '';
 }

@@ -110,7 +110,7 @@ function pa_portal_ssrf_safe_get(string $url, array $allowedSuffixes = array('ma
             'redirection'         => 0,
             'sslverify'           => true,
             'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.0'),
+            'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.0'),
         );
         if (!empty($headers)) {
             $reqArgs['headers'] = $headers;
@@ -163,7 +163,7 @@ function pa_portal_ssrf_safe_post(string $url, array $postBody = array(), array 
         'redirection'         => 0,
         'sslverify'           => true,
         'limit_response_size' => max(65536, min(8388608, $maxBytes)),
-        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.2.9'),
+        'user-agent'          => 'PA-SINOVA-Portal/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.0'),
         'body'                => $postBody,
     );
     if (!empty($headers)) {
@@ -252,19 +252,378 @@ function pa_portal_format_id_date(int $ts): string {
     return gmdate('d', $wib) . ' ' . ($mons[$m] ?? gmdate('M', $wib)) . ' ' . gmdate('Y', $wib);
 }
 
+/**
+ * Ekstrak struktur tabel HTML (rows/cells/img/link) menggunakan DOMDocument bila aktif,
+ * dengan fallback tokenizer PHP murni agar hosting tanpa ext-dom tetap bisa sinkronisasi.
+ *
+ * @return array<int, array<int, array<string, mixed>>>
+ */
+function pa_portal_extract_html_tables(string $html, bool $preserveBr = false, bool $forceFallback = false): array {
+    $clean = preg_replace('/^\xEF\xBB\xBF/', '', $html);
+    $clean = (string) $clean;
+    if ($preserveBr) {
+        $clean = (string) preg_replace('/<br\s*\/?>/i', ' · ', $clean);
+    }
+    if (trim($clean) === '') {
+        return array();
+    }
+
+    $normText = static function (string $txt) use ($preserveBr): string {
+        $t = html_entity_decode($txt, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $t = trim((string) preg_replace('/[\x{00A0}\s]+/u', ' ', $t));
+        if ($preserveBr) {
+            $t = trim((string) preg_replace('/(?:\s*·\s*){2,}/u', ' · ', $t));
+            $t = trim($t, " \t\n\r\0\x0B·");
+            $t = trim((string) preg_replace('/:\s*·\s*/u', ': ', $t));
+        }
+        return $t;
+    };
+
+    if (!$forceFallback && class_exists('DOMDocument') && function_exists('libxml_use_internal_errors')) {
+        $prevErr = libxml_use_internal_errors(true);
+        $dom     = new DOMDocument();
+        $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $clean, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+        if ($loaded) {
+            $xpath  = new DOMXPath($dom);
+            $tables = $xpath->query('//table');
+            $out    = array();
+            if ($tables && $tables->length > 0) {
+                foreach ($tables as $tbl) {
+                    $trs     = $xpath->query('.//tr', $tbl);
+                    $tblRows = array();
+                    if ($trs) {
+                        foreach ($trs as $tr) {
+                            $cells   = array();
+                            $rowImgs = array();
+                            $rowLnks = array();
+                            foreach ($tr->childNodes as $child) {
+                                if (!$child instanceof DOMElement) {
+                                    continue;
+                                }
+                                $tag = strtolower($child->tagName);
+                                if ($tag !== 'td' && $tag !== 'th') {
+                                    continue;
+                                }
+                                $cImgs = array();
+                                $cLnks = array();
+                                $imNodes = $xpath->query('.//img[@src]', $child);
+                                if ($imNodes) {
+                                    foreach ($imNodes as $imn) {
+                                        $src = trim((string) $imn->getAttribute('src'));
+                                        if ($src !== '') {
+                                            $cImgs[]   = $src;
+                                            $rowImgs[] = $src;
+                                        }
+                                    }
+                                }
+                                $lnNodes = $xpath->query('.//a[@href]', $child);
+                                if ($lnNodes) {
+                                    foreach ($lnNodes as $lnn) {
+                                        $href = trim((string) $lnn->getAttribute('href'));
+                                        if ($href !== '') {
+                                            $cLnks[]   = $href;
+                                            $rowLnks[] = $href;
+                                        }
+                                    }
+                                }
+                                $cells[] = array(
+                                    'tag'   => $tag,
+                                    'text'  => $normText((string) $child->textContent),
+                                    'imgs'  => $cImgs,
+                                    'links' => $cLnks,
+                                );
+                            }
+                            if (!empty($cells)) {
+                                $tblRows[] = array(
+                                    'cells' => $cells,
+                                    'imgs'  => $rowImgs,
+                                    'links' => $rowLnks,
+                                );
+                            }
+                        }
+                    }
+                    $out[] = $tblRows;
+                }
+            }
+            return $out;
+        }
+    }
+
+    // Pure-PHP HTML table stack fallback (aman untuk tabel bersarang & tanpa ext-dom/libxml)
+    $stripped = (string) preg_replace('#<(script|style|noscript)\b[^>]*>[\s\S]*?</\1>#i', '', $clean);
+    if (!preg_match_all('/<\/?(?:table|tr|td|th)\b[^>]*>/i', $stripped, $tokens, PREG_OFFSET_CAPTURE)) {
+        return array();
+    }
+
+    $tablesOut = array();
+    $stack     = array();
+    $len       = strlen($stripped);
+
+    $closeCell = static function (array &$top, int $closePos) use ($stripped, $normText): void {
+        if ($top['cell'] === null || $top['row'] === null) {
+            return;
+        }
+        $inner = substr($stripped, $top['cell']['start'], max(0, $closePos - $top['cell']['start']));
+        $cImgs = array();
+        $cLnks = array();
+        if (preg_match_all('/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', $inner, $imMatches, PREG_SET_ORDER)) {
+            foreach ($imMatches as $im) {
+                $src = html_entity_decode(trim((string) ($im[1] !== '' ? $im[1] : ($im[2] !== '' ? $im[2] : ($im[3] ?? '')))), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                if ($src !== '') {
+                    $cImgs[]                 = $src;
+                    $top['row']['imgs'][]    = $src;
+                }
+            }
+        }
+        if (preg_match_all('/<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', $inner, $lnMatches, PREG_SET_ORDER)) {
+            foreach ($lnMatches as $ln) {
+                $href = html_entity_decode(trim((string) ($ln[1] !== '' ? $ln[1] : ($ln[2] !== '' ? $ln[2] : ($ln[3] ?? '')))), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                if ($href !== '') {
+                    $cLnks[]                  = $href;
+                    $top['row']['links'][]    = $href;
+                }
+            }
+        }
+        $txt = $normText(strip_tags(str_replace(array('<br>', '<br/>', '<br />'), ' ', $inner)));
+        $top['row']['cells'][] = array(
+            'tag'   => $top['cell']['tag'],
+            'text'  => $txt,
+            'imgs'  => $cImgs,
+            'links' => $cLnks,
+        );
+        $top['cell'] = null;
+    };
+
+    $closeRow = static function (array &$top, int $closePos) use ($closeCell): void {
+        if ($top['row'] === null) {
+            return;
+        }
+        $closeCell($top, $closePos);
+        if (!empty($top['row']['cells'])) {
+            $top['rows'][] = $top['row'];
+        }
+        $top['row'] = null;
+    };
+
+    foreach ($tokens[0] as $tk) {
+        $rawTag = $tk[0];
+        $pos    = (int) $tk[1];
+        $endPos = $pos + strlen($rawTag);
+        $isClose = strpos($rawTag, '</') === 0;
+        if (!preg_match('/^<\/?\s*(table|tr|td|th)\b/i', $rawTag, $tm)) {
+            continue;
+        }
+        $name = strtolower($tm[1]);
+
+        if ($name === 'table') {
+            if (!$isClose) {
+                $stack[] = array('rows' => array(), 'row' => null, 'cell' => null);
+            } elseif (!empty($stack)) {
+                $idx = count($stack) - 1;
+                $closeRow($stack[$idx], $pos);
+                $done        = array_pop($stack);
+                $tablesOut[] = $done['rows'];
+            }
+            continue;
+        }
+        if (empty($stack)) {
+            continue;
+        }
+        $idx = count($stack) - 1;
+        if ($name === 'tr') {
+            if (!$isClose) {
+                $closeRow($stack[$idx], $pos);
+                $stack[$idx]['row'] = array('cells' => array(), 'imgs' => array(), 'links' => array());
+            } else {
+                $closeRow($stack[$idx], $pos);
+            }
+        } elseif ($name === 'td' || $name === 'th') {
+            if (!$isClose) {
+                if ($stack[$idx]['row'] === null) {
+                    $stack[$idx]['row'] = array('cells' => array(), 'imgs' => array(), 'links' => array());
+                }
+                $closeCell($stack[$idx], $pos);
+                $stack[$idx]['cell'] = array('tag' => $name, 'start' => $endPos);
+            } else {
+                $closeCell($stack[$idx], $pos);
+            }
+        }
+    }
+    while (!empty($stack)) {
+        $idx = count($stack) - 1;
+        $closeRow($stack[$idx], $len);
+        $done        = array_pop($stack);
+        $tablesOut[] = $done['rows'];
+    }
+    return $tablesOut;
+}
+
+/**
+ * Parser RSS 2.0 / Atom XML berbasis PHP murni sebagai fallback saat SimpleXML/DOMDocument nonaktif.
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function pa_portal_parse_xml_feed_items_raw(string $xml, int $limit = 10): array {
+    $xml = trim($xml);
+    if ($xml === '') {
+        return array();
+    }
+    $blocks = array();
+    if (preg_match_all('/<item\b[^>]*>([\s\S]*?)<\/item>/i', $xml, $rm) && !empty($rm[1])) {
+        $blocks = $rm[1];
+    } elseif (preg_match_all('/<entry\b[^>]*>([\s\S]*?)<\/entry>/i', $xml, $am) && !empty($am[1])) {
+        $blocks = $am[1];
+    }
+    if (empty($blocks)) {
+        return array();
+    }
+
+    $decodeText = static function (string $rawVal): string {
+        $v = trim($rawVal);
+        if (preg_match('/^<!\[CDATA\[([\s\S]*?)\]\]>$/', $v, $cm)) {
+            $v = $cm[1];
+        }
+        return html_entity_decode(trim($v), ENT_QUOTES | ENT_XML1, 'UTF-8');
+    };
+
+    $extractTag = static function (string $blk, array $tagNames) use ($decodeText): string {
+        foreach ($tagNames as $tn) {
+            if (preg_match('/<' . $tn . '\b[^>]*>([\s\S]*?)<\/' . $tn . '>/i', $blk, $tm)) {
+                return $decodeText((string) $tm[1]);
+            }
+        }
+        return '';
+    };
+
+    $items = array();
+    foreach ($blocks as $blk) {
+        $title = trim(strip_tags($extractTag($blk, array('title'))));
+        $link  = '';
+        if (preg_match_all('/<link\b([^>]*)>(?:([\s\S]*?)<\/link>)?/i', $blk, $lm, PREG_SET_ORDER)) {
+            foreach ($lm as $lMatch) {
+                $attrStr = (string) ($lMatch[1] ?? '');
+                $inner   = $decodeText((string) ($lMatch[2] ?? ''));
+                if ($attrStr !== '' && preg_match('/\bhref\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $attrStr, $hm)) {
+                    $href = html_entity_decode(trim((string) ($hm[1] !== '' ? $hm[1] : ($hm[2] ?? ''))), ENT_QUOTES | ENT_XML1, 'UTF-8');
+                    if ($href !== '') {
+                        $link = $href;
+                        break;
+                    }
+                }
+                if ($inner !== '' && preg_match('#^https?://#i', $inner)) {
+                    $link = $inner;
+                    break;
+                }
+            }
+        }
+        $link = esc_url_raw(trim($link), array('http', 'https'));
+        if ($title === '' && $link === '') {
+            continue;
+        }
+        $pubRaw  = $extractTag($blk, array('pubDate', 'published', 'updated', 'dc:date'));
+        $ts      = $pubRaw !== '' ? (strtotime($pubRaw) ?: 0) : 0;
+        $encoded = $extractTag($blk, array('content:encoded', 'encoded'));
+        $desc    = $extractTag($blk, array('description', 'summary', 'content'));
+        $cat     = trim(strip_tags($extractTag($blk, array('category'))));
+        $vidId   = preg_replace('/[^a-zA-Z0-9_-]/', '', $extractTag($blk, array('yt:videoId', 'videoId')));
+
+        $thumb = '';
+        if (preg_match_all('/<(?:media:thumbnail|media:content|enclosure)\b([^>]*)>/i', $blk, $mm, PREG_SET_ORDER)) {
+            foreach ($mm as $mMatch) {
+                $attrs = (string) ($mMatch[1] ?? '');
+                if (!preg_match('/\burl\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $attrs, $um)) {
+                    continue;
+                }
+                $candU = html_entity_decode(trim((string) ($um[1] !== '' ? $um[1] : ($um[2] ?? ''))), ENT_QUOTES | ENT_XML1, 'UTF-8');
+                $candT = preg_match('/\btype\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $attrs, $tym) ? strtolower((string) ($tym[1] ?: ($tym[2] ?? ''))) : '';
+                $candM = preg_match('/\bmedium\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $attrs, $mdm) ? strtolower((string) ($mdm[1] ?: ($mdm[2] ?? ''))) : '';
+                if ($candU !== '' && !preg_match('#youtube\.com/v/#i', $candU)
+                    && ($candM === 'image' || strpos($candT, 'image/') === 0 || ($candT === '' && preg_match('/\.(?:jpe?g|png|webp|gif)(?:\?|$)/i', $candU)) || stripos($mMatch[0], 'thumbnail') !== false)
+                ) {
+                    $thumb = $candU;
+                    break;
+                }
+            }
+        }
+        if ($thumb === '') {
+            $searchHtml = trim($encoded . ' ' . $desc);
+            if ($searchHtml !== '' && preg_match_all('/<img\b[^>]*\bsrc=["\']([^"\']+)["\']/i', $searchHtml, $imMatches)) {
+                foreach ($imMatches[1] as $rawSrc) {
+                    $s = html_entity_decode(trim((string) $rawSrc), ENT_QUOTES, 'UTF-8');
+                    if ($s === '' || preg_match('/^(?:data|javascript):/i', $s) || preg_match('/(?:spacer|pixel|1x1|blank)\.(?:gif|png)$/i', $s)) {
+                        continue;
+                    }
+                    $thumb = $s;
+                    break;
+                }
+            }
+        }
+        if (($thumb === '' || preg_match('#youtube\.com/v/#i', $thumb)) && $vidId !== '') {
+            $thumb = 'https://i.ytimg.com/vi/' . $vidId . '/hqdefault.jpg';
+        }
+        if ($thumb !== '') {
+            if (strpos($thumb, '//') === 0) {
+                $thumb = 'https:' . $thumb;
+            } elseif (!preg_match('#^https?://#i', $thumb) && $link !== '') {
+                $p = wp_parse_url($link);
+                if (!empty($p['host'])) {
+                    $thumb = ($p['scheme'] ?? 'https') . '://' . $p['host'] . '/' . ltrim($thumb, '/');
+                }
+            }
+            $thumb = (string) preg_replace('#^http://((?:[a-z0-9-]+\.)?(?:mahkamahagung\.go\.id|badilag\.net))#i', 'https://$1', $thumb);
+            $thumb = esc_url_raw($thumb, array('http', 'https'));
+        }
+
+        $items[] = array(
+            'title'      => $title,
+            'link'       => $link,
+            'date_ts'    => (int) $ts,
+            'date_label' => $ts > 0 ? pa_portal_format_id_date((int) $ts) : '',
+            'excerpt'    => pa_portal_trim_text(html_entity_decode($desc !== '' ? $desc : $encoded, ENT_QUOTES, 'UTF-8'), 140),
+            'category'   => sanitize_text_field($cat),
+            'thumb'      => $thumb,
+            'video_id'   => $vidId,
+            'desc_raw'   => ($desc !== '' ? $desc : $encoded),
+        );
+    }
+
+    return array_slice($items, 0, max(1, $limit * 2));
+}
+
 function pa_portal_parse_rss_xml(string $xml, int $limit = 10): array {
     $xml = trim($xml);
     if ($xml === '') {
         return array();
     }
 
-    $prevErr = libxml_use_internal_errors(true);
-    $doc     = @simplexml_load_string($xml, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
-    libxml_clear_errors();
-    libxml_use_internal_errors($prevErr);
+    $doc = null;
+    if (function_exists('simplexml_load_string') && function_exists('libxml_use_internal_errors')) {
+        $prevErr = libxml_use_internal_errors(true);
+        $doc     = @simplexml_load_string($xml, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+    }
 
     if (!$doc instanceof SimpleXMLElement) {
-        return array();
+        $fbItems = array();
+        foreach (pa_portal_parse_xml_feed_items_raw($xml, $limit) as $fb) {
+            if (($fb['title'] ?? '') === '' || ($fb['link'] ?? '') === '' || !preg_match('#^https?://#i', (string) $fb['link'])) {
+                continue;
+            }
+            $fbItems[] = array(
+                'title'      => (string) $fb['title'],
+                'link'       => (string) $fb['link'],
+                'date_ts'    => (int) $fb['date_ts'],
+                'date_label' => pa_portal_format_id_date((int) $fb['date_ts']),
+                'excerpt'    => (string) $fb['excerpt'],
+                'category'   => (string) $fb['category'],
+                'thumb'      => (string) $fb['thumb'],
+            );
+        }
+        usort($fbItems, static fn (array $a, array $b): int => $b['date_ts'] <=> $a['date_ts']);
+        return array_slice($fbItems, 0, max(1, $limit));
     }
 
     $extractThumb = static function (SimpleXMLElement $node, string $htmlDesc, string $itemLink): string {
@@ -648,12 +1007,15 @@ function pa_portal_get_ghaib_announcements(int $limit = 5): array {
             if (!is_array($meta)) {
                 $meta = array();
             }
-            $pihak = trim((string) ($meta['pihak'] ?? ''));
-            $tsEv  = !empty($gr['event_date']) ? strtotime((string) $gr['event_date']) : 0;
-            $dtLbl = $tsEv ? pa_portal_format_id_date($tsEv) : 'Ghaib';
-            $href  = !empty($meta['doc_url']) ? (string) $meta['doc_url'] : $ghaibUrl;
+            $svcLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
+            $jRel   = trim((string) ($meta['jenis_relaas'] ?? ''));
+            $pfx    = stripos($jRel, 'pemberitahuan') !== false ? 'PBT Putusan Ghaib' : $svcLbl;
+            $pihak  = trim((string) ($meta['pihak'] ?? ''));
+            $tsEv   = !empty($gr['event_date']) ? strtotime((string) $gr['event_date']) : 0;
+            $dtLbl  = $tsEv ? pa_portal_format_id_date($tsEv) : 'Ghaib';
+            $href   = !empty($meta['doc_url']) ? (string) $meta['doc_url'] : $ghaibUrl;
             $ghaibList[] = array(
-                'title'      => 'Panggilan Ghaib ' . (string) ($gr['title'] ?? '') . ($pihak !== '' ? ' — ' . $pihak : ''),
+                'title'      => $pfx . ' ' . (string) ($gr['title'] ?? '') . ($pihak !== '' ? ' — ' . $pihak : ''),
                 'link'       => $href,
                 'url'        => $href,
                 'date_label' => $dtLbl,
@@ -661,7 +1023,7 @@ function pa_portal_get_ghaib_announcements(int $limit = 5): array {
                 'thumb'      => '',
                 'excerpt'    => trim((string) ($gr['subtitle'] ?? '')),
                 'kind'       => 'ghaib',
-                'category'   => 'Panggilan Ghaib',
+                'category'   => $jRel !== '' ? $jRel : $svcLbl,
             );
         }
     }
@@ -681,6 +1043,7 @@ function pa_portal_get_ghaib_announcements(int $limit = 5): array {
             }
             $ts    = strtotime((string) ($gp->post_date ?? ''));
             $dtLbl = $ts ? pa_portal_format_id_date($ts) : 'Ghaib';
+            $svcLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
             $ghaibList[] = array(
                 'title'      => (string) get_the_title($gp),
                 'link'       => (string) get_permalink($gp),
@@ -690,7 +1053,7 @@ function pa_portal_get_ghaib_announcements(int $limit = 5): array {
                 'thumb'      => pa_portal_extract_post_thumb($gp, 'medium_large'),
                 'excerpt'    => wp_trim_words(wp_strip_all_tags((string) ($gp->post_excerpt ?: $gp->post_content)), 16, '...'),
                 'kind'       => 'ghaib',
-                'category'   => 'Panggilan Ghaib',
+                'category'   => $svcLbl,
             );
         }
     }
@@ -762,12 +1125,15 @@ function pa_portal_get_satker_announcements(int $limit = 5): array {
             if (!is_array($meta)) {
                 $meta = array();
             }
-            $pihak = trim((string) ($meta['pihak'] ?? ''));
-            $tsEv  = !empty($gr['event_date']) ? strtotime((string) $gr['event_date']) : 0;
-            $dtLbl = $tsEv ? pa_portal_format_id_date($tsEv) : 'Ghaib';
-            $href  = !empty($meta['doc_url']) ? (string) $meta['doc_url'] : $ghaibUrl;
+            $svcLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
+            $jRel   = trim((string) ($meta['jenis_relaas'] ?? ''));
+            $pfx    = stripos($jRel, 'pemberitahuan') !== false ? 'PBT Putusan Ghaib' : $svcLbl;
+            $pihak  = trim((string) ($meta['pihak'] ?? ''));
+            $tsEv   = !empty($gr['event_date']) ? strtotime((string) $gr['event_date']) : 0;
+            $dtLbl  = $tsEv ? pa_portal_format_id_date($tsEv) : 'Ghaib';
+            $href   = !empty($meta['doc_url']) ? (string) $meta['doc_url'] : $ghaibUrl;
             $satkerList[] = array(
-                'title'      => 'Panggilan Ghaib ' . (string) ($gr['title'] ?? '') . ($pihak !== '' ? ' — ' . $pihak : ''),
+                'title'      => $pfx . ' ' . (string) ($gr['title'] ?? '') . ($pihak !== '' ? ' — ' . $pihak : ''),
                 'link'       => $href,
                 'url'        => $href,
                 'date_label' => $dtLbl,
@@ -807,10 +1173,11 @@ add_shortcode('pa_official_announcements', static function ($atts) {
     }
 
     $ghaibOn       = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled();
+    $ghaibLbl      = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
     $satkerMoreUrl = function_exists('pa_sinova_resolve_page_url')
         ? pa_sinova_resolve_page_url($ghaibOn ? 'panggilan-ghaib' : 'pengumuman-resmi')
         : home_url($ghaibOn ? '/panggilan-ghaib/' : '/pengumuman-resmi/');
-    $satkerFallbackLbl = $ghaibOn ? 'Panggilan Ghaib' : 'Pengumuman Satker';
+    $satkerFallbackLbl = $ghaibOn ? $ghaibLbl : 'Pengumuman Satker';
     if ($satkerPostCnt > 0 && function_exists('get_category_by_slug') && function_exists('get_category_link')) {
         $pCat = get_category_by_slug('pengumuman');
         if ($pCat && !is_wp_error($pCat)) {
@@ -2065,39 +2432,26 @@ function pa_portal_parse_simtepa_payload(string $body, string $baseUrl = '', int
         );
     }
 
-    // 3. Fallback parse tabel HTML publik (halaman profil pegawai satker / bridge HTML SIMTEPA).
-    if (!class_exists('DOMDocument')) {
-        return array('status' => 'error', 'items' => array(), 'message' => 'Ekstensi PHP DOMDocument tidak aktif.');
-    }
-    $prevErr = libxml_use_internal_errors(true);
-    $dom     = new DOMDocument();
-    $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $raw, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
-    libxml_clear_errors();
-    libxml_use_internal_errors($prevErr);
-    if (!$loaded) {
-        return array('status' => 'error', 'items' => array(), 'message' => 'Gagal membaca dokumen HTML SIMTEPA.');
-    }
-
-    $xpath  = new DOMXPath($dom);
-    $tables = $xpath->query('//table');
+    // 3. Fallback parse tabel HTML publik (halaman profil pegawai satker / bridge HTML SIMTEPA), aman dengan/tanpa ext-dom.
+    $tables = pa_portal_extract_html_tables($raw, false);
     $items  = array();
     $seen   = array();
-    if ($tables && $tables->length > 0) {
-        foreach ($tables as $tbl) {
-            $trs = $xpath->query('.//tr', $tbl);
-            if (!$trs || $trs->length < 2) {
+    if (!empty($tables)) {
+        foreach ($tables as $tblRows) {
+            if (count($tblRows) < 2) {
                 continue;
             }
             $colMap    = array();
             $headerIdx = -1;
-            for ($ri = 0; $ri < min(3, $trs->length); $ri++) {
-                $cells = $xpath->query('./th|./td', $trs->item($ri));
-                if (!$cells || $cells->length < 2) {
+            $hdrCheck  = min(3, count($tblRows));
+            for ($ri = 0; $ri < $hdrCheck; $ri++) {
+                $cells = $tblRows[$ri]['cells'] ?? array();
+                if (count($cells) < 2) {
                     continue;
                 }
                 $tmp = array();
-                for ($ci = 0; $ci < $cells->length; $ci++) {
-                    $ht = strtolower(trim(preg_replace('/\s+/', ' ', (string) $cells->item($ci)->textContent)));
+                foreach ($cells as $ci => $cObj) {
+                    $ht = strtolower((string) ($cObj['text'] ?? ''));
                     if (preg_match('/nama/', $ht)) {
                         $tmp['nama'] = $ci;
                     } elseif (preg_match('/jabatan/', $ht)) {
@@ -2125,31 +2479,28 @@ function pa_portal_parse_simtepa_payload(string $body, string $baseUrl = '', int
             if (empty($colMap)) {
                 continue;
             }
-            for ($ri = $headerIdx + 1; $ri < $trs->length; $ri++) {
-                $tr    = $trs->item($ri);
-                $cells = $xpath->query('./td', $tr);
-                if (!$cells || $cells->length < 2) {
+            $rowCount = count($tblRows);
+            for ($ri = $headerIdx + 1; $ri < $rowCount; $ri++) {
+                $trRow  = $tblRows[$ri];
+                $tdOnly = array_values(array_filter((array) ($trRow['cells'] ?? array()), static fn (array $c): bool => ($c['tag'] ?? 'td') === 'td'));
+                if (count($tdOnly) < 2) {
                     continue;
                 }
                 $rowArr = array();
                 foreach ($colMap as $field => $ci) {
-                    if ($ci >= $cells->length) {
+                    if ($ci >= count($tdOnly)) {
                         continue;
                     }
                     if ($field === 'foto') {
-                        $imgs = $xpath->query('.//img[@src]', $cells->item($ci));
-                        if ($imgs && $imgs->length > 0) {
-                            $rowArr['foto'] = trim((string) $imgs->item(0)->getAttribute('src'));
+                        if (!empty($tdOnly[$ci]['imgs'][0])) {
+                            $rowArr['foto'] = (string) $tdOnly[$ci]['imgs'][0];
                         }
                     } else {
-                        $rowArr[$field] = trim(preg_replace('/\s+/', ' ', (string) $cells->item($ci)->textContent));
+                        $rowArr[$field] = (string) ($tdOnly[$ci]['text'] ?? '');
                     }
                 }
-                if (empty($rowArr['foto'])) {
-                    $imgs = $xpath->query('.//img[@src]', $tr);
-                    if ($imgs && $imgs->length > 0) {
-                        $rowArr['foto'] = trim((string) $imgs->item(0)->getAttribute('src'));
-                    }
+                if (empty($rowArr['foto']) && !empty($trRow['imgs'][0])) {
+                    $rowArr['foto'] = (string) $trRow['imgs'][0];
                 }
                 $norm = pa_portal_simtepa_normalize_row($rowArr, $baseUrl);
                 if ($norm === null) {
@@ -2994,23 +3345,8 @@ function pa_portal_parse_sipp_web_html(string $html, string $baseUrl = '', int $
         );
     }
 
-    if (!class_exists('DOMDocument')) {
-        return array('status' => 'error', 'items' => array(), 'message' => 'Ekstensi PHP DOMDocument tidak aktif di server.');
-    }
-
-    $prevErr = libxml_use_internal_errors(true);
-    $dom     = new DOMDocument();
-    $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $raw, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
-    libxml_clear_errors();
-    libxml_use_internal_errors($prevErr);
-
-    if (!$loaded) {
-        return array('status' => 'error', 'items' => array(), 'message' => 'Gagal membaca struktur HTML SIPP Web.');
-    }
-
-    $xpath  = new DOMXPath($dom);
-    $tables = $xpath->query('//table');
-    if (!$tables || $tables->length === 0) {
+    $tables = pa_portal_extract_html_tables($raw, false);
+    if (empty($tables)) {
         return array(
             'status'  => 'error',
             'items'   => array(),
@@ -3027,22 +3363,22 @@ function pa_portal_parse_sipp_web_html(string $html, string $baseUrl = '', int $
         ? $baseParts['scheme'] . '://' . $baseParts['host'] . (!empty($baseParts['port']) ? ':' . $baseParts['port'] : '')
         : '';
 
-    foreach ($tables as $tbl) {
-        $rows = $xpath->query('.//tr', $tbl);
-        if (!$rows || $rows->length === 0) {
+    foreach ($tables as $tblRows) {
+        if (empty($tblRows)) {
             continue;
         }
 
         $colMap    = array();
         $headerIdx = -1;
-        for ($ri = 0; $ri < min(3, $rows->length); $ri++) {
-            $cells = $xpath->query('./th|./td', $rows->item($ri));
-            if (!$cells || $cells->length < 3) {
+        $hdrCheck  = min(3, count($tblRows));
+        for ($ri = 0; $ri < $hdrCheck; $ri++) {
+            $cells = $tblRows[$ri]['cells'] ?? array();
+            if (count($cells) < 3) {
                 continue;
             }
             $tmpMap = array();
-            for ($ci = 0; $ci < $cells->length; $ci++) {
-                $hTxt = strtolower(trim(preg_replace('/\s+/', ' ', (string) $cells->item($ci)->textContent)));
+            foreach ($cells as $ci => $cObj) {
+                $hTxt = strtolower((string) ($cObj['text'] ?? ''));
                 if (preg_match('/nomor\s*perkara|no\.?\s*perkara/', $hTxt)) {
                     $tmpMap['nomor'] = $ci;
                 } elseif (preg_match('/tanggal|tgl\.?\s*sidang/', $hTxt)) {
@@ -3058,22 +3394,23 @@ function pa_portal_parse_sipp_web_html(string $html, string $baseUrl = '', int $
                 }
             }
             if (isset($tmpMap['nomor']) && (isset($tmpMap['agenda']) || isset($tmpMap['ruang']) || isset($tmpMap['tanggal']))) {
-                $colMap    = $tmpMap;
-                $headerIdx = $ri;
+                $colMap        = $tmpMap;
+                $headerIdx     = $ri;
                 $foundSchedule = true;
                 break;
             }
         }
 
         $startRow = ($headerIdx >= 0) ? ($headerIdx + 1) : 0;
-        for ($ri = $startRow; $ri < $rows->length; $ri++) {
-            $tr    = $rows->item($ri);
-            $cells = $xpath->query('./td', $tr);
-            if (!$cells || $cells->length === 0) {
+        $rowCount = count($tblRows);
+        for ($ri = $startRow; $ri < $rowCount; $ri++) {
+            $trRow  = $tblRows[$ri];
+            $tdOnly = array_values(array_filter((array) ($trRow['cells'] ?? array()), static fn (array $c): bool => ($c['tag'] ?? 'td') === 'td'));
+            if (empty($tdOnly)) {
                 continue;
             }
-            if ($cells->length === 1) {
-                $onlyTxt = strtolower(trim(preg_replace('/\s+/', ' ', (string) $cells->item(0)->textContent)));
+            if (count($tdOnly) === 1) {
+                $onlyTxt = strtolower((string) ($tdOnly[0]['text'] ?? ''));
                 if ($foundSchedule && preg_match('/tidak ada|kosong|belum ada|tidak ditemukan|no data/', $onlyTxt)) {
                     $emptyConfirmed = true;
                 }
@@ -3081,8 +3418,8 @@ function pa_portal_parse_sipp_web_html(string $html, string $baseUrl = '', int $
             }
 
             $vals = array();
-            for ($ci = 0; $ci < $cells->length; $ci++) {
-                $vals[$ci] = trim(preg_replace('/\s+/', ' ', (string) $cells->item($ci)->textContent));
+            foreach ($tdOnly as $ci => $cObj) {
+                $vals[$ci] = (string) ($cObj['text'] ?? '');
             }
 
             $nomor   = '';
@@ -3157,9 +3494,9 @@ function pa_portal_parse_sipp_web_html(string $html, string $baseUrl = '', int $
 
             // Ambil tautan detil perkara bila tersedia pada baris.
             $detailUrl = '';
-            $links     = $xpath->query('.//a[@href]', $tr);
-            if ($links && $links->length > 0) {
-                $href = trim((string) $links->item($links->length - 1)->getAttribute('href'));
+            $links     = (array) ($trRow['links'] ?? array());
+            if (!empty($links)) {
+                $href = trim((string) end($links));
                 if ($href !== '' && stripos($href, 'javascript:') !== 0 && $href !== '#') {
                     if (preg_match('#^https?://#i', $href)) {
                         $detailUrl = esc_url_raw($href);
@@ -3506,63 +3843,174 @@ add_shortcode('pa_jadwal_sidang', static function () {
     return (string) ob_get_clean();
 });
 
-add_shortcode('pa_panggilan_ghaib', static function () {
+/**
+ * Renderer tabel & filter publik Panggilan Ghaib / Panggilan Relaas & PBT (dipakai [pa_panggilan_ghaib] & [pa_panggilan_relaas]).
+ */
+function pa_portal_render_panggilan_relaas_table(array $atts = array()): string {
+    $svcLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
     if (function_exists('pa_sinova_is_ghaib_enabled') && !pa_sinova_is_ghaib_enabled()) {
-        return '<p class="pa-ops-empty">Layanan Panggilan Ghaib tidak diaktifkan pada satuan kerja ini.</p>';
+        return '<p class="pa-ops-empty">Layanan ' . esc_html($svcLbl) . ' tidak diaktifkan pada satuan kerja ini.</p>';
     }
-    $rows    = pa_portal_get_records('ghaib', 100);
-    $todayTs = strtotime(wp_date('Y-m-d'));
+
+    static $instCount  = 0;
+    static $dlgEmitted = false;
+    $instCount++;
+    $tblId    = $instCount === 1 ? 'pa-table-ghaib' : ('pa-table-ghaib-' . $instCount);
+    $jenisDef = strtolower(trim((string) ($atts['jenis'] ?? 'all')));
+    if (!in_array($jenisDef, array('all', 'panggilan', 'pbt'), true)) {
+        $jenisDef = 'all';
+    }
+    $limit    = max(10, min(200, (int) ($atts['limit'] ?? 100)));
+    $allRows  = pa_portal_get_records('ghaib', $limit);
+    $todayTs  = strtotime(wp_date('Y-m-d'));
+
+    $rows = array();
+    $cntPanggilan = 0;
+    $cntPbt       = 0;
+    foreach ($allRows as $r) {
+        $meta    = json_decode((string) ($r['meta_json'] ?? ''), true);
+        $meta    = is_array($meta) ? $meta : array();
+        $jRelaas = trim((string) ($meta['jenis_relaas'] ?? ''));
+        $isPbt   = stripos($jRelaas, 'pemberitahuan') !== false || stripos($jRelaas, 'pbt') !== false;
+        if ($isPbt) {
+            $cntPbt++;
+        } else {
+            $cntPanggilan++;
+        }
+        if ($jenisDef === 'panggilan' && $isPbt) {
+            continue;
+        }
+        if ($jenisDef === 'pbt' && !$isPbt) {
+            continue;
+        }
+        $rows[] = array('row' => $r, 'meta' => $meta, 'is_pbt' => $isPbt);
+    }
+
+    $filterTabs = array(
+        array('k' => 'all', 'l' => 'Semua (' . count($rows) . ')'),
+        array('k' => 'panggilan', 'l' => 'Relaas Panggilan Ghoib (' . $cntPanggilan . ')'),
+        array('k' => 'pbt', 'l' => 'Relaas Pemberitahuan Putusan / PBT (' . $cntPbt . ')'),
+    );
+
     ob_start();
     ?>
-    <div class="pa-ops-wrap">
-        <div class="pa-ops-toolbar">
-            <input type="search" class="pa-ops-search" data-ops-table="pa-table-ghaib" aria-label="Saring panggilan ghaib berdasarkan nomor perkara atau nama pihak" placeholder="Cari nomor perkara, nama pihak, atau keterangan...">
-            <span class="pa-ops-badge">Pasal 27 PP No. 9 Tahun 1975</span>
+    <div class="pa-ops-wrap pa-relaas-wrap" data-pa-relaas-wrap="<?php echo esc_attr($tblId); ?>">
+        <div class="pa-ops-toolbar" style="flex-wrap:wrap;gap:8px;">
+            <input type="search" class="pa-ops-search" data-ops-table="<?php echo esc_attr($tblId); ?>" aria-label="<?php echo esc_attr('Saring ' . $svcLbl); ?>" placeholder="Cari nomor perkara, nama/status pihak, atau status hukum...">
+            <select class="pa-relaas-perkara-filter" data-pa-relaas-perkara="<?php echo esc_attr($tblId); ?>" aria-label="Filter Jenis Perkara" style="min-height:38px;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;font-size:13px;background:#fff;color:#0f172a;">
+                <option value="all">Semua Jenis Perkara</option>
+                <option value="Gugatan">Gugatan</option>
+                <option value="Permohonan">Permohonan</option>
+            </select>
+            <span class="pa-ops-badge"><?php echo esc_html($svcLbl); ?> · Pasal 27 PP 9/1975</span>
         </div>
+        <?php if ($jenisDef === 'all') : ?>
+            <div class="pa-relaas-pills" role="group" aria-label="Filter Jenis Relaas" style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;">
+                <?php foreach ($filterTabs as $ftIdx => $ft) : ?>
+                    <button type="button" class="pa-relaas-pill<?php echo $ftIdx === 0 ? ' is-active' : ''; ?>" data-pa-relaas-pill="<?php echo esc_attr($ft['k']); ?>" data-pa-relaas-target="<?php echo esc_attr($tblId); ?>" style="padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid <?php echo $ftIdx === 0 ? '#043927' : '#cbd5e1'; ?>;background:<?php echo $ftIdx === 0 ? '#043927' : '#fff'; ?>;color:<?php echo $ftIdx === 0 ? '#fff' : '#0f172a'; ?>;"><?php echo esc_html($ft['l']); ?></button>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
         <div class="pa-table-scroll">
-            <table class="pa-ops-table" id="pa-table-ghaib">
-                <caption class="screen-reader-text">Daftar Pengumuman Panggilan Ghaib</caption>
+            <table class="pa-ops-table" id="<?php echo esc_attr($tblId); ?>">
+                <caption class="screen-reader-text"><?php echo esc_html('Daftar Pengumuman ' . $svcLbl); ?></caption>
                 <thead>
-                    <tr><th scope="col">Nomor Perkara</th><th scope="col">Pihak Dipanggil</th><th scope="col">Tanggal Sidang</th><th scope="col">Keterangan</th><th scope="col">Relaas</th></tr>
+                    <tr>
+                        <th scope="col">No. Urut</th>
+                        <th scope="col">Nomor Perkara</th>
+                        <th scope="col">Jenis Relaas</th>
+                        <th scope="col">Status &amp; Pihak</th>
+                        <th scope="col">Status Hukum</th>
+                        <th scope="col">Tanggal Relaas</th>
+                        <th scope="col">Relaas</th>
+                    </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($rows)) : ?>
-                        <tr><td colspan="5">Belum ada pengumuman panggilan ghaib aktif.</td></tr>
-                    <?php else : foreach ($rows as $r) :
-                        $meta     = json_decode((string) ($r['meta_json'] ?? ''), true);
-                        $pihak    = is_array($meta) ? trim((string) ($meta['pihak'] ?? '')) : '';
-                        $sub      = trim((string) ($r['subtitle'] ?? ''));
-                        if ($pihak === '') {
-                            $pihak = $sub !== '' ? $sub : '-';
+                        <tr><td colspan="7">Belum ada pengumuman <?php echo esc_html(strtolower($svcLbl)); ?> aktif.</td></tr>
+                    <?php else : $seq = 0; foreach ($rows as $entry) :
+                        $seq++;
+                        $r    = $entry['row'];
+                        $meta = $entry['meta'];
+                        $isPbt = (bool) $entry['is_pbt'];
+                        $noUrut = (int) ($meta['nomor_urut'] ?? ($r['sort_order'] ?? 0));
+                        if ($noUrut <= 0) {
+                            $noUrut = $seq;
                         }
-                        $doc      = is_array($meta) ? esc_url_raw((string) ($meta['doc_url'] ?? ''), array('http', 'https')) : '';
-                        $evDate   = trim((string) ($r['event_date'] ?? ''));
-                        $evTs     = $evDate !== '' ? strtotime($evDate) : false;
-                        $dateDisp = $evTs ? wp_date('d M Y', $evTs) : ($evDate !== '' ? $evDate : '-');
-                        $isActive = (!$evTs || $evTs >= $todayTs);
-                        $previewUrl = $doc;
-                        if ($doc !== '' && preg_match('#^https://drive\.google\.com/file/d/([a-zA-Z0-9_-]+)#', $doc, $dm)) {
-                            $previewUrl = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
+                        $jRelaas = trim((string) ($meta['jenis_relaas'] ?? ''));
+                        if ($jRelaas === '') {
+                            $jRelaas = $isPbt ? 'Relaas Pemberitahuan Putusan Ghoib' : 'Relaas Panggilan Ghoib';
+                        }
+                        $statusPihak = trim((string) ($meta['status_pihak'] ?? ''));
+                        $sub         = trim((string) ($r['subtitle'] ?? ''));
+                        $pihakNama   = trim((string) ($meta['pihak'] ?? ''));
+                        if ($statusPihak === '') {
+                            $statusPihak = $sub !== '' ? $sub : ($pihakNama !== '' ? $pihakNama : '-');
+                        }
+                        $jPerkara = trim((string) ($meta['jenis_perkara'] ?? ''));
+                        if ($jPerkara === '') {
+                            $catRaw   = trim((string) ($r['category'] ?? ''));
+                            $jPerkara = stripos((string) $r['title'] . ' ' . $catRaw, 'Pdt.P') !== false || stripos($catRaw, 'permohonan') !== false
+                                ? 'Permohonan'
+                                : ($catRaw !== '' ? $catRaw : 'Gugatan');
+                        }
+                        $uRelaas   = trim((string) ($meta['upload_relaas'] ?? ''));
+                        $statHukum = trim((string) ($meta['status_hukum'] ?? ''));
+                        $doc       = esc_url_raw((string) ($meta['doc_url'] ?? ''), array('http', 'https'));
+                        $evDate    = trim((string) ($meta['tanggal_relaas'] ?? ($r['event_date'] ?? '')));
+                        $evTs      = $evDate !== '' ? strtotime($evDate) : false;
+                        $dateDisp  = $evTs ? wp_date('d M Y', $evTs) : ($evDate !== '' ? $evDate : '-');
+                        $isActive  = (!$evTs || $evTs >= $todayTs);
+                        $previewUrl = '';
+                        if ($doc !== '') {
+                            if (function_exists('pa_sinova_build_preview_url')) {
+                                $previewUrl = pa_sinova_build_preview_url($doc, true);
+                            } elseif (preg_match('#^https://drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^#]*&)?id=)([a-zA-Z0-9_-]+)#', $doc, $dm)) {
+                                $previewUrl = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
+                            } elseif (preg_match('#\.pdf(?:\?|$)#i', $doc)) {
+                                $previewUrl = $doc;
+                            }
                         }
                     ?>
-                        <tr>
+                        <tr data-relaas-kind="<?php echo $isPbt ? 'pbt' : 'panggilan'; ?>" data-jenis-perkara="<?php echo esc_attr($jPerkara); ?>">
+                            <td style="text-align:center;font-weight:700;color:#475569;"><?php echo (int) $noUrut; ?></td>
                             <td>
                                 <strong><?php echo esc_html((string) $r['title']); ?></strong>
-                                <div style="margin-top:3px;"><span style="display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;<?php echo $isActive ? 'background:#dcfce7;color:#166534;' : 'background:#f1f5f9;color:#64748b;'; ?>"><?php echo $isActive ? '● Aktif' : 'Selesai'; ?></span></div>
+                                <div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;">
+                                    <span style="display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;<?php echo $isActive ? 'background:#dcfce7;color:#166534;' : 'background:#f1f5f9;color:#64748b;'; ?>"><?php echo $isActive ? '● Aktif' : 'Selesai'; ?></span>
+                                    <span style="display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;background:#eef2ff;color:#3730a3;"><?php echo esc_html($jPerkara); ?></span>
+                                </div>
                             </td>
                             <td>
-                                <strong><?php echo esc_html($pihak); ?></strong>
-                                <?php if ($sub !== '' && strcasecmp($sub, $pihak) !== 0) : ?>
+                                <span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;<?php echo $isPbt ? 'background:#fef3c7;color:#92400e;' : 'background:#ecfdf5;color:#065f46;'; ?>"><?php echo esc_html($jRelaas); ?></span>
+                            </td>
+                            <td>
+                                <strong><?php echo esc_html($statusPihak); ?></strong>
+                                <?php if ($pihakNama !== '' && strcasecmp($pihakNama, $statusPihak) !== 0 && strcasecmp($pihakNama, $sub) !== 0) : ?>
+                                    <div style="font-size:11.5px;color:#334155;font-weight:600;"><?php echo esc_html($pihakNama); ?></div>
+                                <?php endif; ?>
+                                <?php if ($sub !== '' && strcasecmp($sub, $statusPihak) !== 0) : ?>
                                     <div style="font-size:11.5px;color:#64748b;"><?php echo esc_html($sub); ?></div>
                                 <?php endif; ?>
                             </td>
+                            <td>
+                                <?php if ($statHukum !== '') : ?>
+                                    <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#f1f5f9;color:#0f172a;"><?php echo esc_html($statHukum); ?></span>
+                                <?php else : ?>
+                                    <span style="color:#94a3b8;">&mdash;</span>
+                                <?php endif; ?>
+                            </td>
                             <td style="white-space:nowrap;"><?php echo esc_html($dateDisp); ?></td>
-                            <td><?php echo esc_html((string) ($r['category'] ?: 'Panggilan Ghaib')); ?></td>
                             <td style="white-space:nowrap;">
                                 <?php if ($doc !== '') : ?>
+                                    <?php if ($uRelaas !== '') : ?>
+                                        <div style="font-size:10.5px;color:#475569;margin-bottom:3px;white-space:normal;max-width:190px;"><?php echo esc_html($uRelaas); ?></div>
+                                    <?php endif; ?>
                                     <div style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                                        <button type="button" class="pa-ghaib-prev-btn" data-url="<?php echo esc_attr($previewUrl); ?>" data-raw="<?php echo esc_attr($doc); ?>" data-title="<?php echo esc_attr('Relaas ' . (string) $r['title']); ?>" style="padding:4px 9px;border-radius:7px;border:1px solid #056e4f;background:#ecfdf5;color:#043927;font-size:11.5px;font-weight:700;cursor:pointer;">👁 Pratinjau</button>
-                                        <a href="<?php echo esc_url($doc); ?>" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;">Unduh ↗</a>
+                                        <?php if ($previewUrl !== '') : ?>
+                                            <button type="button" class="pa-ghaib-prev-btn" data-url="<?php echo esc_attr($previewUrl); ?>" data-raw="<?php echo esc_attr($doc); ?>" data-title="<?php echo esc_attr(($uRelaas !== '' ? $uRelaas : 'Relaas') . ' · ' . (string) $r['title']); ?>" style="padding:4px 9px;border-radius:7px;border:1px solid #056e4f;background:#ecfdf5;color:#043927;font-size:11.5px;font-weight:700;cursor:pointer;">👁 Pratinjau</button>
+                                        <?php endif; ?>
+                                        <a href="<?php echo esc_url($doc); ?>" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;"><?php echo $previewUrl !== '' ? 'Unduh ↗' : 'Buka Tautan ↗'; ?></a>
                                     </div>
                                 <?php else : ?>
                                     <span style="color:#94a3b8;">&mdash;</span>
@@ -3574,9 +4022,15 @@ add_shortcode('pa_panggilan_ghaib', static function () {
             </table>
         </div>
     </div>
+    <?php
+    if (!$dlgEmitted) :
+        $dlgEmitted     = true;
+        $ghaibNonce     = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
+        $ghaibNonceAttr = $ghaibNonce !== '' ? ' nonce="' . esc_attr($ghaibNonce) . '"' : '';
+    ?>
     <dialog id="pa-ghaib-preview-dlg" style="width:min(900px,95vw);height:min(82vh,760px);padding:0;border:1px solid #056e4f;border-radius:14px;overflow:hidden;box-shadow:0 24px 60px rgba(2,44,34,.38);">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:#033022;color:#fff;">
-            <strong id="pa-ghaib-dlg-title" style="font-size:14px;">Pratinjau Relaas Panggilan Ghaib</strong>
+            <strong id="pa-ghaib-dlg-title" style="font-size:14px;"><?php echo esc_html('Pratinjau Relaas ' . $svcLbl); ?></strong>
             <div style="display:flex;gap:8px;align-items:center;">
                 <a id="pa-ghaib-dlg-ext" href="about:blank" target="_blank" rel="noopener noreferrer" style="color:#E5C158;font-size:12px;font-weight:700;text-decoration:none;">Buka Tab Baru ↗</a>
                 <button type="button" id="pa-ghaib-dlg-close" style="background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer;">✕ Tutup</button>
@@ -3584,10 +4038,6 @@ add_shortcode('pa_panggilan_ghaib', static function () {
         </div>
         <iframe id="pa-ghaib-dlg-frame" src="about:blank" title="Pratinjau Relaas" style="width:100%;height:calc(100% - 46px);border:0;display:block;background:#f8fafc;"></iframe>
     </dialog>
-    <?php
-    $ghaibNonce = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
-    $ghaibNonceAttr = $ghaibNonce !== '' ? ' nonce="' . esc_attr($ghaibNonce) . '"' : '';
-    ?>
     <script<?php echo $ghaibNonceAttr; ?>>
         (function(){
             var dlg = document.getElementById('pa-ghaib-preview-dlg');
@@ -3595,28 +4045,90 @@ add_shortcode('pa_panggilan_ghaib', static function () {
             var ttl = document.getElementById('pa-ghaib-dlg-title');
             var ext = document.getElementById('pa-ghaib-dlg-ext');
             var cls = document.getElementById('pa-ghaib-dlg-close');
-            if (!dlg || !frm || dlg.dataset.bound) return;
-            dlg.dataset.bound = '1';
-            document.addEventListener('click', function(e){
-                var btn = e.target.closest ? e.target.closest('.pa-ghaib-prev-btn') : null;
-                if (!btn) return;
-                var u = btn.getAttribute('data-url') || '';
-                var raw = btn.getAttribute('data-raw') || u;
-                if (!u) return;
-                if (typeof dlg.showModal !== 'function') { window.open(raw, '_blank', 'noopener'); return; }
-                ttl.textContent = btn.getAttribute('data-title') || 'Pratinjau Relaas';
-                ext.href = raw;
-                frm.src = u;
-                dlg.showModal();
-            });
-            function closeDlg(){ frm.src = 'about:blank'; if (dlg.open) dlg.close(); }
-            if (cls) cls.addEventListener('click', closeDlg);
-            dlg.addEventListener('close', function(){ frm.src = 'about:blank'; });
-            dlg.addEventListener('click', function(e){ if (e.target === dlg) closeDlg(); });
+            if (dlg && frm && !dlg.dataset.bound) {
+                dlg.dataset.bound = '1';
+                document.addEventListener('click', function(e){
+                    var btn = e.target.closest ? e.target.closest('.pa-ghaib-prev-btn') : null;
+                    if (!btn) return;
+                    var u = btn.getAttribute('data-url') || '';
+                    var raw = btn.getAttribute('data-raw') || u;
+                    if (!u) return;
+                    if (typeof dlg.showModal !== 'function') { window.open(raw, '_blank', 'noopener'); return; }
+                    ttl.textContent = btn.getAttribute('data-title') || 'Pratinjau Relaas';
+                    ext.href = raw;
+                    frm.src = u;
+                    dlg.showModal();
+                });
+                function closeDlg(){ frm.src = 'about:blank'; if (dlg.open) dlg.close(); }
+                if (cls) cls.addEventListener('click', closeDlg);
+                dlg.addEventListener('close', function(){ frm.src = 'about:blank'; });
+                dlg.addEventListener('click', function(e){ if (e.target === dlg) closeDlg(); });
+            }
+            if (!window.__paRelaasFilterBound) {
+                window.__paRelaasFilterBound = true;
+                function applyRelaasFilters(tblId){
+                    var tbl = document.getElementById(tblId);
+                    if (!tbl) return;
+                    var wrap = tbl.closest('[data-pa-relaas-wrap]') || document;
+                    var activePill = wrap.querySelector('.pa-relaas-pill.is-active[data-pa-relaas-target="' + tblId + '"]');
+                    var kind = activePill ? (activePill.getAttribute('data-pa-relaas-pill') || 'all') : 'all';
+                    var sel = wrap.querySelector('[data-pa-relaas-perkara="' + tblId + '"]');
+                    var perkara = sel ? sel.value : 'all';
+                    var qIn = wrap.querySelector('.pa-ops-search[data-ops-table="' + tblId + '"]');
+                    var q = qIn ? (qIn.value || '').toLowerCase() : '';
+                    var trs = tbl.querySelectorAll('tbody tr[data-relaas-kind]');
+                    for (var i = 0; i < trs.length; i++) {
+                        var tr = trs[i];
+                        var kOk = (kind === 'all' || tr.getAttribute('data-relaas-kind') === kind);
+                        var pOk = (perkara === 'all' || (tr.getAttribute('data-jenis-perkara') || '').toLowerCase() === perkara.toLowerCase());
+                        var qOk = (q === '' || (tr.textContent || '').toLowerCase().indexOf(q) !== -1);
+                        tr.style.display = (kOk && pOk && qOk) ? '' : 'none';
+                    }
+                }
+                document.addEventListener('click', function(e){
+                    var pill = e.target.closest ? e.target.closest('.pa-relaas-pill[data-pa-relaas-target]') : null;
+                    if (!pill) return;
+                    var tid = pill.getAttribute('data-pa-relaas-target') || '';
+                    var wrap = pill.closest('[data-pa-relaas-wrap]') || document;
+                    var peers = wrap.querySelectorAll('.pa-relaas-pill[data-pa-relaas-target="' + tid + '"]');
+                    for (var j = 0; j < peers.length; j++) {
+                        peers[j].classList.remove('is-active');
+                        peers[j].style.background = '#fff';
+                        peers[j].style.color = '#0f172a';
+                        peers[j].style.borderColor = '#cbd5e1';
+                    }
+                    pill.classList.add('is-active');
+                    pill.style.background = '#043927';
+                    pill.style.color = '#fff';
+                    pill.style.borderColor = '#043927';
+                    applyRelaasFilters(tid);
+                });
+                document.addEventListener('change', function(e){
+                    var sel = e.target.closest ? e.target.closest('[data-pa-relaas-perkara]') : null;
+                    if (!sel) return;
+                    applyRelaasFilters(sel.getAttribute('data-pa-relaas-perkara') || '');
+                });
+                document.addEventListener('input', function(e){
+                    var qIn = e.target.closest ? e.target.closest('.pa-ops-search[data-ops-table]') : null;
+                    if (!qIn) return;
+                    applyRelaasFilters(qIn.getAttribute('data-ops-table') || '');
+                });
+            }
         })();
     </script>
     <?php
+    endif;
     return (string) ob_get_clean();
+}
+
+add_shortcode('pa_panggilan_ghaib', static function ($atts = array()) {
+    $cfgAtts = shortcode_atts(array('jenis' => 'all', 'limit' => 100), (array) $atts, 'pa_panggilan_ghaib');
+    return pa_portal_render_panggilan_relaas_table($cfgAtts);
+});
+
+add_shortcode('pa_panggilan_relaas', static function ($atts = array()) {
+    $cfgAtts = shortcode_atts(array('jenis' => 'all', 'limit' => 100), (array) $atts, 'pa_panggilan_relaas');
+    return pa_portal_render_panggilan_relaas_table($cfgAtts);
 });
 
 add_shortcode('pa_statistik_perkara', static function () {
@@ -4379,7 +4891,7 @@ add_action('rest_api_init', static function () {
 
             $typeLblMap = array(
                 'jadwal'  => 'Jadwal Sidang',
-                'ghaib'   => 'Panggilan Ghaib',
+                'ghaib'   => function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib',
                 'putusan' => 'Putusan Satker',
             );
             $urlMap = array(
@@ -4424,28 +4936,18 @@ add_action('rest_api_init', static function () {
     ));
 });
 
-// Helper Statistik Perkara untuk blok Beranda (mendukung SIPP Web, Excel LIPA 1, & Iframe)
+// Helper Statistik Perkara untuk blok Beranda (mendukung SIPP Web, Excel LIPA 1, & Iframe), aman tanpa ext-dom
 function pa_portal_parse_sipp_web_statistik_html(string $html, int $month, int $year): array {
     $raw = trim($html);
-    if ($raw === '' || !class_exists('DOMDocument')) {
-        return array('status' => 'error', 'item' => null, 'message' => 'Respons HTML SIPP Web statistik kosong atau DOMDocument tidak tersedia.');
+    if ($raw === '') {
+        return array('status' => 'error', 'item' => null, 'message' => 'Respons HTML SIPP Web statistik kosong.');
     }
     if (stripos($raw, 'cf-browser-verification') !== false || stripos($raw, 'challenges.cloudflare.com') !== false) {
         return array('status' => 'blocked', 'item' => null, 'message' => 'Halaman SIPP Web Statistik dilindungi Cloudflare/WAF.');
     }
 
-    $prevErr = libxml_use_internal_errors(true);
-    $dom     = new DOMDocument();
-    $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $raw, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
-    libxml_clear_errors();
-    libxml_use_internal_errors($prevErr);
-    if (!$loaded) {
-        return array('status' => 'error', 'item' => null, 'message' => 'Gagal mengurai HTML /statistik_perkara.');
-    }
-
-    $xpath  = new DOMXPath($dom);
-    $tables = $xpath->query('//table');
-    if (!$tables || $tables->length === 0) {
+    $tables = pa_portal_extract_html_tables($raw, false);
+    if (empty($tables)) {
         return array('status' => 'error', 'item' => null, 'message' => 'Tabel statistik perkara tidak ditemukan pada SIPP Web.');
     }
 
@@ -4465,21 +4967,21 @@ function pa_portal_parse_sipp_web_statistik_html(string $html, int $month, int $
     $kodeMap    = array();
     $foundRows  = 0;
 
-    foreach ($tables as $tbl) {
-        $rows = $xpath->query('.//tr', $tbl);
-        if (!$rows || $rows->length < 2) {
+    foreach ($tables as $tblRows) {
+        if (count($tblRows) < 2) {
             continue;
         }
         $colMap    = array();
         $headerIdx = -1;
-        for ($ri = 0; $ri < min(3, $rows->length); $ri++) {
-            $cells = $xpath->query('./th|./td', $rows->item($ri));
-            if (!$cells || $cells->length < 4) {
+        $hdrCheck  = min(3, count($tblRows));
+        for ($ri = 0; $ri < $hdrCheck; $ri++) {
+            $cells = $tblRows[$ri]['cells'] ?? array();
+            if (count($cells) < 4) {
                 continue;
             }
             $tmpMap = array();
-            for ($ci = 0; $ci < $cells->length; $ci++) {
-                $hTxt = strtolower(trim(preg_replace('/\s+/', ' ', (string) $cells->item($ci)->textContent)));
+            foreach ($cells as $ci => $cObj) {
+                $hTxt = strtolower((string) ($cObj['text'] ?? ''));
                 if (preg_match('/klasifikasi|jenis\s*perkara/', $hTxt)) {
                     $tmpMap['klas'] = $ci;
                 } elseif (preg_match('/sisa.*(?:lalu|awal)/', $hTxt)) {
@@ -4506,14 +5008,15 @@ function pa_portal_parse_sipp_web_statistik_html(string $html, int $month, int $
             continue;
         }
 
-        for ($ri = $headerIdx + 1; $ri < $rows->length; $ri++) {
-            $cells = $xpath->query('./td|./th', $rows->item($ri));
-            if (!$cells || $cells->length < 5) {
+        $rowCount = count($tblRows);
+        for ($ri = $headerIdx + 1; $ri < $rowCount; $ri++) {
+            $cells = $tblRows[$ri]['cells'] ?? array();
+            if (count($cells) < 5) {
                 continue;
             }
             $vals = array();
-            for ($ci = 0; $ci < $cells->length; $ci++) {
-                $vals[$ci] = trim(preg_replace('/\s+/', ' ', (string) $cells->item($ci)->textContent));
+            foreach ($cells as $ci => $cObj) {
+                $vals[$ci] = (string) ($cObj['text'] ?? '');
             }
             $klas = (string) ($vals[$colMap['klas']] ?? '');
             if ($klas === '' || preg_match('/^(?:jumlah|total|klasifikasi)$/i', $klas)) {
@@ -5203,9 +5706,10 @@ function pa_portal_resolve_announcement_tabs(array $tabItemsMap, string $rawOrde
     $ghaibEnabled = array_key_exists('ghaib_enabled', $opts)
         ? !empty($opts['ghaib_enabled'])
         : (!function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled());
+    $ghaibLbl     = trim((string) ($opts['ghaib_label'] ?? (function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib'))) ?: 'Panggilan Ghaib';
     $defs       = array(
         'satker'  => array('key' => 'satker',  'label' => 'Pengumuman',    'ext' => false, 'ph_ico' => '📣', 'ph_lbl' => 'Pengumuman Resmi Satker'),
-        'ghaib'   => array('key' => 'ghaib',   'label' => 'Panggilan Ghaib', 'ext' => false, 'ph_ico' => '📜', 'ph_lbl' => 'Panggilan Ghaib Satker'),
+        'ghaib'   => array('key' => 'ghaib',   'label' => $ghaibLbl,       'ext' => false, 'ph_ico' => '📜', 'ph_lbl' => $ghaibLbl . ' Satker'),
         'ma'      => array('key' => 'ma',      'label' => 'MA RI',         'ext' => true,  'ph_ico' => '⚖',  'ph_lbl' => 'Mahkamah Agung RI'),
         'badilag' => array('key' => 'badilag', 'label' => 'Badilag',       'ext' => true,  'ph_ico' => '🏛', 'ph_lbl' => 'Ditjen Badilag MA RI'),
         'pta'     => array('key' => 'pta',     'label' => $ptaLabel,       'ext' => true,  'ph_ico' => '⚖',  'ph_lbl' => $ptaLabel),
@@ -5257,9 +5761,10 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
     $limit    = max(2, min(10, $limit));
     $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $ghaibOn  = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled($cfg);
+    $ghaibLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label($cfg) : 'Panggilan Ghaib';
     $ptaOff   = ((string) ($cfg['enable_pta_announcements'] ?? '1')) === '0';
-    if (!$ghaibOn && $heading === 'Pengumuman & Panggilan Ghaib') {
-        $heading = 'Pengumuman Resmi';
+    if ($heading === 'Pengumuman & Panggilan Ghaib') {
+        $heading = $ghaibOn ? ('Pengumuman & ' . $ghaibLbl) : 'Pengumuman Resmi';
     }
     $satkerIt = function_exists('pa_portal_get_satker_announcements') ? pa_portal_get_satker_announcements($limit) : array();
     $ghaibIt  = ($ghaibOn && function_exists('pa_portal_get_ghaib_announcements')) ? pa_portal_get_ghaib_announcements($limit) : array();
@@ -5278,7 +5783,7 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
         array('satker' => $satkerIt, 'ghaib' => $ghaibIt, 'ma' => $maIt, 'badilag' => $bdIt, 'pta' => $ptaIt),
         $tabOrder,
         $defaultTab,
-        array('pta_label' => $ptaLabel, 'pta_enabled' => ($ptaUrl !== ''), 'pta_disabled' => $ptaOff, 'ghaib_enabled' => $ghaibOn)
+        array('pta_label' => $ptaLabel, 'pta_enabled' => ($ptaUrl !== ''), 'pta_disabled' => $ptaOff, 'ghaib_enabled' => $ghaibOn, 'ghaib_label' => $ghaibLbl)
     );
     $groups    = $resolved['tabs'];
     $activeKey = $resolved['active_key'];
@@ -5349,7 +5854,7 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
 
                 <ul class="pa-feed-list" data-pa-ann-list="<?php echo esc_attr($k); ?>">
                     <?php if (empty($gItems)) : ?>
-                        <li class="pa-feed-empty">Belum ada <?php echo $k === 'ghaib' ? 'panggilan ghaib' : 'pengumuman'; ?> terbaru.</li>
+                        <li class="pa-feed-empty">Belum ada <?php echo $k === 'ghaib' ? esc_html(strtolower($ghaibLbl)) : 'pengumuman'; ?> terbaru.</li>
                     <?php else : foreach ($rest as $it) :
                         $title = (string) ($it['title'] ?? '');
                         $url   = (string) ($it['url'] ?? ($it['link'] ?? '#'));
@@ -5943,17 +6448,42 @@ function pa_portal_parse_social_feed_payload(string $body, string $platform = 'I
         }
     }
 
-    // 2. RSS 2.0 & Atom / YouTube XML
-    if (!class_exists('DOMDocument')) {
-        return array();
+    // 2. RSS 2.0 & Atom / YouTube XML (dengan pure-PHP fallback bila ext-dom/libxml nonaktif)
+    $dom    = null;
+    $loaded = false;
+    if (class_exists('DOMDocument') && function_exists('libxml_use_internal_errors')) {
+        $prevErr = libxml_use_internal_errors(true);
+        $dom     = new DOMDocument();
+        $loaded  = @$dom->loadXML($raw, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
     }
-    $prevErr = libxml_use_internal_errors(true);
-    $dom     = new DOMDocument();
-    $loaded  = @$dom->loadXML($raw, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
-    libxml_clear_errors();
-    libxml_use_internal_errors($prevErr);
-    if (!$loaded) {
-        return array();
+    if (!$loaded || !$dom instanceof DOMDocument) {
+        foreach (pa_portal_parse_xml_feed_items_raw($raw, $limit) as $fb) {
+            $cleanImg  = esc_url_raw((string) ($fb['thumb'] ?? ''), array('https', 'http'));
+            $cleanLink = esc_url_raw((string) ($fb['link'] ?? ''), array('https', 'http'));
+            if ($cleanImg === '') {
+                continue;
+            }
+            $titleText  = (string) ($fb['title'] ?? '');
+            $descRaw    = (string) ($fb['desc_raw'] ?? '');
+            $captionSrc = ($titleText !== '' && stripos($platform, 'YouTube') !== false)
+                ? $titleText
+                : ($descRaw !== '' ? $descRaw : $titleText);
+            $ts         = (int) ($fb['date_ts'] ?? 0);
+            $items[]    = array(
+                'platform'   => $platform,
+                'image_url'  => $cleanImg,
+                'caption'    => pa_portal_trim_text(html_entity_decode($captionSrc, ENT_QUOTES, 'UTF-8'), 115),
+                'link_url'   => $cleanLink,
+                'date_label' => $ts > 0 ? pa_portal_format_id_date($ts) : '',
+                'date_ts'    => $ts,
+            );
+            if (count($items) >= $limit) {
+                break;
+            }
+        }
+        return $items;
     }
 
     $xpath = new DOMXPath($dom);
@@ -6693,7 +7223,8 @@ add_action('rest_api_init', static function () {
                 array('Survei Pelayanan (SKM/SPAK/SPKP)', 'survei-pelayanan', 'Survei', 'Hasil indeks pelayanan publik per triwulan'),
             );
             if ($ghaibQuickOn) {
-                array_splice($quickServices, 4, 0, array(array('Panggilan Ghaib', 'panggilan-ghaib', 'Pengumuman', 'Panggilan pihak tidak diketahui alamatnya')));
+                $ghaibQuickLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
+                array_splice($quickServices, 4, 0, array(array($ghaibQuickLbl, 'panggilan-ghaib', 'Pengumuman', 'Relaas panggilan & pemberitahuan putusan ghaib')));
             }
 
             foreach ($quickServices as $qs) {
@@ -7003,27 +7534,11 @@ if (!function_exists('pa_sinova_default_struktur_html_sample')) {
 
 function pa_portal_parse_simtepa_struktur_html(string $html, string $sourceUrl = ''): array {
     $raw = trim($html);
-    if ($raw === '' || !class_exists('DOMDocument')) {
+    if ($raw === '') {
         return array('status' => 'error', 'tree' => array(), 'total_nodes' => 0, 'message' => 'Respons HTML Struktur Organisasi SIMTEPA kosong.');
     }
 
-    $prevErr = libxml_use_internal_errors(true);
-    $dom     = new DOMDocument();
-    $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $raw, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
-    libxml_clear_errors();
-    libxml_use_internal_errors($prevErr);
-    if (!$loaded) {
-        return array('status' => 'error', 'tree' => array(), 'total_nodes' => 0, 'message' => 'Gagal mengurai HTML Struktur Organisasi SIMTEPA.');
-    }
-
-    $xpath = new DOMXPath($dom);
-    // Abaikan elemen spacer duplikat .hidden-hakim dari template SIMTEPA agar Hakim tidak terhitung ganda.
-    $anchors = $xpath->query("//div[contains(concat(' ', normalize-space(@class), ' '), ' tree ')]//li[not(contains(concat(' ', normalize-space(@class), ' '), ' hidden-hakim '))]/a | //div[contains(concat(' ', normalize-space(@class), ' '), ' tree ')]//li[not(contains(concat(' ', normalize-space(@class), ' '), ' hidden-hakim '))]/div[not(.//a)]");
-    if (!$anchors || $anchors->length === 0) {
-        return array('status' => 'error', 'tree' => array(), 'total_nodes' => 0, 'message' => 'Struktur bagan SIMTEPA (.tree) tidak ditemukan pada tautan tersebut.');
-    }
-
-    $tree = array(
+    $emptyTree = array(
         'ketua'      => array(),
         'wakil'      => array(),
         'hakim'      => array(),
@@ -7036,10 +7551,117 @@ function pa_portal_parse_simtepa_struktur_html(string $html, string $sourceUrl =
         'fungsional' => array(),
         'other'      => array(),
     );
-
-    $seen = array();
     $baseParts = $sourceUrl !== '' ? parse_url($sourceUrl) : array();
     $baseOrig  = (!empty($baseParts['scheme']) && !empty($baseParts['host'])) ? ($baseParts['scheme'] . '://' . $baseParts['host']) : 'https://simtepa.mahkamahagung.go.id';
+
+    $classifyEntry = static function (array &$tree, array &$seen, array $entry, string $branchHint = ''): void {
+        $rLow = strtolower($entry['role']);
+        $nLow = strtolower($entry['name']);
+        $dk   = $rLow . '|' . $nLow . '|' . $entry['id_pegawai'];
+        if (isset($seen[$dk]) || $entry['name'] === '') {
+            return;
+        }
+        $seen[$dk] = true;
+        if (preg_match('/^wakil\s+ketua/', $rLow)) {
+            $tree['wakil'][] = $entry;
+        } elseif (preg_match('/^ketua\b/', $rLow)) {
+            $tree['ketua'][] = $entry;
+        } elseif (strpos($rLow, 'hakim') !== false) {
+            $tree['hakim'][] = $entry;
+        } elseif (preg_match('/^panitera\b/', $rLow) && strpos($rLow, 'muda') === false && strpos($rLow, 'pengganti') === false) {
+            $tree['panitera'][] = $entry;
+        } elseif (strpos($rLow, 'panitera muda') !== false || strpos($rLow, 'panmud') !== false) {
+            $tree['panmud'][] = $entry;
+        } elseif (preg_match('/^sekretaris\b/', $rLow)) {
+            $tree['sekretaris'][] = $entry;
+        } elseif (strpos($rLow, 'kasubbag') !== false || strpos($rLow, 'kepala sub') !== false) {
+            $tree['kasubbag'][] = $entry;
+        } elseif (strpos($rLow, 'fungsional') !== false) {
+            $tree['fungsional'][] = $entry;
+        } elseif ($branchHint === 'panitera' || strpos($rLow, 'panitera') !== false || strpos($rLow, 'jurusita') !== false) {
+            $tree['pan_staff'][] = $entry;
+        } elseif ($branchHint === 'sekretaris') {
+            $tree['sek_staff'][] = $entry;
+        } elseif (strpos($rLow, 'pelaksana') !== false || strpos($rLow, 'staf') !== false) {
+            $tree['sek_staff'][] = $entry;
+        } else {
+            $tree['other'][] = $entry;
+        }
+    };
+
+    $dom    = null;
+    $loaded = false;
+    if (class_exists('DOMDocument') && function_exists('libxml_use_internal_errors')) {
+        $prevErr = libxml_use_internal_errors(true);
+        $dom     = new DOMDocument();
+        $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $raw, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+    }
+
+    if (!$loaded || !$dom instanceof DOMDocument) {
+        // Pure-PHP .tree fallback saat ext-dom nonaktif
+        $treeBlock = $raw;
+        if (preg_match('/<div\b[^>]*class=["\'][^"\']*\btree\b[^"\']*["\'][^>]*>([\s\S]*)/i', $raw, $tm)) {
+            $treeBlock = $tm[1];
+        }
+        $tree = $emptyTree;
+        $seen = array();
+        if (preg_match_all('/<li\b(?![^>]*hidden-hakim)[^>]*>([\s\S]*?)<\/li>/i', $treeBlock, $lis)) {
+            foreach ($lis[1] as $liInner) {
+                $liHead = (string) preg_replace('/<ul\b[\s\S]*$/i', '', $liInner);
+                $role   = preg_match('/<span\b[^>]*>([\s\S]*?)<\/span>/i', $liHead, $rm) ? trim(preg_replace('/\s+/', ' ', wp_strip_all_tags($rm[1]))) : '';
+                if (preg_match_all('/<font\b[^>]*class=["\'][^"\']*\bdetail\b[^"\']*["\'][^>]*>([\s\S]*?)<\/font>/i', $liHead, $fms, PREG_SET_ORDER)) {
+                    foreach ($fms as $fm) {
+                        $fAttr  = $fm[0];
+                        $idPeg  = preg_match('/data-id_pegawai=["\']([^"\']*)["\']/i', $fAttr, $idm) ? trim($idm[1]) : '';
+                        $fHtml  = (string) preg_replace('/<\s*br\s*\/?>/i', "\n", $fm[1]);
+                        $lines  = array_values(array_filter(array_map(static fn ($x) => trim(preg_replace('/\s+/', ' ', wp_strip_all_tags($x))), explode("\n", $fHtml))));
+                        $pName  = $lines[0] ?? '';
+                        if ($pName === '') {
+                            continue;
+                        }
+                        $detail = count($lines) > 1 ? implode(' · ', array_slice($lines, 1)) : '';
+                        $photo  = preg_match('/<img\b[^>]*\bsrc=["\']([^"\']+)["\']/i', $liHead, $pm) ? trim($pm[1]) : '';
+                        if ($photo !== '' && strpos($photo, '/') === 0) {
+                            $photo = esc_url_raw($baseOrig . $photo, array('http', 'https'));
+                        } elseif ($photo !== '') {
+                            $photo = esc_url_raw($photo, array('http', 'https'));
+                        } elseif ($idPeg !== '' && preg_match('/^\d+$/', $idPeg)) {
+                            $photo = 'https://img.badilag.net/cache/foto_formal/300/' . $idPeg . '.jpg';
+                        }
+                        $classifyEntry($tree, $seen, array(
+                            'role'       => sanitize_text_field($role),
+                            'name'       => sanitize_text_field($pName),
+                            'detail'     => sanitize_text_field($detail),
+                            'photo'      => $photo,
+                            'id_pegawai' => $idPeg,
+                        ));
+                    }
+                }
+            }
+        }
+        $totalNodes = count($seen);
+        if ($totalNodes === 0) {
+            return array('status' => 'error', 'tree' => array(), 'total_nodes' => 0, 'message' => 'Tidak ada simpul jabatan yang terbaca dari HTML SIMTEPA.');
+        }
+        return array(
+            'status'      => 'ok',
+            'tree'        => $tree,
+            'total_nodes' => $totalNodes,
+            'message'     => sprintf('Berhasil membaca %d simpul jabatan dari SIMTEPA.', $totalNodes),
+        );
+    }
+
+    $xpath = new DOMXPath($dom);
+    // Abaikan elemen spacer duplikat .hidden-hakim dari template SIMTEPA agar Hakim tidak terhitung ganda.
+    $anchors = $xpath->query("//div[contains(concat(' ', normalize-space(@class), ' '), ' tree ')]//li[not(contains(concat(' ', normalize-space(@class), ' '), ' hidden-hakim '))]/a | //div[contains(concat(' ', normalize-space(@class), ' '), ' tree ')]//li[not(contains(concat(' ', normalize-space(@class), ' '), ' hidden-hakim '))]/div[not(.//a)]");
+    if (!$anchors || $anchors->length === 0) {
+        return array('status' => 'error', 'tree' => array(), 'total_nodes' => 0, 'message' => 'Struktur bagan SIMTEPA (.tree) tidak ditemukan pada tautan tersebut.');
+    }
+
+    $tree = $emptyTree;
+    $seen = array();
 
     $extractNode = static function ($anchor) use ($xpath, $baseOrig): array {
         $role = '';
@@ -7536,21 +8158,11 @@ function pa_portal_render_simtepa_org_chart(array $tree, string $satker, string 
 
 function pa_portal_parse_simtepa_statistik_html(string $html, string $sourceUrl = ''): array {
     $raw = trim($html);
-    if ($raw === '' || !class_exists('DOMDocument')) {
+    if ($raw === '') {
         return array('status' => 'error', 'data' => array(), 'message' => 'Respons HTML Statistik Pegawai SIMTEPA kosong.');
     }
 
-    $prevErr = libxml_use_internal_errors(true);
-    $dom     = new DOMDocument();
-    $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $raw, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
-    libxml_clear_errors();
-    libxml_use_internal_errors($prevErr);
-    if (!$loaded) {
-        return array('status' => 'error', 'data' => array(), 'message' => 'Gagal membaca HTML Statistik Pegawai SIMTEPA.');
-    }
-
-    $xpath  = new DOMXPath($dom);
-    $tables = $xpath->query('//table');
+    $tables = pa_portal_extract_html_tables($raw, false);
     $toInt  = static function (string $s): int {
         $d = preg_replace('/[^\d]/', '', $s);
         return $d !== '' ? (int) $d : 0;
@@ -7563,20 +8175,16 @@ function pa_portal_parse_simtepa_statistik_html(string $html, string $sourceUrl 
     $jabMatrix = array();
     $totalPeg  = 0;
 
-    if ($tables && $tables->length > 0) {
-        $tbl0 = $tables->item(0);
-        $rows = $xpath->query('.//tr', $tbl0);
-        if ($rows && $rows->length >= 2) {
-            foreach ($rows as $ri => $tr) {
-                $ths = $xpath->query('./th', $tr);
-                $tds = $xpath->query('./td', $tr);
-                if (!$tds || $tds->length < 6) {
-                    continue;
-                }
-                $vals = array();
-                for ($ci = 0; $ci < $tds->length; $ci++) {
-                    $vals[] = trim(preg_replace('/\s+/', ' ', (string) $tds->item($ci)->textContent));
-                }
+    if (!empty($tables) && count($tables[0]) >= 2) {
+        foreach ($tables[0] as $trRow) {
+            $tdCells = array_values(array_filter((array) ($trRow['cells'] ?? array()), static fn (array $c): bool => ($c['tag'] ?? 'td') === 'td'));
+            if (count($tdCells) < 6) {
+                continue;
+            }
+            $vals = array();
+            foreach ($tdCells as $cObj) {
+                $vals[] = (string) ($cObj['text'] ?? '');
+            }
                 $jab = (string) ($vals[0] ?? '');
                 if ($jab === '' || is_numeric($jab)) {
                     $jab = trim((string) ($vals[1] ?? $jab));
@@ -7636,7 +8244,6 @@ function pa_portal_parse_simtepa_statistik_html(string $html, string $sourceUrl 
                     'education'  => array('<S1' => $e0, 'S1' => $e1, 'S2' => $e2, 'S3' => $e3),
                     'golongan'   => array('I' => $g1, 'II' => $g2, 'III' => $g3, 'IV' => $g4, 'Lain' => $gL),
                 );
-            }
         }
     }
 
@@ -8613,66 +9220,37 @@ function pa_portal_read_xlsx_rows(string $filePath, array $preferredSheets = arr
 }
 
 /**
- * Baca tabel HTML ekspor Excel SIPP (.xls berbasis HTML table).
+ * Baca tabel HTML ekspor Excel SIPP (.xls berbasis HTML table), aman tanpa ext-dom.
  */
 function pa_portal_read_html_xls_rows(string $rawHtml): array {
-    if (!class_exists('DOMDocument')) {
-        return array('ok' => false, 'sheet' => 'HTML', 'rows' => array(), 'message' => 'Ekstensi PHP DOMDocument diperlukan untuk membaca berkas .xls HTML.');
-    }
-    $clean   = preg_replace('/^\xEF\xBB\xBF/', '', $rawHtml);
-    $clean   = (string) preg_replace('/<br\s*\/?>/i', ' · ', (string) $clean);
-    $prevErr = libxml_use_internal_errors(true);
-    $dom     = new DOMDocument();
-    $loaded  = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $clean, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
-    libxml_clear_errors();
-    libxml_use_internal_errors($prevErr);
-    if (!$loaded) {
-        return array('ok' => false, 'sheet' => 'HTML', 'rows' => array(), 'message' => 'Struktur tabel HTML Excel (.xls) tidak dapat diurai.');
-    }
-
-    $xpath  = new DOMXPath($dom);
-    $tables = $xpath->query('//table');
-    if (!$tables || $tables->length === 0) {
+    $tables = pa_portal_extract_html_tables($rawHtml, true);
+    if (empty($tables)) {
         return array('ok' => false, 'sheet' => 'HTML', 'rows' => array(), 'message' => 'Tabel data tidak ditemukan pada berkas .xls.');
     }
 
-    $bestTbl = $tables->item(0);
-    $bestCnt = 0;
-    foreach ($tables as $tbl) {
-        $trs = $xpath->query('.//tr', $tbl);
-        $cnt = $trs ? $trs->length : 0;
+    $bestTbl = $tables[0];
+    $bestCnt = count($bestTbl);
+    foreach ($tables as $tblRows) {
+        $cnt = count($tblRows);
         if ($cnt > $bestCnt) {
             $bestCnt = $cnt;
-            $bestTbl = $tbl;
+            $bestTbl = $tblRows;
         }
     }
 
     $rows = array();
-    $trs  = $xpath->query('.//tr', $bestTbl);
-    if ($trs) {
-        foreach ($trs as $tr) {
-            $row        = array();
-            $hasContent = false;
-            foreach ($tr->childNodes as $child) {
-                if (!$child instanceof DOMElement) {
-                    continue;
-                }
-                $tag = strtolower($child->tagName);
-                if ($tag !== 'td' && $tag !== 'th') {
-                    continue;
-                }
-                $txt = trim((string) preg_replace('/[\x{00A0}\s]+/u', ' ', (string) $child->textContent));
-                $txt = trim((string) preg_replace('/(?:\s*·\s*){2,}/u', ' · ', $txt));
-                $txt = trim($txt, " \t\n\r\0\x0B·");
-                $txt = trim((string) preg_replace('/:\s*·\s*/u', ': ', $txt));
-                if ($txt !== '') {
-                    $hasContent = true;
-                }
-                $row[] = $txt;
+    foreach ($bestTbl as $trRow) {
+        $row        = array();
+        $hasContent = false;
+        foreach ((array) ($trRow['cells'] ?? array()) as $cObj) {
+            $txt = (string) ($cObj['text'] ?? '');
+            if ($txt !== '') {
+                $hasContent = true;
             }
-            if ($hasContent) {
-                $rows[] = $row;
-            }
+            $row[] = $txt;
+        }
+        if ($hasContent) {
+            $rows[] = $row;
         }
     }
 

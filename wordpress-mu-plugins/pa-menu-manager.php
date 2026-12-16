@@ -393,6 +393,12 @@ if (!function_exists('pa_sinova_mm_export_snapshot')) {
                     );
                 }
             }
+            $itemMeta = array(
+                'mm_mode'     => (string) get_post_meta((int) $it->ID, '_pa_mm_mode', true),
+                'mm_url'      => (string) get_post_meta((int) $it->ID, '_pa_mm_url', true),
+                'mm_icon'     => (string) get_post_meta((int) $it->ID, '_pa_mm_icon', true),
+                'mm_icon_url' => (string) get_post_meta((int) $it->ID, '_pa_mm_icon_url', true),
+            );
             $snapItems[] = array(
                 'title'      => (string) ($it->title ?? ''),
                 'type'       => $objType,
@@ -403,6 +409,7 @@ if (!function_exists('pa_sinova_mm_export_snapshot')) {
                 'menu_order' => (int) ($it->menu_order ?? ($idx + 1)),
                 'parent_idx' => ($pid > 0 && isset($idxById[$pid])) ? $idxById[$pid] : -1,
                 'embed'      => $embed,
+                'item_meta'  => array_filter($itemMeta, static fn ($v): bool => $v !== ''),
             );
         }
         $curLocations = get_theme_mod('nav_menu_locations', array());
@@ -476,6 +483,10 @@ if (!function_exists('pa_sinova_mm_restore_snapshot')) {
                             (string) ($emb['html'] ?? '')
                         );
                     }
+                } elseif ($type === 'taxonomy' && $objId > 0) {
+                    $args['menu-item-type']      = 'taxonomy';
+                    $args['menu-item-object']    = $obj ?: 'category';
+                    $args['menu-item-object-id'] = $objId;
                 } else {
                     $args['menu-item-type'] = 'custom';
                     $args['menu-item-url']  = ($url === '#' || $url === '') ? '#' : esc_url_raw($url, array('http', 'https'));
@@ -483,7 +494,23 @@ if (!function_exists('pa_sinova_mm_restore_snapshot')) {
 
                 $newId = wp_update_nav_menu_item($menuId, 0, $args);
                 if (!is_wp_error($newId) && (int) $newId > 0) {
-                    $newIdByIdx[$idx] = (int) $newId;
+                    $newIdInt = (int) $newId;
+                    $newIdByIdx[$idx] = $newIdInt;
+                    if (!empty($row['item_meta']) && is_array($row['item_meta'])) {
+                        $im = $row['item_meta'];
+                        $metaMap = array(
+                            'mm_mode'     => '_pa_mm_mode',
+                            'mm_url'      => '_pa_mm_url',
+                            'mm_icon'     => '_pa_mm_icon',
+                            'mm_icon_url' => '_pa_mm_icon_url',
+                        );
+                        foreach ($metaMap as $sKey => $mKey) {
+                            $mVal = trim((string) ($im[$sKey] ?? ''));
+                            if ($mVal !== '') {
+                                update_post_meta($newIdInt, $mKey, $mVal);
+                            }
+                        }
+                    }
                 } else {
                     $newIdByIdx[$idx] = 0;
                 }
@@ -620,6 +647,21 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
             return sprintf('Cadangan menu "%s" tersimpan (%d item pada %s).', (string) $snap['menu_name'], (int) $snap['count'], (string) $snap['saved_at']);
         }
 
+        if ($action === 'mm_toggle_submenu_icons') {
+            $nextOn = trim((string) ($_POST['mm_submenu_icons_enabled'] ?? '0')) === '1' ? '1' : '0';
+            $curOpt = get_option('pa_sinova_starter_settings', array());
+            if (!is_array($curOpt)) {
+                $curOpt = array();
+            }
+            $curOpt['submenu_icons_enabled'] = $nextOn;
+            update_option('pa_sinova_starter_settings', $curOpt, false);
+            unset($GLOBALS['pa_sinova_settings_memo']);
+            pa_sinova_mm_purge_caches();
+            return $nextOn === '1'
+                ? 'Ikon Sub-Menu Navbar DIAKTIFKAN (hanya SVG ringan yang dipakai di menu yang dikirim ke halaman).'
+                : 'Ikon Sub-Menu Navbar DINONAKTIFKAN (navigasi kembali ke mode teks bersih standar).';
+        }
+
         if ($action === 'mm_save_all') {
             $rows      = array();
             $rawJson   = isset($_POST['mm_payload_json']) ? trim(wp_unslash((string) $_POST['mm_payload_json'])) : '';
@@ -634,6 +676,8 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 $urls      = isset($_POST['mm_url']) && is_array($_POST['mm_url']) ? $_POST['mm_url'] : array();
                 $orders    = isset($_POST['mm_order']) && is_array($_POST['mm_order']) ? $_POST['mm_order'] : array();
                 $parents   = isset($_POST['mm_parent']) && is_array($_POST['mm_parent']) ? $_POST['mm_parent'] : array();
+                $icons     = isset($_POST['mm_icon']) && is_array($_POST['mm_icon']) ? $_POST['mm_icon'] : array();
+                $iconUrls  = isset($_POST['mm_icon_url']) && is_array($_POST['mm_icon_url']) ? $_POST['mm_icon_url'] : array();
                 $embModes  = isset($_POST['mm_embed_mode']) && is_array($_POST['mm_embed_mode']) ? $_POST['mm_embed_mode'] : array();
                 $embUrls   = isset($_POST['mm_embed_url']) && is_array($_POST['mm_embed_url']) ? $_POST['mm_embed_url'] : array();
                 $embHs     = isset($_POST['mm_embed_height']) && is_array($_POST['mm_embed_height']) ? $_POST['mm_embed_height'] : array();
@@ -647,6 +691,8 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                         'url'         => isset($urls[$rawId]) ? wp_unslash((string) $urls[$rawId]) : '',
                         'order'       => isset($orders[$rawId]) ? (int) $orders[$rawId] : 0,
                         'parent'      => isset($parents[$rawId]) ? (int) $parents[$rawId] : 0,
+                        'icon'        => isset($icons[$rawId]) ? wp_unslash((string) $icons[$rawId]) : '',
+                        'icon_url'    => isset($iconUrls[$rawId]) ? wp_unslash((string) $iconUrls[$rawId]) : '',
                         'has_mode'    => isset($embModes[$rawId]),
                         'mode'        => isset($embModes[$rawId]) ? wp_unslash((string) $embModes[$rawId]) : '',
                         'embed_url'   => isset($embUrls[$rawId]) ? wp_unslash((string) $embUrls[$rawId]) : '',
@@ -661,6 +707,7 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 }
             }
 
+            $iconCatalog = function_exists('pa_sinova_menu_icon_pack_catalog') ? pa_sinova_menu_icon_pack_catalog() : array();
             $updated = 0;
             $errMsgs = array();
             foreach ($rows as $row) {
@@ -717,6 +764,36 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                     $eRes = pa_sinova_mm_save_item_override($itemId, $eMode, $opts);
                     if (empty($eRes['ok']) && !empty($eRes['error'])) {
                         $errMsgs[] = $newTitle . ': ' . $eRes['error'];
+                    }
+                }
+                if (array_key_exists('icon', $row)) {
+                    $rawIco = sanitize_key((string) ($row['icon'] ?? ''));
+                    $rawIcoUrl = trim((string) ($row['icon_url'] ?? ''));
+                    if ($rawIco === '' || $rawIco === 'auto') {
+                        delete_post_meta($itemId, '_pa_mm_icon');
+                        delete_post_meta($itemId, '_pa_mm_icon_url');
+                    } elseif ($rawIco === 'none') {
+                        update_post_meta($itemId, '_pa_mm_icon', 'none');
+                        delete_post_meta($itemId, '_pa_mm_icon_url');
+                    } elseif ($rawIco === 'custom') {
+                        $safeIcoUrl = '';
+                        if ($rawIcoUrl !== '') {
+                            if (strpos($rawIcoUrl, '/') === 0) {
+                                $safeIcoUrl = esc_url_raw(home_url($rawIcoUrl), array('http', 'https'));
+                            } else {
+                                $safeIcoUrl = esc_url_raw($rawIcoUrl, array('http', 'https'));
+                            }
+                        }
+                        if ($safeIcoUrl !== '') {
+                            update_post_meta($itemId, '_pa_mm_icon', 'custom');
+                            update_post_meta($itemId, '_pa_mm_icon_url', $safeIcoUrl);
+                        } else {
+                            delete_post_meta($itemId, '_pa_mm_icon');
+                            delete_post_meta($itemId, '_pa_mm_icon_url');
+                        }
+                    } elseif (isset($iconCatalog[$rawIco])) {
+                        update_post_meta($itemId, '_pa_mm_icon', $rawIco);
+                        delete_post_meta($itemId, '_pa_mm_icon_url');
                     }
                 }
                 $updated++;
@@ -1145,10 +1222,29 @@ if (!function_exists('pa_sinova_mm_render_subrow')) {
         $kid     = (int) $kd->ID;
         $kCustom = ((string) ($kd->type ?? '') === 'custom');
         $kMeta   = pa_sinova_mm_item_mode_badge($kd);
+        $curIco  = sanitize_key((string) get_post_meta($kid, '_pa_mm_icon', true));
+        $curIcoUrl = trim((string) get_post_meta($kid, '_pa_mm_icon_url', true));
+        $catalog   = function_exists('pa_sinova_menu_icon_pack_catalog') ? pa_sinova_menu_icon_pack_catalog() : array();
+        $guessKey  = function_exists('pa_sinova_guess_menu_icon_key') ? pa_sinova_guess_menu_icon_key((string) $kd->title, (string) ($kd->url ?? ''), (string) ($kd->object ?? '')) : 'file-text';
+        $effKey    = ($curIco !== '' && isset($catalog[$curIco])) ? $curIco : $guessKey;
+        $previewHtml = '';
+        if ($curIco === 'none') {
+            $previewHtml = '<span style="font-size:11px;color:#94a3b8;font-weight:700;">—</span>';
+        } elseif ($curIco === 'custom' && $curIcoUrl !== '') {
+            $previewHtml = '<img src="' . esc_url($curIcoUrl) . '" alt="" style="width:16px;height:16px;object-fit:contain;display:block;">';
+        } elseif (isset($catalog[$effKey])) {
+            $previewHtml = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $catalog[$effKey]['body'] . '</svg>';
+        } else {
+            $previewHtml = '<span style="font-size:12px;">✨</span>';
+        }
+        $icoTipTitle = $curIco === 'none'
+            ? 'Tanpa ikon — klik untuk pilih dari 48 ikon atau unggah'
+            : ($curIco === 'custom' ? 'Ikon kustom — klik untuk ganti' : (($curIco !== '' && isset($catalog[$curIco])) ? 'Ikon: ' . $catalog[$curIco]['label'] : 'Otomatis (' . ($catalog[$guessKey]['label'] ?? $guessKey) . ') — klik untuk ganti'));
         ?>
         <div class="pa-mm-row-wrap <?php echo $isLevel3 ? 'pa-mm-lvl3-item' : 'pa-mm-sub-item'; ?>" data-mm-item="<?php echo $kid; ?>" data-mm-level="<?php echo $isLevel3 ? '3' : '2'; ?>" data-mm-mode="<?php echo esc_attr((string) $kMeta['mode']); ?>">
             <div class="pa-mm-row-head">
                 <button type="button" class="pa-mm-grip" title="Seret untuk memindahkan posisi atau induk" aria-label="Seret untuk mengurutkan">&#8942;&#8942;</button>
+                <button type="button" class="pa-mm-ico-pick-btn<?php echo $curIco !== '' && $curIco !== 'none' ? ' is-custom' : ''; ?>" data-row="<?php echo $kid; ?>" data-guess="<?php echo esc_attr($guessKey); ?>" title="<?php echo esc_attr($icoTipTitle); ?>" aria-label="<?php echo esc_attr('Pilih ikon sub-menu ' . (string) $kd->title); ?>"><?php echo $previewHtml; ?></button>
                 <input type="text" class="pa-mm-title-inp" name="mm_title[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->title); ?>" placeholder="Label sub-menu">
                 <?php if ($kCustom) : ?>
                     <input type="text" class="pa-mm-url-inp" name="mm_url[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->url); ?>" placeholder="https://... atau /slug/">
@@ -1162,6 +1258,8 @@ if (!function_exists('pa_sinova_mm_render_subrow')) {
                 </div>
                 <input type="hidden" name="mm_order[<?php echo $kid; ?>]" value="<?php echo esc_attr((string) $kd->menu_order); ?>">
                 <input type="hidden" name="mm_parent[<?php echo $kid; ?>]" value="<?php echo $parentId; ?>">
+                <input type="hidden" name="mm_icon[<?php echo $kid; ?>]" value="<?php echo esc_attr($curIco); ?>">
+                <input type="hidden" name="mm_icon_url[<?php echo $kid; ?>]" value="<?php echo esc_attr($curIcoUrl); ?>">
             </div>
             <?php pa_sinova_mm_render_fold_controls($kid, $kMeta, $allPages, (string) ($kd->url ?? ''), $allCats, $isLevel3 ? 0 : $parentId, $parentsList); ?>
         </div>
@@ -1259,11 +1357,18 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
             .pa-mm-sub-wrap{display:flex;flex-direction:column;gap:5px}
             .pa-mm-sub-item{background:#f8fafc;padding:7px 9px;border-radius:7px;border:1px solid #e2e8f0}
             .pa-mm-lvl3-item{background:#fff;padding:6px 8px;border-radius:6px;border:1px solid #dbe3de}
-            .pa-mm-row-head{display:grid;grid-template-columns:auto minmax(110px,1fr) auto auto;gap:6px;align-items:center}
+            .pa-mm-row-head{display:grid;grid-template-columns:auto auto minmax(100px,1fr) auto auto;gap:6px;align-items:center}
+            .pa-mm-ico-pick-btn{width:28px;height:28px;padding:0;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#056e4f;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all .14s}
+            .pa-mm-ico-pick-btn:hover{border-color:#056e4f;background:#ecfdf5;transform:translateY(-1px)}
+            .pa-mm-ico-pick-btn.is-custom{background:#ecfdf5;border-color:#056e4f}
+            .pa-mm-ico-dlg{width:min(680px,95vw);max-height:84vh;padding:0;border:1px solid #056e4f;border-radius:14px;overflow:hidden;box-shadow:0 24px 60px rgba(2,44,34,.35)}
+            .pa-mm-ico-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:7px;max-height:46vh;overflow:auto;padding:4px 2px}
+            .pa-mm-ico-choice{display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 6px;border-radius:9px;border:1px solid #e2e8f0;background:#fff;color:#0f172a;font-size:11px;font-weight:600;cursor:pointer;text-align:center;line-height:1.25}
+            .pa-mm-ico-choice:hover,.pa-mm-ico-choice.is-picked{border-color:#056e4f;background:#ecfdf5;color:#043927}
             .pa-mm-row-acts{display:inline-flex;gap:3px;align-items:center}
             .pa-mm-title-inp{font-size:12.5px;width:100%}
             .pa-mm-url-inp{font-size:11.5px;width:100%}
-            @media(max-width:640px){.pa-mm-row-head{grid-template-columns:auto 1fr auto}.pa-mm-url-inp,.pa-mm-badge{grid-column:2 / 4}}
+            @media(max-width:640px){.pa-mm-row-head{grid-template-columns:auto auto 1fr auto}.pa-mm-url-inp,.pa-mm-badge{grid-column:2 / 5}}
             .pa-mm-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap}
             .pa-mm-subfold{margin-top:4px;font-size:11.5px;color:#475569}
             .pa-mm-subfold summary{cursor:pointer;color:#056e4f;font-weight:700;list-style:none;display:inline-flex;align-items:center;gap:4px}
@@ -1350,7 +1455,17 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                         <input type="search" id="pa-mm-search" placeholder="Cari menu atau sub-menu..." aria-label="Cari menu" style="min-width:210px;">
                         <button type="button" id="pa-mm-toggle-add" class="button" aria-expanded="false" aria-controls="pa-mm-add-drawer">+ Tambah Menu / Iframe</button>
                     </div>
-                    <button type="submit" form="pa-mm-save-form" class="button button-primary">Simpan Semua Perubahan Menu</button>
+                    <?php
+                    $mmCfg        = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+                    $subIconsOn   = ((string) ($mmCfg['submenu_icons_enabled'] ?? '0')) === '1';
+                    $nextIconsVal = $subIconsOn ? '0' : '1';
+                    ?>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <button type="button" id="pa-mm-ico-toggle-submit" class="button button-secondary" data-next="<?php echo esc_attr($nextIconsVal); ?>" title="Aktifkan atau nonaktifkan ikon SVG ringan di sub-menu navbar depan">
+                            <?php echo $subIconsOn ? '✨ Ikon Sub-Menu: AKTIF (Klik Nonaktifkan)' : '✨ Ikon Sub-Menu: NONAKTIF (Klik Aktifkan)'; ?>
+                        </button>
+                        <button type="submit" form="pa-mm-save-form" class="button button-primary">Simpan Semua Perubahan Menu</button>
+                    </div>
                 </div>
 
                 <div id="pa-mm-add-drawer" class="pa-mm-add-card" hidden style="margin-bottom:14px;">
@@ -1814,6 +1929,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                             if (!id) return;
                             var g = function(n){ return box.querySelector('[name="' + n + '[' + id + ']"]'); };
                             var tEl = g('mm_title'), uEl = g('mm_url'), oEl = g('mm_order'), pEl = g('mm_parent');
+                            var iEl = g('mm_icon'), iuEl = g('mm_icon_url');
                             var mEl = g('mm_embed_mode'), euEl = g('mm_embed_url'), ehEl = g('mm_embed_height');
                             var tpEl = g('mm_target_page'), tcEl = g('mm_target_cat'), htEl = g('mm_embed_html');
                             var row = {
@@ -1822,6 +1938,8 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                                 url: uEl ? uEl.value : '',
                                 order: oEl ? parseInt(oEl.value || '0', 10) : 0,
                                 parent: pEl ? parseInt(pEl.value || '0', 10) : 0,
+                                icon: iEl ? iEl.value : '',
+                                icon_url: iuEl ? iuEl.value : '',
                                 has_mode: !!mEl,
                                 mode: mEl ? mEl.value : 'default',
                                 embed_url: euEl ? euEl.value : '',
@@ -1837,7 +1955,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                         var payloadEl = document.getElementById('pa-mm-payload-json');
                         if (payloadEl && items.length) {
                             payloadEl.value = JSON.stringify(items);
-                            saveForm.querySelectorAll('input[name^="mm_title["],input[name^="mm_url["],input[name^="mm_order["],input[name^="mm_parent["],select[name^="mm_embed_mode["],input[name^="mm_embed_url["],input[name^="mm_embed_height["],select[name^="mm_target_page["],select[name^="mm_target_cat["],textarea[name^="mm_embed_html["]').forEach(function(el){
+                            saveForm.querySelectorAll('input[name^="mm_title["],input[name^="mm_url["],input[name^="mm_order["],input[name^="mm_parent["],input[name^="mm_icon["],input[name^="mm_icon_url["],select[name^="mm_embed_mode["],input[name^="mm_embed_url["],input[name^="mm_embed_height["],select[name^="mm_target_page["],select[name^="mm_target_cat["],textarea[name^="mm_embed_html["]').forEach(function(el){
                                 el.removeAttribute('name');
                             });
                         }
@@ -1906,8 +2024,165 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                         }
                     });
                 }
+
+                // Ikon Sub-Menu toggle & 48-icon + custom icon picker
+                var icoTogBtn = document.getElementById('pa-mm-ico-toggle-submit');
+                var icoTogForm = document.getElementById('pa-mm-ico-toggle-form');
+                if (icoTogBtn && icoTogForm) {
+                    icoTogBtn.addEventListener('click', function(){
+                        var nxt = icoTogBtn.getAttribute('data-next') || '0';
+                        var hi = document.getElementById('pa-mm-ico-toggle-val');
+                        if (hi) hi.value = nxt;
+                        icoTogForm.submit();
+                    });
+                }
+
+                var icoDlg = document.getElementById('pa-mm-icon-dlg');
+                var icoSearch = document.getElementById('pa-mm-ico-search');
+                var icoCustomUrl = document.getElementById('pa-mm-ico-custom-url');
+                var icoActiveRow = 0;
+
+                function applyIconChoice(rowId, iconSlug, customUrl, previewHtml){
+                    var iEl = document.querySelector('input[name="mm_icon[' + rowId + ']"]');
+                    var iuEl = document.querySelector('input[name="mm_icon_url[' + rowId + ']"]');
+                    var btn = document.querySelector('.pa-mm-ico-pick-btn[data-row="' + rowId + '"]');
+                    if (iEl) iEl.value = iconSlug;
+                    if (iuEl) iuEl.value = customUrl || '';
+                    if (btn) {
+                        btn.innerHTML = previewHtml;
+                        btn.classList.toggle('is-custom', iconSlug !== '' && iconSlug !== 'none');
+                    }
+                    if (icoDlg && icoDlg.open) icoDlg.close();
+                }
+
+                if (icoDlg) {
+                    document.querySelectorAll('.pa-mm-ico-pick-btn').forEach(function(btn){
+                        btn.addEventListener('click', function(){
+                            icoActiveRow = parseInt(btn.getAttribute('data-row') || '0', 10);
+                            var iEl = document.querySelector('input[name="mm_icon[' + icoActiveRow + ']"]');
+                            var iuEl = document.querySelector('input[name="mm_icon_url[' + icoActiveRow + ']"]');
+                            var curSlug = iEl ? iEl.value : '';
+                            if (icoCustomUrl) icoCustomUrl.value = iuEl ? iuEl.value : '';
+                            if (icoSearch) { icoSearch.value = ''; }
+                            icoDlg.querySelectorAll('.pa-mm-ico-choice').forEach(function(c){
+                                c.style.display = '';
+                                c.classList.toggle('is-picked', c.getAttribute('data-slug') === curSlug);
+                            });
+                            if (typeof icoDlg.showModal === 'function') icoDlg.showModal();
+                        });
+                    });
+                    if (icoSearch) {
+                        icoSearch.addEventListener('input', function(){
+                            var q = (icoSearch.value || '').toLowerCase();
+                            icoDlg.querySelectorAll('.pa-mm-ico-choice').forEach(function(c){
+                                var hay = (c.getAttribute('data-hay') || '').toLowerCase();
+                                c.style.display = (q === '' || hay.indexOf(q) !== -1) ? '' : 'none';
+                            });
+                        });
+                    }
+                    icoDlg.querySelectorAll('.pa-mm-ico-choice[data-slug]').forEach(function(ch){
+                        ch.addEventListener('click', function(){
+                            if (!icoActiveRow) return;
+                            var slug = ch.getAttribute('data-slug') || '';
+                            var svgEl = ch.querySelector('svg');
+                            var prev = svgEl ? svgEl.outerHTML : '<span style="font-size:12px;">✨</span>';
+                            applyIconChoice(icoActiveRow, slug, '', prev);
+                        });
+                    });
+                    var btnAuto = document.getElementById('pa-mm-ico-auto');
+                    var btnNone = document.getElementById('pa-mm-ico-none');
+                    var btnUp = document.getElementById('pa-mm-ico-upload');
+                    var btnUseUrl = document.getElementById('pa-mm-ico-use-url');
+                    var btnClose = document.getElementById('pa-mm-ico-close');
+                    if (btnAuto) {
+                        btnAuto.addEventListener('click', function(){
+                            if (!icoActiveRow) return;
+                            var rowBtn = document.querySelector('.pa-mm-ico-pick-btn[data-row="' + icoActiveRow + '"]');
+                            var gSlug = rowBtn ? (rowBtn.getAttribute('data-guess') || 'file-text') : 'file-text';
+                            var match = icoDlg.querySelector('.pa-mm-ico-choice[data-slug="' + gSlug + '"] svg');
+                            applyIconChoice(icoActiveRow, '', '', match ? match.outerHTML : '<span style="font-size:12px;">✨</span>');
+                        });
+                    }
+                    if (btnNone) {
+                        btnNone.addEventListener('click', function(){
+                            if (!icoActiveRow) return;
+                            applyIconChoice(icoActiveRow, 'none', '', '<span style="font-size:11px;color:#94a3b8;font-weight:700;">—</span>');
+                        });
+                    }
+                    if (btnUseUrl && icoCustomUrl) {
+                        btnUseUrl.addEventListener('click', function(){
+                            if (!icoActiveRow) return;
+                            var u = (icoCustomUrl.value || '').trim();
+                            if (!u) return;
+                            var im = document.createElement('img');
+                            im.src = u;
+                            im.alt = '';
+                            im.style.cssText = 'width:16px;height:16px;object-fit:contain;display:block;';
+                            applyIconChoice(icoActiveRow, 'custom', u, im.outerHTML);
+                        });
+                    }
+                    if (btnUp) {
+                        btnUp.addEventListener('click', function(){
+                            if (!icoActiveRow || !window.wp || !window.wp.media) {
+                                alert('Silakan tempel URL gambar/SVG ikon di kolom sebelah kanan atau aktifkan WP Media.');
+                                return;
+                            }
+                            var frame = window.wp.media({ title: 'Pilih / Unggah Ikon Sub-Menu (SVG / PNG / WebP)', button: { text: 'Gunakan Ikon Ini' }, multiple: false });
+                            frame.on('select', function(){
+                                var att = frame.state().get('selection').first().toJSON();
+                                if (att && att.url) {
+                                    if (icoCustomUrl) icoCustomUrl.value = att.url;
+                                    var im = document.createElement('img');
+                                    im.src = att.url;
+                                    im.alt = '';
+                                    im.style.cssText = 'width:16px;height:16px;object-fit:contain;display:block;';
+                                    applyIconChoice(icoActiveRow, 'custom', att.url, im.outerHTML);
+                                }
+                            });
+                            frame.open();
+                        });
+                    }
+                    if (btnClose) btnClose.addEventListener('click', function(){ icoDlg.close(); });
+                    icoDlg.addEventListener('click', function(e){ if (e.target === icoDlg) icoDlg.close(); });
+                }
             })();
             </script>
+            <form method="post" id="pa-mm-ico-toggle-form" style="display:none;">
+                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                <input type="hidden" name="pa_sinova_action" value="mm_toggle_submenu_icons">
+                <input type="hidden" name="mm_submenu_icons_enabled" id="pa-mm-ico-toggle-val" value="<?php echo esc_attr($nextIconsVal); ?>">
+            </form>
+            <dialog id="pa-mm-icon-dlg" class="pa-mm-ico-dlg">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;background:#033022;color:#fff;">
+                    <strong style="font-size:14px;">Pilih Ikon Sub-Menu (48 Ikon SVG Ringan + Kustom)</strong>
+                    <button type="button" id="pa-mm-ico-close" style="background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer;">✕</button>
+                </div>
+                <div style="padding:14px 16px;background:#f8fafc;">
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center;">
+                        <input type="search" id="pa-mm-ico-search" placeholder="Cari ikon (misal: sidang, biaya, dokumen, disabilitas...)" style="flex:1;min-width:200px;">
+                        <button type="button" id="pa-mm-ico-auto" class="button button-secondary button-small">✨ Otomatis</button>
+                        <button type="button" id="pa-mm-ico-none" class="button button-secondary button-small">🚫 Tanpa Ikon</button>
+                    </div>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;padding:8px 10px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;align-items:center;">
+                        <button type="button" id="pa-mm-ico-upload" class="button button-secondary button-small">📁 Upload / Media WP</button>
+                        <input type="url" id="pa-mm-ico-custom-url" placeholder="Atau tempel URL ikon SVG/PNG (https://...)" style="flex:1;min-width:190px;font-size:12px;">
+                        <button type="button" id="pa-mm-ico-use-url" class="button button-primary button-small">Pakai URL</button>
+                    </div>
+                    <div class="pa-mm-ico-grid">
+                        <?php
+                        $dlgCatalog = function_exists('pa_sinova_menu_icon_pack_catalog') ? pa_sinova_menu_icon_pack_catalog() : array();
+                        foreach ($dlgCatalog as $icSlug => $icData) :
+                            $hay = $icSlug . ' ' . ($icData['label'] ?? '') . ' ' . ($icData['cat'] ?? '');
+                        ?>
+                            <button type="button" class="pa-mm-ico-choice" data-slug="<?php echo esc_attr($icSlug); ?>" data-hay="<?php echo esc_attr($hay); ?>">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#056e4f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><?php echo $icData['body']; ?></svg>
+                                <span><?php echo esc_html((string) ($icData['label'] ?? $icSlug)); ?></span>
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                    <p style="font-size:11px;color:#64748b;margin:8px 0 0;">Tip: Jangan lupa klik <strong>Simpan Semua Perubahan Menu</strong> setelah mengganti ikon item.</p>
+                </div>
+            </dialog>
         </div>
         <?php
     }

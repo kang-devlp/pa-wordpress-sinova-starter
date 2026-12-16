@@ -2,6 +2,19 @@
 
 declare(strict_types=1);
 
+if (!class_exists('WP_User')) {
+    class WP_User {
+        public int $ID = 1;
+        public string $user_login = 'admin';
+        public function __construct($data = array()) {
+            if (is_array($data)) {
+                foreach ($data as $k => $v) {
+                    $this->$k = $v;
+                }
+            }
+        }
+    }
+}
 if (!function_exists('wp_doing_cron')) {
     function wp_doing_cron() { return false; }
 }
@@ -1468,5 +1481,276 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         ) as $needle) {
             $this->assertStringContainsString($needle, $uiSrc);
         }
+    }
+
+    public function testV330TotpQrFormatInfoAndProvisioningUri(): void {
+        if (!function_exists('pa_starter_totp_provisioning_uri')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-security-hardening.php';
+        }
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        try {
+            update_option('pa_sinova_starter_settings', array('satker_name' => 'PA Mimika'));
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $fakeUser = new WP_User(array('ID' => 7, 'user_login' => 'adminmimika'));
+            $uri      = pa_starter_totp_provisioning_uri($fakeUser, 'JBSWY3DPEHPK3PXP');
+            $this->assertStringContainsString('otpauth://totp/', $uri);
+            $this->assertStringContainsString('issuer=PA%20Mimika', $uri);
+
+            $svg = pa_sinova_totp_qr_svg($uri);
+            $this->assertStringContainsString('<svg xmlns="http://www.w3.org/2000/svg"', $svg);
+            $this->assertStringContainsString('width="196"', $svg);
+            // Version 3 QR (29x29) + 8 (4-module quiet zone on all sides) = 37x37
+            $this->assertTrue((bool) preg_match('/viewBox="0 0 (\d+) \1"/', $svg, $vbM));
+            $vbSize = (int) ($vbM[1] ?? 0);
+            $this->assertGreaterThan(36, $vbSize);
+            $this->assertStringContainsString('<path d="M', $svg);
+            // Top-left finder corners sit at (4,4) thanks to 4-module quiet zone
+            $this->assertStringContainsString('M4,4h1v1h-1z', $svg);
+        } finally {
+            $GLOBALS['pa_test_options']        = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+        }
+    }
+
+    public function testV330PurePhpHtmlTableAndXmlFeedFallbacks(): void {
+        if (!function_exists('pa_portal_extract_html_tables')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+
+        // 1. Pure-PHP HTML table extractor handles nested tables & SIPP jadwal rows without DOMDocument
+        $nestedSippHtml = '<html><body><table><tr><td>Wrapper<table><thead><tr><th>No</th><th>Tanggal</th><th>Nomor Perkara</th><th>Jam</th><th>Ruang</th><th>Agenda</th></tr></thead><tbody><tr><td>1</td><td>16 Des 2026</td><td>0214/Pdt.G/2026/PA.Mmk</td><td>09.00</td><td>Ruang Sidang I</td><td>Sidang Pertama <a href="/perkara/214">Detil</a></td></tr></tbody></table></td></tr></table></body></html>';
+        $tablesFb = pa_portal_extract_html_tables($nestedSippHtml, false, true);
+        $this->assertGreaterThan(1, count($tablesFb));
+
+        $sippParsed = pa_portal_parse_sipp_web_html($nestedSippHtml, 'https://sipp.pa-mimika.go.id/list_jadwal_sidang', 10);
+        $this->assertSame('ok', $sippParsed['status'] ?? '');
+        $this->assertCount(1, (array) ($sippParsed['items'] ?? array()));
+        $this->assertSame('0214/Pdt.G/2026/PA.Mmk', $sippParsed['items'][0]['title'] ?? '');
+        $this->assertSame('https://sipp.pa-mimika.go.id/perkara/214', $sippParsed['items'][0]['detail_url'] ?? '');
+
+        // 2. Excel .xls HTML table fallback preserves multi-line <br> separators
+        $xlsRes = pa_portal_read_html_xls_rows('<table><tr><th>Nomor Perkara</th><th>Keterangan</th></tr><tr><td>0012/Pdt.P/2026/PA.Mmk</td><td>Dispensasi<br>Kawin</td></tr></table>');
+        $this->assertTrue((bool) ($xlsRes['ok'] ?? false));
+        $this->assertSame('Dispensasi · Kawin', $xlsRes['rows'][1][1] ?? '');
+
+        // 3. Pure-PHP RSS 2.0 & Atom fallback parses CDATA, media:thumbnail & yt:videoId
+        $rssXml = '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><item><title><![CDATA[Pengumuman PA Mimika]]></title><link>https://pa-mimika.go.id/berita/1</link><pubDate>Wed, 16 Dec 2026 08:00:00 +0900</pubDate><media:thumbnail url="https://pa-mimika.go.id/img/1.jpg"/><description><![CDATA[<p>Ringkasan pengumuman</p>]]></description></item></channel></rss>';
+        $rssRaw = pa_portal_parse_xml_feed_items_raw($rssXml, 5);
+        $this->assertCount(1, $rssRaw);
+        $this->assertSame('Pengumuman PA Mimika', $rssRaw[0]['title'] ?? '');
+        $this->assertSame('https://pa-mimika.go.id/img/1.jpg', $rssRaw[0]['thumb'] ?? '');
+
+        $atomXml = '<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"><entry><title>Video Sidang</title><link rel="alternate" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"/><yt:videoId>dQw4w9WgXcQ</yt:videoId></entry></feed>';
+        $atomRaw = pa_portal_parse_xml_feed_items_raw($atomXml, 5);
+        $this->assertSame('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $atomRaw[0]['thumb'] ?? '');
+
+        $feedsSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');
+        $this->assertStringNotContainsString('Ekstensi PHP DOMDocument tidak aktif', $feedsSrc);
+    }
+
+    public function testV330PanggilanRelaasEightFieldsAndShortcodes(): void {
+        if (!function_exists('pa_portal_render_panggilan_relaas_table')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+        try {
+            update_option('pa_sinova_starter_settings', array(
+                'enable_panggilan_ghaib' => '1',
+                'ghaib_service_label'    => 'Panggilan Relaas',
+            ));
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $this->assertSame('Panggilan Relaas', pa_sinova_ghaib_label());
+
+            // 1. Validate 8-field payload construction for Panggilan Relaas / PBT
+            $payloadRes = pa_sinova_build_record_payload(array(
+                'rec_type'                => 'ghaib',
+                'rec_title'               => '0310/Pdt.G/2026/PA.Lwk',
+                'rec_ghaib_jenis_relaas'  => 'Relaas Pemberitahuan Putusan Ghoib',
+                'rec_ghaib_status_pihak'  => 'Tergugat Ghoib/Tidak Diketahui Alamatnya',
+                'rec_ghaib_jenis_perkara' => 'Gugatan',
+                'rec_ghaib_upload_relaas' => 'Relaas Pemberitahuan Tergugat/Termohon Ghoib',
+                'rec_ghaib_status_hukum'  => 'Kasasi',
+                'rec_meta_1'              => 'Ahmad bin Fulan',
+                'rec_meta_2'              => 'https://drive.google.com/file/d/ABC123xyz/view?usp=sharing',
+                'rec_date'                => '2026-12-16',
+                'rec_sort_order'          => 7,
+            ));
+            $this->assertSame('', $payloadRes['error'] ?? 'err');
+            $savedMeta = json_decode((string) ($payloadRes['data']['meta_json'] ?? '{}'), true);
+            $this->assertSame('Relaas Pemberitahuan Putusan Ghoib', $savedMeta['jenis_relaas'] ?? '');
+            $this->assertSame('Tergugat Ghoib/Tidak Diketahui Alamatnya', $savedMeta['status_pihak'] ?? '');
+            $this->assertSame('Gugatan', $savedMeta['jenis_perkara'] ?? '');
+            $this->assertSame('Relaas Pemberitahuan Tergugat/Termohon Ghoib', $savedMeta['upload_relaas'] ?? '');
+            $this->assertSame('Kasasi', $savedMeta['status_hukum'] ?? '');
+            $this->assertSame(7, (int) ($savedMeta['nomor_urut'] ?? 0));
+
+            // 2. Frontend shortcode renders both unified table & PBT-filtered table without duplicate dialog
+            if (!defined('ARRAY_A')) {
+                define('ARRAY_A', 'ARRAY_A');
+            }
+            $GLOBALS['wpdb'] = new class {
+                public string $prefix = 'wp_';
+                public function get_var($q) { return 'wp_pa_portal_records'; }
+                public function get_results($q) {
+                    return array(
+                        array(
+                            'id'         => 11,
+                            'title'      => '0301/Pdt.P/2026/PA.Lwk',
+                            'subtitle'   => 'Termohon Ghoib/Tidak Diketahui Alamatnya',
+                            'category'   => 'Permohonan',
+                            'event_date' => '2026-12-20',
+                            'sort_order' => 1,
+                            'meta_json'  => wp_json_encode(array(
+                                'pihak'         => 'Fulana binti Contoh',
+                                'status_pihak'  => 'Termohon Ghoib/Tidak Diketahui Alamatnya',
+                                'jenis_relaas'  => 'Relaas Panggilan Ghoib',
+                                'jenis_perkara' => 'Permohonan',
+                                'upload_relaas' => 'Relaas Panggilan Tergugat/Termohon Ghoib',
+                                'status_hukum'  => 'Proses Persidangan',
+                                'nomor_urut'    => 1,
+                                'doc_url'       => 'https://drive.google.com/drive/folders/FOLDER_ONLY',
+                            )),
+                        ),
+                        array(
+                            'id'         => 12,
+                            'title'      => '0310/Pdt.G/2026/PA.Lwk',
+                            'subtitle'   => 'Tergugat Ghoib/Tidak Diketahui Alamatnya',
+                            'category'   => 'Gugatan',
+                            'event_date' => '2026-12-16',
+                            'sort_order' => 2,
+                            'meta_json'  => wp_json_encode(array(
+                                'pihak'         => 'Ahmad bin Fulan',
+                                'status_pihak'  => 'Tergugat Ghoib/Tidak Diketahui Alamatnya',
+                                'jenis_relaas'  => 'Relaas Pemberitahuan Putusan Ghoib',
+                                'jenis_perkara' => 'Gugatan',
+                                'upload_relaas' => 'Relaas Pemberitahuan Tergugat/Termohon Ghoib',
+                                'status_hukum'  => 'BHT',
+                                'nomor_urut'    => 2,
+                                'doc_url'       => 'https://drive.google.com/file/d/FILE_OK_99/view?usp=sharing',
+                            )),
+                        ),
+                    );
+                }
+                public function get_row($q) { return null; }
+                public function query($q) { return true; }
+                public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+                public function prepare($q, ...$a) { return $q; }
+            };
+            $GLOBALS['pa_test_options']['pa_portal_records_db_ver'] = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+
+            $allHtml = do_shortcode('[pa_panggilan_ghaib]');
+            $pbtHtml = do_shortcode('[pa_panggilan_relaas jenis="pbt"]');
+            $this->assertStringContainsString('Panggilan Relaas', $allHtml);
+            $this->assertStringContainsString('0301/Pdt.P/2026/PA.Lwk', $allHtml);
+            $this->assertStringContainsString('0310/Pdt.G/2026/PA.Lwk', $allHtml);
+            $this->assertStringContainsString('https://drive.google.com/file/d/FILE_OK_99/preview', $allHtml);
+            // Drive folder link must offer Buka Tautan instead of broken Preview iframe
+            $this->assertStringContainsString('Buka Tautan', $allHtml);
+
+            $this->assertStringContainsString('0310/Pdt.G/2026/PA.Lwk', $pbtHtml);
+            $this->assertStringNotContainsString('0301/Pdt.P/2026/PA.Lwk', $pbtHtml);
+            $this->assertStringNotContainsString('id="pa-ghaib-preview-dlg"', $pbtHtml);
+        } finally {
+            $GLOBALS['pa_test_options']        = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+            $GLOBALS['wpdb']                    = $prevWpdb;
+        }
+    }
+
+    public function testV330SubmenuIconPackToggleAndZeroBloatMap(): void {
+        if (!function_exists('pa_sinova_mm_export_snapshot')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php';
+        }
+        $catalog = pa_sinova_menu_icon_pack_catalog();
+        $this->assertCount(48, $catalog);
+        $this->assertSame('calendar', pa_sinova_guess_menu_icon_key('Jadwal Sidang & SIPP'));
+        $this->assertSame('scroll-text', pa_sinova_guess_menu_icon_key('Panggilan Relaas & PBT'));
+        $this->assertSame('accessibility', pa_sinova_guess_menu_icon_key('Layanan Disabilitas & Lansia'));
+
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevUsed = $GLOBALS['pa_nav_used_icons'] ?? null;
+        try {
+            // Disabled by default -> zero bloat
+            update_option('pa_sinova_starter_settings', array('submenu_icons_enabled' => '0'));
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $GLOBALS['pa_nav_used_icons']      = array();
+            $childItem = (object) array('ID' => 99, 'menu_item_parent' => 10, 'title' => 'Jadwal Sidang', 'url' => '/jadwal/', 'object' => 'page');
+            $offRes    = pa_sinova_resolve_nav_submenu_icon($childItem);
+            $this->assertSame('', $offRes['ico']);
+            $this->assertCount(0, $GLOBALS['pa_nav_used_icons']);
+
+            // Enabled -> emits slug and populates used-icons set; parent items remain clean
+            update_option('pa_sinova_starter_settings', array('submenu_icons_enabled' => '1'));
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $topItem = (object) array('ID' => 10, 'menu_item_parent' => 0, 'title' => 'Layanan Hukum', 'url' => '#', 'object' => 'custom');
+            $this->assertSame('', pa_sinova_resolve_nav_submenu_icon($topItem)['ico']);
+            $onRes = pa_sinova_resolve_nav_submenu_icon($childItem);
+            $this->assertSame('calendar', $onRes['ico']);
+            $this->assertTrue(!empty($GLOBALS['pa_nav_used_icons']['calendar']));
+
+            $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+            $mmSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php');
+            $this->assertStringContainsString('pa-nav-icons-map', $uiSrc);
+            $this->assertStringContainsString('createElementNS(svgNs', $uiSrc);
+            $this->assertStringContainsString('pa-mm-icon-dlg', $mmSrc);
+            $this->assertStringContainsString('_pa_mm_icon', $mmSrc);
+        } finally {
+            $GLOBALS['pa_test_options']        = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+            $GLOBALS['pa_nav_used_icons']      = $prevUsed;
+        }
+    }
+
+    public function testV330PartnerBugFixesPreviewUnlinkJoomlaBuilderAndCache(): void {
+        if (!function_exists('pa_sinova_build_preview_url')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php';
+        }
+        if (!function_exists('pa_sinova_joomla_clean_tags')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-joomla-migration-wizard.php';
+        }
+        if (!function_exists('pa_kd_builder_compile_block')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-visual-builder.php';
+        }
+
+        // 1. Hub preview URL fixes (uc?id=, Google Docs, reject folders)
+        $this->assertSame('', pa_sinova_build_preview_url('https://drive.google.com/drive/folders/1XYZABC'));
+        $this->assertSame('https://drive.google.com/file/d/FILE987/preview', pa_sinova_build_preview_url('https://drive.google.com/uc?export=download&id=FILE987'));
+        $this->assertSame('https://docs.google.com/document/d/DOC555/preview', pa_sinova_build_preview_url('https://docs.google.com/document/d/DOC555/edit'));
+
+        // 2. Joomla cleaner strips attributed {source}/{gallery} & converts {pdf=...}
+        $cleaned = pa_sinova_joomla_clean_tags('{source 0}<?php echo 1; ?>{/source}<p>Info {pdf=https://pa-satker.go.id/doc.pdf|Unduh File}</p>{gallery dir="foto"}img.jpg{/gallery}');
+        $this->assertStringNotContainsString('{source', $cleaned);
+        $this->assertStringNotContainsString('{gallery', $cleaned);
+        $this->assertStringContainsString('href="https://pa-satker.go.id/doc.pdf"', $cleaned);
+        $this->assertStringContainsString('>Unduh File</a>', $cleaned);
+
+        // 3. Visual Builder allows YouTube limit=1, strips Drive ?usp=sharing & keeps <thead> after blank line
+        $sanBlocks = pa_kd_builder_sanitize_blocks(array(
+            array('id' => 'yt1', 'type' => 'youtube', 'data' => array('limit' => 1, 'title' => 'Satu Video')),
+        ));
+        $this->assertSame(1, (int) ($sanBlocks[0]['data']['limit'] ?? 0));
+
+        $pdfCompiled = pa_kd_builder_compile_block(array(
+            'type' => 'pdf',
+            'data' => array('url' => 'https://drive.google.com/file/d/DRIVE444/view?usp=sharing', 'title' => 'Relaas'),
+        ));
+        $this->assertStringContainsString('https://drive.google.com/file/d/DRIVE444/preview', $pdfCompiled);
+        $this->assertStringNotContainsString('/view?usp=sharing/preview', $pdfCompiled);
+
+        $tblCompiled = pa_kd_builder_compile_block(array(
+            'type' => 'table',
+            'data' => array('rows' => "\nKolom A | Kolom B\nIsi 1 | Isi 2"),
+        ));
+        $this->assertStringContainsString('<thead><tr><th>Kolom A</th><th>Kolom B</th></tr></thead>', $tblCompiled);
+
+        // 4. Page cache invalidation tracks menu icon meta & security self-heal skips admin lazy files
+        $cacheSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-home-page-cache.php');
+        $secSrc   = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-security-hardening.php');
+        $this->assertStringContainsString("'_pa_mm_icon'", $cacheSrc);
+        $this->assertStringContainsString("strpos(\$remoteRel, 'wordpress-mu-plugins/admin/') !== 0", $secSrc);
     }
 }

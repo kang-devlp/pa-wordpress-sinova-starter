@@ -8,8 +8,32 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.2.9`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Snapshot Guard, Opsi Hide/Show Panggilan Ghaib (Mode PTA) & Pengumuman PTA, Kanal CCTV ACO Opsional (Facade Click-to-Load), Slider 1-Baris Inovasi Layanan (>4 item, maks. 20), Playlist YouTube Adaptif (1/2–3/>3 Video Tanpa Thumbnail) & Coverflow Pimpinan Editable, Kartu RSS MA/Badilag Kontras Tinggi, 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & MFA Anti-Blank Fallback |
+| **`v3.0 – v3.3.0`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Pure-PHP Anti-DOMDocument Fallback, Panggilan Ghaib / Panggilan Relaas 8-Bidang + Filter PBT & Renameable Label, Ikon Sub-Menu Navbar Opsional (48 Ikon SVG Ringan + Kustom), Kanal CCTV ACO Opsional (Facade Click-to-Load), Slider 1-Baris Inovasi Layanan (>4 item, maks. 20), Playlist YouTube Adaptif (1/2–3/>3 Video Tanpa Thumbnail) & Coverflow Pimpinan Editable, Kartu RSS MA/Badilag Kontras Tinggi, 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & QR MFA Scan ISO/IEC 18004 |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.3.0] — Canopus (`build 20261216-1`) · Fix Scan Barcode MFA, Pure-PHP Sync Fallback, Panggilan Relaas/PBT 8-Bidang, Ikon Sub-Menu & Audit 8 Bug
+
+### Diperbaiki & Ditambahkan
+- **Perbaikan Kritis Scan Barcode QR MFA TOTP (`00-pa-sinova-config.php`, `pa-security-hardening.php`):**
+  - Memperbaiki peta koordinat 15-bit format information (BCH + XOR mask `0x5412`) di `pa_sinova_totp_qr_svg()` sesuai spesifikasi **ISO/IEC 18004 Section 7.9** serta memperluas margin sunyi (*quiet zone*) dari 2 modul (`+4`) menjadi **4 modul standar (`+8`, `196×196`)** agar kode QR Authenticator langsung terbaca pemindai kamera Android/iOS & CoreImage.
+  - Merapikan label issuer `otpauth://totp/` pada `pa_starter_totp_provisioning_uri()` hingga 20 karakter terbaca (termasuk spasi, mis. `PA Mimika`).
+- **Fallback Parser HTML & RSS XML PHP Murni (`pa-official-feeds-and-data.php`):**
+  - Menambahkan `pa_portal_extract_html_tables()` (stack tokenizer anti-nested-table & anti-backtracking) serta `pa_portal_parse_xml_feed_items_raw()` sebagai cadangan otomatis ketika server shared hosting cPanel tidak mengaktifkan ekstensi PHP `DOMDocument` atau `SimpleXML`.
+  - Menghilangkan pesan error buntu `"Ekstensi PHP DOMDocument tidak aktif di server."` pada sinkronisasi Jadwal Sidang SIPP Web, Statistik Perkara SIPP Web, Profil & Struktur & Statistik SIMTEPA, Excel `.xls` HTML, RSS Pengumuman Resmi, dan Feed Media Sosial.
+- **Upgrade Panggilan Ghaib → Dapat Dinamai Ulang "Panggilan Relaas" + 8 Kolom & Filter PBT (`00-pa-sinova-config.php`, `pa-official-feeds-and-data.php`, `admin/pa-sinova-hub-admin.php`):**
+  - Menambahkan pengaturan **`ghaib_service_label`** (dapat diisi `Panggilan Ghaib`, `Panggilan Relaas`, atau label sesuai satker) yang otomatis menyelaraskan label tab admin, tombol pintasan, ticker, dan filter publik.
+  - Menambahkan seluruh 8 kolom/bidang standar pada formulir Data Operasional & tabel publik `[pa_panggilan_ghaib]` / `[pa_panggilan_relaas]`: **Nomor Perkara**, **Jenis Relaas** (*Relaas Panggilan Ghoib* / *Relaas Pemberitahuan Putusan Ghoib*), **Status Pihak** (*Tergugat/Termohon/Turut Tergugat Ghoib/Tidak Diketahui Alamatnya*), **Jenis Perkara** (*Gugatan* / *Permohonan*), **Upload Relaas** (*Relaas Panggilan/Pemberitahuan Tergugat/Termohon Ghoib*), **Status Hukum** (*BHT* / *Kasasi* / *Banding* / *PK*), **Tanggal Relaas**, dan **Nomor Urut**.
+  - Mendukung tampilan terpadu dengan filter pil *Panggilan Ghoib* vs *PBT Putusan* serta parameter split `[pa_panggilan_relaas jenis="panggilan"]` / `[pa_panggilan_relaas jenis="pbt"]`.
+- **Ikon Sub-Menu Navbar Opsional Berarsitektur Nol-Bloat (`00-pa-sinova-config.php`, `pa-menu-manager.php`, `pa-ui-performance-a11y.php`, `admin/pa-sinova-hub-admin.php`):**
+  - Menambahkan sakelar bebas pilih **`submenu_icons_enabled`** (default nonaktif `'0'`, dapat diaktifkan dari SINOVA Hub → Tampilan maupun Pengelola Menu).
+  - Menyertakan **48 ikon SVG vektor ringan internal**, tebak otomatis kontekstual kata kunci pengadilan, pemilih ikon 48-katalog + unggah ikon kustom via Media Library (`<dialog id="pa-mm-icon-dlg">`), serta injeksi `#pa-nav-icons-map` JSON khusus ikon yang terpakai lewat Strict-CSP `createElementNS` (0 request eksternal).
+- **Audit & Perbaikan Bug Tambahan (`pa-sinova-hub.php`, `pa-joomla-migration-wizard.php`, `pa-visual-builder.php`, `pa-menu-manager.php`, `pa-home-page-cache.php`, `pa-security-hardening.php`):**
+  - Menolak link folder Google Drive pada pratinjau relaas, mendukung format `drive.google.com/uc?id=` & Google Docs/Sheets/Slides, dan menjaga `<dialog id="pa-ghaib-preview-dlg">` terbit 1 kali per halaman.
+  - Membersihkan tag Joomla `{source attr}...{/source}`, `{gallery attr}...{/gallery}`, serta mengonversi `{pdf=url|label}` menjadi tautan HTML aman.
+  - Menambahkan widget `pa_panggilan_relaas` di Visual Builder, mengizinkan `limit` YouTube mulai dari `1` video, membersihkan `?usp=sharing` pada blok PDF Drive, dan menjaga `<thead>` tabel saat baris pertama kosong.
+  - Menyimpan & memulihkan `_pa_mm_mode`, `_pa_mm_url`, `_pa_mm_icon`, `_pa_mm_icon_url`, serta item `taxonomy` pada cadangan menu; menambalkan invalidasi cache HTML saat meta `_pa_mm_*` berubah; mencegah `unlink` PDF gagal akibat query string/`%20`; serta mencegah self-heal memuat berkas `admin/` saat konteks frontend.
 
 ---
 

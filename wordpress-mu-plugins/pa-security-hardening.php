@@ -995,8 +995,11 @@ function pa_starter_totp_consume_recovery(int $userId, string $code): bool {
 
 function pa_starter_totp_provisioning_uri(WP_User $user, string $secret): string {
     $rawIssuer = function_exists('pa_sinova_satker_name') ? pa_sinova_satker_name() : (get_bloginfo('name') ?: 'PA Portal');
-    $issuer    = trim((string) preg_replace('/[^A-Za-z0-9._-]/', '', $rawIssuer));
-    $issuer    = substr($issuer !== '' ? $issuer : 'PAPortal', 0, 14);
+    $issuer    = trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/[^A-Za-z0-9 ._-]/', '', $rawIssuer)));
+    $issuer    = trim(substr($issuer !== '' ? $issuer : 'PAPortal', 0, 20));
+    if ($issuer === '') {
+        $issuer = 'PAPortal';
+    }
     $login     = substr((string) preg_replace('/[^A-Za-z0-9._@-]/', '', (string) $user->user_login), 0, 14) ?: 'operator';
     $label     = rawurlencode($issuer . ':' . $login);
     return 'otpauth://totp/' . $label . '?secret=' . rawurlencode($secret) . '&issuer=' . rawurlencode($issuer);
@@ -2250,7 +2253,10 @@ add_action('admin_init', static function () {
             wp_mkdir_p(dirname($destPath));
         }
         if (pa_sinova_atomic_write_file($destPath, (string) $val['body'], 'sh')) {
-            if (strpos($remoteRel, 'wordpress-mu-plugins/') === 0 && substr($destPath, -4) === '.php') {
+            if (strpos($remoteRel, 'wordpress-mu-plugins/') === 0
+                && strpos($remoteRel, 'wordpress-mu-plugins/admin/') !== 0
+                && substr($destPath, -4) === '.php'
+            ) {
                 require_once $destPath;
             }
             $repaired++;
