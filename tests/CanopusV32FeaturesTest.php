@@ -1753,4 +1753,352 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString("'_pa_mm_icon'", $cacheSrc);
         $this->assertStringContainsString("strpos(\$remoteRel, 'wordpress-mu-plugins/admin/') !== 0", $secSrc);
     }
+
+    public function testSidebarNavMatcherSupportsCustomLinksLevel3RedirectsAndChildPages(): void {
+        if (!function_exists('pa_sinova_match_nav_item_for_page')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php';
+        }
+        if (!function_exists('pa_sinova_mm_resolve_internal_page_id')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php';
+        }
+
+        // 1. URL path normalization across protocols, www, relative, subdirectory, index.php, ?page_id=, and external hosts
+        $home = 'https://pa-pulaupunjung.go.id/';
+        $n1   = pa_sinova_normalize_internal_menu_path('http://www.pa-pulaupunjung.go.id/prosedur-berperkara-tingkat-pertama', $home);
+        $this->assertTrue($n1['internal']);
+        $this->assertSame('prosedur-berperkara-tingkat-pertama', $n1['path']);
+
+        $n2 = pa_sinova_normalize_internal_menu_path('./prosedur-berperkara-tingkat-pertama/', $home);
+        $this->assertTrue($n2['internal']);
+        $this->assertSame('prosedur-berperkara-tingkat-pertama', $n2['path']);
+
+        $nSub = pa_sinova_normalize_internal_menu_path('https://example.go.id/portal/index.php/layanan/e-court/', 'https://example.go.id/portal/');
+        $this->assertTrue($nSub['internal']);
+        $this->assertSame('layanan/e-court', $nSub['path']);
+
+        $nPid = pa_sinova_normalize_internal_menu_path('/?page_id=205', $home);
+        $this->assertTrue($nPid['internal']);
+        $this->assertSame(205, $nPid['page_id']);
+
+        $this->assertFalse(pa_sinova_normalize_internal_menu_path('#', $home)['internal']);
+        $this->assertFalse(pa_sinova_normalize_internal_menu_path('https://ecourt.mahkamahagung.go.id/', $home)['internal']);
+
+        // 2. Level-3 Custom Link submenu matches target page and preserves ancestor trail to Layanan Hukum
+        $menuItems = array(
+            (object) array('ID' => 10, 'menu_item_parent' => 0, 'type' => 'custom', 'object' => 'custom', 'object_id' => 10, 'title' => 'Layanan Hukum', 'url' => '#'),
+            (object) array('ID' => 20, 'menu_item_parent' => 10, 'type' => 'post_type', 'object' => 'page', 'object_id' => 100, 'title' => 'Prosedur Berperkara', 'url' => 'https://pa-pulaupunjung.go.id/prosedur-berperkara/'),
+            (object) array('ID' => 30, 'menu_item_parent' => 20, 'type' => 'custom', 'object' => 'custom', 'object_id' => 30, 'title' => 'Prosedur Berperkara di Tingkat Pertama', 'url' => 'https://pa-pulaupunjung.go.id/prosedur-berperkara-di-tingkat-pertama'),
+            (object) array('ID' => 40, 'menu_item_parent' => 10, 'type' => 'post_type', 'object' => 'page', 'object_id' => 101, 'title' => 'Informasi e-Court', 'url' => 'https://pa-pulaupunjung.go.id/informasi-e-court/'),
+        );
+        $lvl3Match = pa_sinova_match_nav_item_for_page(
+            $menuItems,
+            205,
+            'https://pa-pulaupunjung.go.id/prosedur-berperkara-di-tingkat-pertama/',
+            $home
+        );
+        $this->assertSame(30, (int) ($lvl3Match['current_item']->ID ?? 0));
+        $this->assertFalse($lvl3Match['matched_via_ancestor']);
+        $this->assertSame(20, (int) ($lvl3Match['current_item']->menu_item_parent ?? 0));
+
+        // 3. Page redirected away via _pa_mm_mode (redirect_same) skips source page & matches target URL item
+        $redirItems = array(
+            (object) array('ID' => 10, 'menu_item_parent' => 0, 'type' => 'custom', 'object' => 'custom', 'object_id' => 10, 'title' => 'Layanan Hukum', 'url' => '#'),
+            (object) array('ID' => 50, 'menu_item_parent' => 10, 'type' => 'post_type', 'object' => 'page', 'object_id' => 205, 'title' => 'Dialihkan', 'url' => '/halaman-lain/'),
+            (object) array('ID' => 51, 'menu_item_parent' => 10, 'type' => 'post_type', 'object' => 'page', 'object_id' => 305, 'title' => 'Target Pengganti', 'url' => '/prosedur-tingkat-pertama/'),
+        );
+        $redirMatch = pa_sinova_match_nav_item_for_page($redirItems, 205, 'https://pa-pulaupunjung.go.id/prosedur-tingkat-pertama/', $home);
+        $this->assertSame(51, (int) ($redirMatch['current_item']->ID ?? 0));
+
+        // 4. Hierarchical WordPress child page fallback when child page is not directly in the menu
+        $childFallback = pa_sinova_match_nav_item_for_page(
+            $menuItems,
+            206,
+            'https://pa-pulaupunjung.go.id/prosedur-berperkara/lampiran-tambahan/',
+            $home,
+            array(100)
+        );
+        $this->assertSame(20, (int) ($childFallback['current_item']->ID ?? 0));
+        $this->assertTrue($childFallback['matched_via_ancestor']);
+
+        // 5. Explicit post submenu item matches when postType='post', while unrelated news post returns null
+        $postMenuItems = array(
+            (object) array('ID' => 10, 'menu_item_parent' => 0, 'type' => 'custom', 'object' => 'custom', 'object_id' => 10, 'title' => 'Layanan Hukum', 'url' => '#'),
+            (object) array('ID' => 60, 'menu_item_parent' => 10, 'type' => 'post_type', 'object' => 'post', 'object_id' => 777, 'title' => 'Artikel Prosedur', 'url' => 'https://pa-pulaupunjung.go.id/artikel-prosedur/'),
+        );
+        $postMatch = pa_sinova_match_nav_item_for_page($postMenuItems, 777, 'https://pa-pulaupunjung.go.id/artikel-prosedur/', $home, array(), 'post');
+        $this->assertSame(60, (int) ($postMatch['current_item']->ID ?? 0));
+        $unrelatedPost = pa_sinova_match_nav_item_for_page($postMenuItems, 888, 'https://pa-pulaupunjung.go.id/berita-harian/', $home, array(), 'post');
+        $this->assertSame(null, $unrelatedPost['current_item']);
+
+        // 6. Menu Manager internal URL resolver guards against external URLs, fragments, and extra query strings
+        $this->assertSame(0, pa_sinova_mm_resolve_internal_page_id('https://mahkamahagung.go.id/profil', $home));
+        $this->assertSame(0, pa_sinova_mm_resolve_internal_page_id('/layanan/#bagian', $home));
+        $this->assertSame(0, pa_sinova_mm_resolve_internal_page_id('/layanan/?tab=2', $home));
+
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $mmSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php');
+        $this->assertStringContainsString('pa_sinova_match_nav_item_for_page(', $uiSrc);
+        $this->assertStringContainsString('pa_sinova_get_primary_nav_menu_items()', $uiSrc);
+        $this->assertStringContainsString('pa_sinova_mm_resolve_internal_page_id(', $mmSrc);
+    }
+
+    public function testPegawaiFieldVisibilityHidesNipAndSelectedSimtepaFields(): void {
+        if (!function_exists('pa_portal_pegawai_field_catalog')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+        if (!function_exists('pa_sinova_render_pimpinan_coverflow')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php';
+        }
+
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+
+        try {
+            // 1. Default settings keep pegawai_hidden_fields empty (backward-compatible)
+            $GLOBALS['pa_test_options']        = array();
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $defCfg                             = pa_sinova_get_settings();
+            $this->assertSame('', $defCfg['pegawai_hidden_fields'] ?? null);
+
+            $catalog = pa_portal_pegawai_field_catalog();
+            foreach (array('nip', 'ttl', 'gol', 'tmt', 'edu', 'lhkpn', 'r_edu', 'r_jab') as $expectedKey) {
+                $this->assertTrue(isset($catalog[$expectedKey]), "Missing catalog key {$expectedKey}");
+            }
+
+            $allVis = pa_portal_pegawai_field_visibility_config($defCfg);
+            $this->assertSame(array(), $allVis['hidden']);
+            $this->assertCount(8, $allVis['visible']);
+
+            // 2. Parsing custom hidden fields ignores unknown keys
+            $privCfg = pa_portal_pegawai_field_visibility_config(array('pegawai_hidden_fields' => 'nip, ttl, bogus_field'));
+            $this->assertSame(array('nip', 'ttl'), $privCfg['hidden']);
+            $this->assertFalse(isset($privCfg['visible_map']['nip']));
+            $this->assertFalse(isset($privCfg['visible_map']['ttl']));
+            $this->assertTrue(isset($privCfg['visible_map']['gol']));
+
+            // 3. Detail payload filter masks hidden fields while preserving identity & role
+            $sampleDetail = array(
+                'name'         => 'Dr. H. Ahmad Test, S.H., M.H.',
+                'role'         => 'Ketua Pengadilan Agama',
+                'group'        => 'Pimpinan',
+                'photo'        => 'https://example.go.id/foto.jpg',
+                'init'         => 'AT',
+                'nip'          => '197001011995031001',
+                'gol'          => 'Pembina Utama Muda (IV/c)',
+                'tmt'          => '01-04-2024',
+                'edu'          => 'S3 Ilmu Hukum',
+                'satker'       => 'PA Pulau Punjung',
+                'tempat_lahir' => 'Padang',
+                'tgl_lahir'    => '1970-01-01',
+                'lhkpn'        => array('https://elhkpn.kpk.go.id/demo'),
+                'r_edu'        => 'S1 Syariah; S3 Ilmu Hukum',
+                'r_jab'        => 'Ketua PA (2024)',
+            );
+            $filtered = pa_portal_pegawai_filter_public_detail($sampleDetail, $privCfg);
+            $this->assertSame('', $filtered['nip']);
+            $this->assertSame('', $filtered['tempat_lahir']);
+            $this->assertSame('', $filtered['tgl_lahir']);
+            $this->assertSame('Pembina Utama Muda (IV/c)', $filtered['gol']);
+            $this->assertSame('Dr. H. Ahmad Test, S.H., M.H.', $filtered['name']);
+
+            $hideAllCfg = pa_portal_pegawai_field_visibility_config(array(
+                'pegawai_hidden_fields' => 'nip,ttl,gol,tmt,edu,lhkpn,r_edu,r_jab',
+            ));
+            $filteredAll = pa_portal_pegawai_filter_public_detail($sampleDetail, $hideAllCfg);
+            $this->assertSame('', $filteredAll['gol']);
+            $this->assertSame('', $filteredAll['tmt']);
+            $this->assertSame('', $filteredAll['edu']);
+            $this->assertSame('', $filteredAll['r_edu']);
+            $this->assertSame('', $filteredAll['r_jab']);
+            $this->assertSame(array(), $filteredAll['lhkpn']);
+
+            // 4. End-to-end rendered [pa_pegawai_grid] and Coverflow omit hidden NIP & TTL everywhere (HTML, data-search, data-peg-detail, placeholder)
+            if (!defined('ARRAY_A')) {
+                define('ARRAY_A', 'ARRAY_A');
+            }
+            $sampleMetaJson = json_encode(array(
+                'nip'                => '197001011995031001',
+                'gol'                => 'Pembina Utama Muda (IV/c)',
+                'edu'                => 'S3 Ilmu Hukum',
+                'tmt'                => '01-04-2024',
+                'satker'             => 'PA Pulau Punjung',
+                'tempat_lahir'       => 'Padang',
+                'tgl_lahir'          => '1970-01-01',
+                'lhkpn'              => array('2025 Terlapor'),
+                'riwayat_pendidikan' => 'S3 Ilmu Hukum',
+                'riwayat_jabatan'    => 'Ketua PA',
+                'source'             => 'simtepa',
+            ));
+            $GLOBALS['wpdb'] = new class($sampleMetaJson) {
+                public string $prefix = 'wp_';
+                private string $metaJson;
+                public function __construct(string $metaJson) { $this->metaJson = $metaJson; }
+                public function get_var($q) { return 'wp_pa_portal_records'; }
+                public function get_results($q, $output = null) {
+                    return array(
+                        array(
+                            'id'        => 1,
+                            'title'     => 'Dr. H. Ahmad Test, S.H., M.H.',
+                            'subtitle'  => 'Ketua Pengadilan Agama',
+                            'category'  => 'Pimpinan',
+                            'meta_json' => $this->metaJson,
+                        ),
+                    );
+                }
+                public function get_row($q) { return null; }
+                public function query($q) { return true; }
+                public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+                public function prepare($q, ...$a) { return $q; }
+            };
+            $GLOBALS['pa_test_options']['pa_portal_records_db_ver'] = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+            $GLOBALS['pa_test_options']['pa_sinova_starter_settings'] = array(
+                'satker_name'           => 'PA Pulau Punjung',
+                'pegawai_hidden_fields' => 'nip,ttl',
+            );
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+
+            $gridHtml = do_shortcode('[pa_pegawai_grid]');
+            $this->assertStringNotContainsString('197001011995031001', $gridHtml);
+            $this->assertStringNotContainsString('Padang', $gridHtml);
+            $this->assertStringNotContainsString('<dt>NIP</dt>', $gridHtml);
+            $this->assertStringNotContainsString('atau NIP...', $gridHtml);
+            $this->assertStringContainsString('Dr. H. Ahmad Test, S.H., M.H.', $gridHtml);
+            $this->assertStringContainsString('Pembina Utama Muda (IV/c)', $gridHtml);
+
+            $cfHtml = pa_sinova_render_pimpinan_coverflow(array('source' => 'pegawai'));
+            $this->assertStringNotContainsString('197001011995031001', $cfHtml);
+            $this->assertStringNotContainsString('Padang', $cfHtml);
+
+            // 5. Admin UI & handler expose privacy toggles
+            $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+            $this->assertStringContainsString('pegawai_visible_fields', $admSrc);
+            $this->assertStringContainsString('pegawai_fields_submitted', $admSrc);
+            $this->assertStringContainsString('pegawai_hidden_fields', $admSrc);
+            $this->assertStringContainsString('pa-peg-fld-pre', $admSrc);
+        } finally {
+            $GLOBALS['pa_test_options']         = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+            $GLOBALS['wpdb']                    = $prevWpdb;
+        }
+    }
+
+    public function testV331BugFixesLightboxNavbarPrivacyAndHelpers(): void {
+        if (!function_exists('pa_sinova_build_pegawai_initials')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php';
+        }
+        if (!function_exists('pa_portal_extract_post_thumb')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+        if (!function_exists('pa_sinova_joomla_is_uncategorized_only')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-joomla-migration-wizard.php';
+        }
+
+        // 1. Stacked honorific titles stripped properly for initials
+        $this->assertSame('HF', pa_sinova_build_pegawai_initials('Dr. H. Handika Fuji'));
+        $this->assertSame('BS', pa_sinova_build_pegawai_initials('Prof. Dr. H. Budi Santoso'));
+        $this->assertSame('SA', pa_sinova_build_pegawai_initials('Dra. Hj. Siti Amanah'));
+
+        // 2. Coverflow respects pegawai_visible_groups, custom PPNPN label & carries photo_full
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+        $prevSrv  = $_SERVER;
+        try {
+            $GLOBALS['wpdb'] = new class {
+                public $prefix = 'wp_';
+                public function get_var($q) { return 'wp_pa_portal_records'; }
+                public function get_results($q, $mode = null) {
+                    return array(
+                        array(
+                            'id'       => 1,
+                            'title'    => 'Ketua Satker',
+                            'subtitle' => 'Ketua Pengadilan Agama',
+                            'category' => 'Pimpinan',
+                            'meta_json'=> json_encode(array(
+                                'photo'        => 'https://pa-example.go.id/thumb/ketua.webp',
+                                'photo_remote' => 'https://pa-example.go.id/full/ketua.jpg',
+                                'nip'          => '198001012005011001',
+                            )),
+                        ),
+                        array(
+                            'id'       => 2,
+                            'title'    => 'Tenaga Hidden PPNPN',
+                            'subtitle' => 'Pramubakti',
+                            'category' => 'PPNPN',
+                            'meta_json'=> json_encode(array('photo' => '')),
+                        ),
+                    );
+                }
+                public function get_row($q) { return null; }
+                public function query($q) { return true; }
+                public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+                public function prepare($q, ...$a) { return $q; }
+            };
+            $GLOBALS['pa_test_options'] = array(
+                'pa_portal_records_db_ver'   => defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1',
+                'pa_sinova_starter_settings' => array(
+                    'satker_name'            => 'PA Tarutung',
+                    'pegawai_visible_groups' => 'Pimpinan,Hakim',
+                    'pegawai_hidden_fields'  => 'nip,ttl',
+                ),
+            );
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $cfHtml = pa_sinova_render_pimpinan_coverflow(array('source' => 'pegawai'));
+            $this->assertStringContainsString('Ketua Satker', $cfHtml);
+            $this->assertStringNotContainsString('Tenaga Hidden PPNPN', $cfHtml);
+            $this->assertStringNotContainsString('198001012005011001', $cfHtml);
+            $this->assertStringContainsString('photo_full', $cfHtml);
+            $this->assertStringContainsString('ketua.jpg', $cfHtml);
+
+            // 3. Relative Joomla image path resolved to home_url()
+            $mockPost = (object) array('ID' => 99, 'post_content' => '<p><img src="images/berita/foto.jpg" alt="uji"></p>');
+            if (class_exists('WP_Post')) {
+                $wpPost = new WP_Post($mockPost);
+                $wpPost->post_content = '<p><img src="images/berita/foto.jpg" alt="uji"></p>';
+                $thumb  = pa_portal_extract_post_thumb($wpPost);
+                $this->assertStringContainsString('/images/berita/foto.jpg', $thumb);
+            }
+
+            // 4. Reverse proxy / Cloudflare HTTPS detection
+            unset($_SERVER['HTTPS'], $_SERVER['SERVER_PORT'], $_SERVER['HTTP_X_FORWARDED_PROTO']);
+            $_SERVER['HTTP_CF_VISITOR'] = '{"scheme":"https"}';
+            $this->assertTrue(pa_starter_is_https_request());
+            unset($_SERVER['HTTP_CF_VISITOR']);
+            $_SERVER['HTTP_X_FORWARDED_SSL'] = 'on';
+            $this->assertTrue(pa_starter_is_https_request());
+
+            // 5. Joomla British spelling uncategorised handled
+            $this->assertTrue(pa_sinova_joomla_is_uncategorized_only(array()));
+            $this->assertTrue(pa_sinova_joomla_is_uncategorized_only(array(1)));
+        } finally {
+            $GLOBALS['pa_test_options']         = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+            $GLOBALS['wpdb']                    = $prevWpdb;
+            $_SERVER                            = $prevSrv;
+        }
+
+        // 6. Static wiring checks for lightbox zoom, centered Sirius navbar, Strict CSP nonces & cache invalidation
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString('pa-peg-dlg-avatar is-zoomable', $uiSrc);
+        $this->assertStringContainsString('if(!lb.open && typeof lb.showModal === \'function\') lb.showModal();', $uiSrc);
+        $this->assertStringContainsString("body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .main-header-menu {\n    justify-content: center !important;", $uiSrc);
+        $this->assertStringContainsString("quickUrl.indexOf('?') !== -1 ? '&' : '?'", $uiSrc);
+        $this->assertStringContainsString("paCfg.caseUrl.indexOf('?') !== -1 ? '&' : '?'", $uiSrc);
+        $this->assertStringContainsString('/wp-json/*', $uiSrc);
+
+        $csSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-content-studio.php');
+        $this->assertStringContainsString('<script id="pa-sinova-content-studio-js"<?php echo $csNonceAttr; ?>>', $csSrc);
+        $this->assertStringContainsString("img.closest('a[href], dialog, button')", $csSrc);
+
+        $secSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-security-hardening.php');
+        $this->assertStringContainsString('<script" . $nonceAttr . ">window.location.replace(', $secSrc);
+
+        $hubSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php');
+        $this->assertStringContainsString('r.dataset.qHide', $hubSrc);
+        $this->assertStringContainsString('r.dataset.yrHide', $hubSrc);
+
+        $cacheSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-home-page-cache.php');
+        $this->assertStringContainsString("'_thumbnail_id'", $cacheSrc);
+    }
 }

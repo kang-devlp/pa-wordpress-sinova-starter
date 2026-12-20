@@ -8,8 +8,36 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | **Altair** | Generasi Fondasi | Kerangka awal portal standar SK Dirjen Badilag, halaman wajib & dasar kepatuhan satker |
 | **`v2.0 – v2.6.5`** | **Baham** | Generasi Penyempurnaan | Editor Grid 12 Kolom, SIPP Push & Schedule Hub, Wizard Migrasi Joomla, CSP Strict/MFA, Skor 3D & Yurisdiksi |
-| **`v3.0 – v3.3.0`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif, `Custom`), Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Pure-PHP Anti-DOMDocument Fallback, Panggilan Ghaib / Panggilan Relaas 8-Bidang + Filter PBT & Renameable Label, Ikon Sub-Menu Navbar Opsional (48 Ikon SVG Ringan + Kustom), Kanal CCTV ACO Opsional (Facade Click-to-Load), Slider 1-Baris Inovasi Layanan (>4 item, maks. 20), Playlist YouTube Adaptif (1/2–3/>3 Video Tanpa Thumbnail) & Coverflow Pimpinan Editable, Kartu RSS MA/Badilag Kontras Tinggi, 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & QR MFA Scan ISO/IEC 18004 |
+| **`v3.0 – v3.3.1`** *(Aktif)* | **Canopus** | Generasi Sekarang | 5 Paket Tampilan (`Altair`, `Baham`, `Canopus`, `Sirius` Putih Adaptif Presisi Tengah, `Custom`), Privasi Kolom Profil Pegawai (NIP/TTL/dll.), Zoom Foto Profil Lightbox, Live SIPP Web Statistik Perkara + Grafik SVG Strict-CSP Trusted Types, Explorer Dokumen & Zona Integritas, Sync SIMTEPA Struktur Organisasi & Statistik Pegawai + Pure-PHP Anti-DOMDocument Fallback, Panggilan Ghaib / Panggilan Relaas 8-Bidang + Filter PBT & Renameable Label, Ikon Sub-Menu Navbar Opsional (48 Ikon SVG Ringan + Kustom), Kanal CCTV ACO Opsional (Facade Click-to-Load), Slider 1-Baris Inovasi Layanan (>4 item, maks. 20), Playlist YouTube Adaptif (1/2–3/>3 Video Tanpa Thumbnail) & Coverflow Pimpinan Editable, Kartu RSS MA/Badilag Kontras Tinggi, 5 Tema Modern + Dark Mode SINOVA Hub, Upload Cepat Logo/Favicon, serta Penguatan Keamanan Ed25519 Fail-Closed, Strict CSP anti-304, Visual Builder Anti-XSS, HMAC Replay 300s, FIM & QR MFA Scan ISO/IEC 18004 |
 | **`v4.0`** *(Rencana)* | **Dubhe** | Generasi Masa Depan | Interoperabilitas layanan terpadu lanjutan, audit otomasi penuh & analitik aksesibilitas publik |
+
+---
+
+## [3.3.1] — Canopus (`build 20261221-1`) · Privasi NIP/TTL Pegawai, Zoom Foto Profil Lightbox, Navbar Sirius Presisi Tengah & Audit 13 Bug
+
+### Diperbaiki & Ditambahkan
+- **Privasi Profil Pegawai & Konsistensi Coverflow (`00-pa-sinova-config.php`, `pa-official-feeds-and-data.php`, `pa-ui-performance-a11y.php`, `admin/pa-sinova-hub-admin.php`):**
+  - Merilis kontrol privasi kolom Profil Pegawai (`pegawai_hidden_fields`: NIP, Tempat & Tanggal Lahir, Pangkat/Golongan, TMT Jabatan, Pendidikan Terakhir, Kepatuhan LHKPN, Riwayat Pendidikan, Riwayat Jabatan) plus preset 1-klik *Sembunyikan Data Pribadi (NIP & TTL)* di **SINOVA Hub → Data Operasional → Profil Pegawai**. Data tetap utuh di database internal hasil sinkronisasi SIMTEPA namun tidak dicetak ke HTML publik maupun atribut `data-peg-detail`.
+  - Memperbaiki `pa_sinova_render_pimpinan_coverflow()` agar menghormati `pegawai_visible_groups` serta label kustom `pegawai_ppnpn_label`.
+- **Zoom Foto Profil Lebar di Modal (`pa-ui-performance-a11y.php`, `pa-official-feeds-and-data.php`, `pa-content-studio.php`):**
+  - Menjadikan avatar pada `<dialog id="pa-pegawai-dlg">` interaktif (`is-zoomable`, klik & keyboard `Enter`/`Space`) yang membuka `<dialog id="pa-kd-lightbox-dlg">` di `#top-layer` menggunakan foto resolusi penuh (`photo_full`), lengkap dengan guard `!lb.open` anti-`InvalidStateError`.
+  - Memperbaiki delegasi lightbox Content Studio agar gambar di dalam `a[href]`, `dialog`, atau `button` tidak menampilkan kursor `zoom-in` palsu.
+- **Navbar Preset Sirius Presisi Tengah (`pa-ui-performance-a11y.php`, `00-pa-sinova-config.php`):**
+  - Menengahkan bar menu utama `clean_flat` (`justify-content: center`, `max-width: 1180px`, gap adaptif dense/ultra-dense) dan menambahkan sorotan aktif `.current-menu-ancestor` / `.current-page-ancestor` pada mode terang & gelap.
+- **Audit & Perbaikan Bug Lanjutan (13 Bug Teratasi):**
+  - Menambahkan `nonce` CSP Strict pada `<script>` Content Studio (`pa-content-studio.php`) dan HTML redirect fallback (`pa-security-hardening.php`).
+  - Menyempurnakan deteksi HTTPS reverse-proxy/Cloudflare (`HTTP_X_FORWARDED_SSL`, `HTTP_CF_VISITOR`) di `pa_starter_is_https_request()` serta evaluasi `https://` pada audit CLI (`pa-sinova-hub.php`).
+  - Menangani ejaan Inggris Joomla `uncategorised` dan `tak-berkategori` di `pa-joomla-migration-wizard.php` (`pa_sinova_joomla_is_uncategorized_only()`).
+  - Memperbaiki pemisah query REST (`?` vs `&`) pada `Ctrl+K` quick-search dan pelacakan perkara SIPP (`pa-ui-performance-a11y.php`).
+  - Menormalisasi path gambar relatif Joomla (`images/...` dan `//...`) di `pa_portal_extract_post_thumb()`.
+  - Menghilangkan duplikasi DOM `<dialog id="pa-pegawai-dlg">` saat `[pa_pegawai_grid]` tampil bersama Coverflow.
+  - Melengkapi daftar invalidasi cache `deleted_post_meta` (embed, Visual Builder, Elementor, `_thumbnail_id`).
+  - Mengecualikan `/wp-json/*` dan slug login kustom dari prefetch `speculationrules`.
+  - Menggabungkan filter pencarian teks + filter tahun di Explorer Zona Integritas menggunakan `dataset.qHide` & `dataset.yrHide`.
+  - Memperbaiki regex inisial pegawai untuk gelar bertumpuk (`Dr. H.`, `Prof. Dr. H.`, `Dra. Hj.`).
+  - Memperbarui pencocokan sidebar untuk custom link level-3, redirect `_pa_mm_mode`, dan halaman anak hierarkis (`pa-menu-manager.php`, `pa-ui-performance-a11y.php`).
+- **Pembaruan Dokumentasi Migrasi Joomla → WordPress (`docs/PANDUAN-MIGRASI-JOOMLA-KE-WORDPRESS.md`, `README.md`):**
+  - Memisahkan Jalur A (Subdomain Staging cPanel) vs Jalur B (Lokal XAMPP/Laragon), memperingatkan bahaya global *Select PHP Version* (wajib isolasi per-subdomain), mengurutkan ulang *Mode Adopsi → Seeder → Wizard*, dan memperbaiki regex Redirect 301 ber-ID.
 
 ---
 

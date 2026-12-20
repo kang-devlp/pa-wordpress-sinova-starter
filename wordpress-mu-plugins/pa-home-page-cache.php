@@ -229,7 +229,7 @@ $pa_meta_cache_purge_cb = static function ($metaId, $objectId, $metaKey) {
     $key = (string) $metaKey;
     if (in_array($key, array('_elementor_edit_mode', '_wp_page_template'), true)) {
         pa_home_page_cache_purge_now();
-    } elseif (in_array($key, array('_elementor_data', '_pa_kd_blocks', '_pa_kd_builder_json', '_pa_page_embed_url', '_pa_page_embed_mode', '_pa_page_embed_height', '_pa_page_embed_html', '_pa_mm_mode', '_pa_mm_url', '_pa_mm_icon', '_pa_mm_icon_url'), true)) {
+    } elseif (in_array($key, array('_elementor_data', '_pa_kd_blocks', '_pa_kd_builder_json', '_pa_page_embed_url', '_pa_page_embed_mode', '_pa_page_embed_height', '_pa_page_embed_html', '_pa_mm_mode', '_pa_mm_url', '_pa_mm_icon', '_pa_mm_icon_url', '_thumbnail_id'), true)) {
         pa_home_page_cache_mark_stale();
     }
 };
@@ -239,7 +239,7 @@ add_action('deleted_post_meta', static function ($metaIds, $objectId, $metaKey) 
     $key = (string) $metaKey;
     if (in_array($key, array('_elementor_edit_mode', '_wp_page_template', '_et_pb_use_builder', '_fl_builder_enabled'), true)) {
         pa_home_page_cache_purge_now();
-    } elseif (in_array($key, array('_pa_mm_mode', '_pa_mm_url', '_pa_mm_icon', '_pa_mm_icon_url'), true)) {
+    } elseif (in_array($key, array('_elementor_data', '_pa_kd_blocks', '_pa_kd_builder_json', '_pa_page_embed_url', '_pa_page_embed_mode', '_pa_page_embed_height', '_pa_page_embed_html', '_pa_mm_mode', '_pa_mm_url', '_pa_mm_icon', '_pa_mm_icon_url', '_thumbnail_id'), true)) {
         pa_home_page_cache_mark_stale();
     }
 }, 10, 3);

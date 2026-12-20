@@ -115,6 +115,108 @@ if (!function_exists('pa_sinova_mm_normalize_link_url')) {
     }
 }
 
+if (!function_exists('pa_sinova_mm_resolve_internal_page_id')) {
+    /**
+     * Mencoba memetakan URL internal WordPress ke ID Laman (page) terbit agar item menu tetap terhubung sebagai post_type/page dan sidebar pilar selalu aktif.
+     */
+    function pa_sinova_mm_resolve_internal_page_id(string $rawUrl, string $siteHomeUrl = ''): int {
+        $norm = pa_sinova_mm_normalize_link_url($rawUrl);
+        if ($norm === '' || $norm === '#' || strpos($norm, '#') === 0 || preg_match('/^(?:mailto|tel)\s*:/i', $norm)) {
+            return 0;
+        }
+
+        $parts = wp_parse_url($norm);
+        if (!is_array($parts) || !empty($parts['fragment'])) {
+            return 0;
+        }
+
+        $qArr = array();
+        if (!empty($parts['query'])) {
+            parse_str((string) $parts['query'], $qArr);
+            $extraKeys = array_diff(array_keys($qArr), array('page_id'));
+            if (!empty($extraKeys)) {
+                return 0;
+            }
+        }
+
+        $siteHomeUrl  = $siteHomeUrl !== '' ? $siteHomeUrl : (function_exists('home_url') ? (string) home_url('/') : '');
+        $siteParts    = wp_parse_url($siteHomeUrl);
+        $siteHostBare = is_array($siteParts)
+            ? (string) preg_replace('/^www\./i', '', strtolower((string) ($siteParts['host'] ?? '')))
+            : '';
+        $siteBasePath = is_array($siteParts)
+            ? trim(strtolower((string) ($siteParts['path'] ?? '')), '/')
+            : '';
+        $siteOrigin   = (is_array($siteParts) && !empty($siteParts['scheme']) && !empty($siteParts['host']))
+            ? ($siteParts['scheme'] . '://' . $siteParts['host'] . (!empty($siteParts['port']) ? ':' . (int) $siteParts['port'] : ''))
+            : rtrim($siteHomeUrl, '/');
+
+        $itemHost = strtolower((string) ($parts['host'] ?? ''));
+        if ($itemHost !== '') {
+            $itemHostBare = (string) preg_replace('/^www\./i', '', $itemHost);
+            if ($siteHostBare !== '' && $itemHostBare !== $siteHostBare) {
+                return 0;
+            }
+        }
+
+        $isPublishedPage = static function (int $pid): bool {
+            if ($pid <= 0) {
+                return false;
+            }
+            if (function_exists('get_post_type') && get_post_type($pid) !== 'page') {
+                return false;
+            }
+            if (function_exists('get_post_status') && get_post_status($pid) !== 'publish') {
+                return false;
+            }
+            return true;
+        };
+
+        if (!empty($qArr['page_id'])) {
+            $qPid = (int) $qArr['page_id'];
+            return $isPublishedPage($qPid) ? $qPid : 0;
+        }
+
+        $rawPath = rawurldecode((string) ($parts['path'] ?? ''));
+        $relPath = trim((string) preg_replace('#/+#', '/', $rawPath), '/');
+        $relPath = (string) preg_replace('#^index\.php(?:/|$)#i', '', $relPath);
+        if ($siteBasePath !== '') {
+            if (strcasecmp($relPath, $siteBasePath) === 0) {
+                $relPath = '';
+            } elseif (stripos($relPath, $siteBasePath . '/') === 0) {
+                $relPath = substr($relPath, strlen($siteBasePath) + 1);
+            }
+        }
+        $relPath = trim((string) preg_replace('#^index\.php(?:/|$)#i', '', $relPath), '/');
+        if ($relPath === '') {
+            return 0;
+        }
+
+        if (function_exists('url_to_postid')) {
+            $candUrls = array(
+                (strpos($norm, '/') === 0) ? ($siteOrigin . $norm) : $norm,
+                rtrim($siteHomeUrl, '/') . '/' . $relPath . '/',
+            );
+            foreach (array_unique($candUrls) as $candUrl) {
+                $foundId = (int) url_to_postid($candUrl);
+                if ($isPublishedPage($foundId)) {
+                    return $foundId;
+                }
+            }
+        }
+
+        if (function_exists('get_page_by_path')) {
+            $objConst = defined('OBJECT') ? OBJECT : 'OBJECT';
+            $pg       = get_page_by_path($relPath, $objConst, 'page');
+            if ($pg instanceof WP_Post && (string) ($pg->post_status ?? '') === 'publish' && !empty($pg->ID)) {
+                return (int) $pg->ID;
+            }
+        }
+
+        return 0;
+    }
+}
+
 if (!function_exists('pa_sinova_mm_save_page_embed')) {
     function pa_sinova_mm_save_page_embed(int $pageId, string $mode, string $rawUrl, int $height = 740, string $rawHtml = ''): array {
         if ($pageId <= 0 || get_post_type($pageId) !== 'page') {
@@ -881,14 +983,27 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 if ($title === '') {
                     return 'Gagal: Judul menu/sub-menu wajib diisi.';
                 }
-                $finalUrl = $url !== '' ? $url : '#';
-                wp_update_nav_menu_item($menuId, 0, array(
-                    'menu-item-title'     => $title,
-                    'menu-item-url'       => $finalUrl === '#' ? '#' : esc_url_raw($finalUrl, array('http', 'https')),
-                    'menu-item-type'      => 'custom',
-                    'menu-item-parent-id' => $parentId,
-                    'menu-item-status'    => 'publish',
-                ));
+                $normUrl        = $url !== '' ? pa_sinova_mm_normalize_link_url($url) : '';
+                $finalUrl       = $normUrl !== '' ? $normUrl : '#';
+                $resolvedPageId = ($finalUrl !== '#') ? pa_sinova_mm_resolve_internal_page_id($finalUrl) : 0;
+                if ($resolvedPageId > 0) {
+                    wp_update_nav_menu_item($menuId, 0, array(
+                        'menu-item-title'     => $title,
+                        'menu-item-object'    => 'page',
+                        'menu-item-object-id' => $resolvedPageId,
+                        'menu-item-type'      => 'post_type',
+                        'menu-item-parent-id' => $parentId,
+                        'menu-item-status'    => 'publish',
+                    ));
+                } else {
+                    wp_update_nav_menu_item($menuId, 0, array(
+                        'menu-item-title'     => $title,
+                        'menu-item-url'       => $finalUrl,
+                        'menu-item-type'      => 'custom',
+                        'menu-item-parent-id' => $parentId,
+                        'menu-item-status'    => 'publish',
+                    ));
+                }
             }
 
             pa_sinova_mm_purge_caches();
@@ -1485,7 +1600,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                         <div>
                             <label style="display:block;font-weight:700;font-size:12px;margin-bottom:4px;">Laman WP</label>
                             <select name="mm_new_page_id" style="width:100%;">
-                                <option value="0">-- Buat Baru / URL --</option>
+                                <option value="0">-- Pakai URL / Buat Iframe --</option>
                                 <?php foreach ($pages as $pg) : ?>
                                     <option value="<?php echo esc_attr((string) $pg->ID); ?>"><?php echo esc_html($pg->post_title); ?></option>
                                 <?php endforeach; ?>

@@ -627,7 +627,7 @@ add_action('wp_head', static function () {
 }, 2);
 
 function pa_sinova_build_pegawai_initials(string $name): string {
-    $clean = trim((string) preg_replace('/^(?:Prof\.|Dr\.|Dra\.|Drs\.|H\.|Hj\.|Ir\.|K\.H\.|K\.M\.)\s*/iu', '', $name));
+    $clean = trim((string) preg_replace('/^(?:(?:Prof\.|Dr\.|Dra\.|Drs\.|H\.|Hj\.|Ir\.|K\.H\.|K\.M\.)\s*)+/iu', '', $name));
     $words = preg_split('/\s+/', $clean) ?: array();
     $init  = strtoupper(substr((string) ($words[0] ?? 'P'), 0, 1) . substr((string) ($words[1] ?? ''), 0, 1));
     return $init !== '' ? $init : 'PA';
@@ -637,13 +637,6 @@ function pa_sinova_maybe_render_pegawai_dialog_once(): string {
     static $rendered = false;
     if ($rendered) {
         return '';
-    }
-    $post = function_exists('get_post') ? get_post() : null;
-    if ($post instanceof WP_Post && isset($post->post_content)) {
-        $rawContent = (string) $post->post_content;
-        if (strpos($rawContent, '[pa_pegawai_grid') !== false && strpos($rawContent, 'view="coverflow"') === false && strpos($rawContent, "view='coverflow'") === false) {
-            return '';
-        }
     }
     $rendered = true;
     ob_start();
@@ -684,23 +677,40 @@ function pa_sinova_render_pimpinan_coverflow(array $args = array()): string {
             : ('Pimpinan dan Aparatur Berintegritas — ' . $satker);
     }
 
-    $rows      = function_exists('pa_portal_get_records') ? pa_portal_get_records('pegawai', 150) : array();
-    $toCard    = static function (array $r): array {
+    $rows        = function_exists('pa_portal_get_records') ? pa_portal_get_records('pegawai', 150) : array();
+    $pegGroupCfg = function_exists('pa_portal_pegawai_group_config') ? pa_portal_pegawai_group_config($cfg) : array();
+    $canonGroups = !empty($pegGroupCfg['canonical']) && is_array($pegGroupCfg['canonical']) ? $pegGroupCfg['canonical'] : array('Pimpinan', 'Hakim', 'Kepaniteraan', 'Kesekretariatan', 'Fungsional', 'Pelaksana', 'PPNPN');
+    $visGrpMap   = !empty($pegGroupCfg['visible_map']) && is_array($pegGroupCfg['visible_map']) ? $pegGroupCfg['visible_map'] : array();
+    $grpLabels   = !empty($pegGroupCfg['labels']) && is_array($pegGroupCfg['labels']) ? $pegGroupCfg['labels'] : array();
+    $pegFieldCfg = function_exists('pa_portal_pegawai_field_visibility_config') ? pa_portal_pegawai_field_visibility_config($cfg) : array();
+    $toCard      = static function (array $r) use ($pegFieldCfg, $canonGroups, $visGrpMap, $grpLabels): ?array {
         $meta = json_decode((string) ($r['meta_json'] ?? ''), true);
         if (!is_array($meta)) {
             $meta = array();
         }
-        $name  = trim((string) ($r['title'] ?? ''));
-        $role  = trim((string) ($r['subtitle'] ?? ''));
-        $group = trim((string) ($r['category'] ?? '')) ?: 'Aparatur';
-        $photo = esc_url_raw((string) ($meta['photo'] ?? ''), array('http', 'https'));
+        $name     = trim((string) ($r['title'] ?? ''));
+        $role     = trim((string) ($r['subtitle'] ?? ''));
+        $rawCat   = trim((string) ($r['category'] ?? '')) ?: 'Aparatur';
+        $canonGrp = in_array($rawCat, $canonGroups, true)
+            ? $rawCat
+            : (function_exists('pa_portal_simtepa_infer_group') ? pa_portal_simtepa_infer_group($role, $rawCat) : $rawCat);
+        if (!empty($visGrpMap) && !isset($visGrpMap[$canonGrp])) {
+            return null;
+        }
+        $dispGroup = $grpLabels[$canonGrp] ?? $rawCat;
+        $photo     = esc_url_raw((string) ($meta['photo'] ?? ''), array('http', 'https'));
+        $photoFull = esc_url_raw((string) ($meta['photo_remote'] ?? ($meta['photo'] ?? '')), array('http', 'https'));
+        if ($photoFull === '') {
+            $photoFull = $photo;
+        }
         $lhkpn = isset($meta['lhkpn']) && is_array($meta['lhkpn']) ? $meta['lhkpn'] : array();
         $init  = pa_sinova_build_pegawai_initials($name);
         $detail = array(
             'name'         => $name,
             'role'         => $role,
-            'group'        => $group,
+            'group'        => $dispGroup,
             'photo'        => $photo,
+            'photo_full'   => $photoFull,
             'init'         => $init,
             'nip'          => trim((string) ($meta['nip'] ?? '')),
             'gol'          => trim((string) ($meta['gol'] ?? '')),
@@ -713,11 +723,14 @@ function pa_sinova_render_pimpinan_coverflow(array $args = array()): string {
             'r_edu'        => trim((string) ($meta['riwayat_pendidikan'] ?? '')),
             'r_jab'        => trim((string) ($meta['riwayat_jabatan'] ?? '')),
         );
+        if (function_exists('pa_portal_pegawai_filter_public_detail')) {
+            $detail = pa_portal_pegawai_filter_public_detail($detail, $pegFieldCfg);
+        }
         return array(
             'id'     => (int) ($r['id'] ?? 0),
             'name'   => $name,
             'role'   => $role,
-            'group'  => $group,
+            'group'  => $canonGrp,
             'photo'  => $photo,
             'init'   => $init,
             'detail' => $detail,
@@ -729,7 +742,7 @@ function pa_sinova_render_pimpinan_coverflow(array $args = array()): string {
         if ($source === 'pegawai') {
             foreach ($rows as $r) {
                 $c = $toCard($r);
-                if ($c['name'] !== '') {
+                if ($c !== null && $c['name'] !== '') {
                     $cards[] = $c;
                 }
             }
@@ -739,7 +752,7 @@ function pa_sinova_render_pimpinan_coverflow(array $args = array()): string {
             $struktural = array();
             foreach ($rows as $r) {
                 $c = $toCard($r);
-                if ($c['name'] === '') {
+                if ($c === null || $c['name'] === '') {
                     continue;
                 }
                 $grpLow  = strtolower($c['group']);
@@ -766,11 +779,13 @@ function pa_sinova_render_pimpinan_coverflow(array $args = array()): string {
     }
 
     if (empty($cards)) {
-        $leaderName  = trim((string) ($cfg['leader_name'] ?? 'Ketua Pengadilan Agama')) ?: 'Ketua Pengadilan Agama';
-        $leaderTitle = trim((string) ($cfg['leader_title'] ?? 'Ketua Pengadilan Agama')) ?: 'Ketua Pengadilan Agama';
-        $leaderPhoto = trim((string) ($cfg['leader_photo_url'] ?? ''));
+        $leaderName     = trim((string) ($cfg['leader_name'] ?? 'Ketua Pengadilan Agama')) ?: 'Ketua Pengadilan Agama';
+        $leaderTitle    = trim((string) ($cfg['leader_title'] ?? 'Ketua Pengadilan Agama')) ?: 'Ketua Pengadilan Agama';
+        $leaderPhotoRaw = trim((string) ($cfg['leader_photo_url'] ?? ''));
+        $leaderPhoto    = $leaderPhotoRaw;
         if ($leaderPhoto === '' && function_exists('pa_sinova_asset_url')) {
-            $leaderPhoto = pa_sinova_asset_url('dummy-pimpinan.svg');
+            $leaderPhoto    = pa_sinova_asset_url('dummy-pimpinan.svg');
+            $leaderPhotoRaw = $leaderPhoto;
         } elseif ($leaderPhoto !== '') {
             $leaderPhoto = pa_sinova_optimize_local_image_url($leaderPhoto, 360, 84);
         }
@@ -782,12 +797,13 @@ function pa_sinova_render_pimpinan_coverflow(array $args = array()): string {
             'photo'  => $leaderPhoto,
             'init'   => pa_sinova_build_pegawai_initials($leaderName),
             'detail' => array(
-                'name'   => $leaderName,
-                'role'   => $leaderTitle,
-                'group'  => 'Pimpinan',
-                'photo'  => $leaderPhoto,
-                'init'   => pa_sinova_build_pegawai_initials($leaderName),
-                'satker' => $satker,
+                'name'       => $leaderName,
+                'role'       => $leaderTitle,
+                'group'      => 'Pimpinan',
+                'photo'      => $leaderPhoto,
+                'photo_full' => $leaderPhotoRaw !== '' ? $leaderPhotoRaw : $leaderPhoto,
+                'init'       => pa_sinova_build_pegawai_initials($leaderName),
+                'satker'     => $satker,
             ),
         );
     }
@@ -3390,6 +3406,240 @@ function pa_sinova_inject_content_toc_anchors(string $content): array {
     return array('content' => $updated, 'toc' => $toc);
 }
 
+if (!function_exists('pa_sinova_get_primary_nav_menu_items')) {
+    /**
+     * Mengambil daftar item menu navigasi utama aktif (lokasi menu tema terlebih dahulu, lalu fallback Menu Utama SINOVA).
+     */
+    function pa_sinova_get_primary_nav_menu_items(): array {
+        $items = array();
+        if (function_exists('pa_sinova_mm_get_primary_menu')) {
+            $primaryMenu = pa_sinova_mm_get_primary_menu();
+            if ($primaryMenu instanceof WP_Term && !empty($primaryMenu->term_id)) {
+                $found = wp_get_nav_menu_items((int) $primaryMenu->term_id);
+                if (is_array($found) && !empty($found)) {
+                    $items = $found;
+                }
+            }
+        }
+        if (empty($items)) {
+            $found = wp_get_nav_menu_items('Menu Utama SINOVA');
+            if (is_array($found) && !empty($found)) {
+                $items = $found;
+            }
+        }
+        if (empty($items) && function_exists('get_nav_menu_locations')) {
+            $locs = get_nav_menu_locations();
+            if (is_array($locs) && !empty($locs['primary'])) {
+                $found = wp_get_nav_menu_items((int) $locs['primary']);
+                if (is_array($found) && !empty($found)) {
+                    $items = $found;
+                }
+            }
+        }
+        return is_array($items) ? $items : array();
+    }
+}
+
+if (!function_exists('pa_sinova_normalize_internal_menu_path')) {
+    /**
+     * Menormalkan URL menu internal menjadi path relatif bersih dan page_id agar pencocokan sidebar tahan terhadap Tautan Kustom, www, skema, subdirektori, dan trailing slash.
+     */
+    function pa_sinova_normalize_internal_menu_path(string $url, string $siteHomeUrl = ''): array {
+        $u = trim($url);
+        if ($u === '' || $u === '#' || strpos($u, '#') === 0 || preg_match('/^(?:javascript|mailto|tel|data)\s*:/i', $u)) {
+            return array('internal' => false, 'path' => '', 'page_id' => 0);
+        }
+
+        $siteHomeUrl  = $siteHomeUrl !== '' ? $siteHomeUrl : (function_exists('home_url') ? (string) home_url('/') : '');
+        $siteParts    = wp_parse_url($siteHomeUrl);
+        $siteHostBare = is_array($siteParts)
+            ? (string) preg_replace('/^www\./i', '', strtolower((string) ($siteParts['host'] ?? '')))
+            : '';
+        $siteBasePath = is_array($siteParts)
+            ? trim(strtolower((string) ($siteParts['path'] ?? '')), '/')
+            : '';
+
+        if (strpos($u, './') === 0) {
+            $u = substr($u, 1);
+        }
+
+        $parts = wp_parse_url($u);
+        if (!is_array($parts)) {
+            return array('internal' => false, 'path' => '', 'page_id' => 0);
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        if ($scheme !== '' && !in_array($scheme, array('http', 'https'), true)) {
+            return array('internal' => false, 'path' => '', 'page_id' => 0);
+        }
+
+        $itemHost = strtolower((string) ($parts['host'] ?? ''));
+        if ($itemHost !== '') {
+            $itemHostBare = (string) preg_replace('/^www\./i', '', $itemHost);
+            if ($siteHostBare !== '' && $itemHostBare !== $siteHostBare) {
+                return array('internal' => false, 'path' => '', 'page_id' => 0);
+            }
+        }
+
+        $qArr = array();
+        if (!empty($parts['query'])) {
+            parse_str((string) $parts['query'], $qArr);
+        }
+        $qPageId = isset($qArr['page_id']) ? max(0, (int) $qArr['page_id']) : 0;
+
+        $rawPath  = rawurldecode((string) ($parts['path'] ?? ''));
+        $normPath = trim((string) preg_replace('#/+#', '/', strtolower($rawPath)), '/');
+        $normPath = (string) preg_replace('#^index\.php(?:/|$)#', '', $normPath);
+        if ($siteBasePath !== '') {
+            if ($normPath === $siteBasePath) {
+                $normPath = '';
+            } elseif (strpos($normPath, $siteBasePath . '/') === 0) {
+                $normPath = substr($normPath, strlen($siteBasePath) + 1);
+            }
+        }
+        $normPath = (string) preg_replace('#^index\.php(?:/|$)#', '', $normPath);
+
+        return array(
+            'internal' => true,
+            'path'     => $normPath,
+            'page_id'  => $qPageId,
+        );
+    }
+}
+
+if (!function_exists('pa_sinova_match_nav_item_for_page')) {
+    /**
+     * Mencocokkan item menu aktif (Laman/Pos langsung, Tautan Kustom ber-URL internal, pengalihan redirect_same, atau induk hierarkis WP).
+     */
+    function pa_sinova_match_nav_item_for_page(array $items, int $postId, string $pagePermalink = '', string $siteHomeUrl = '', array $postAncestors = array(), string $postType = 'page'): array {
+        $byId     = array();
+        $children = array();
+        foreach ($items as $it) {
+            if (!is_object($it)) {
+                continue;
+            }
+            $id  = (int) ($it->ID ?? 0);
+            $pid = (int) ($it->menu_item_parent ?? 0);
+            if ($id > 0) {
+                $byId[$id] = $it;
+            }
+            if ($pid > 0) {
+                $children[$pid][] = $it;
+            }
+        }
+
+        $siteHomeUrl = $siteHomeUrl !== '' ? $siteHomeUrl : (function_exists('home_url') ? (string) home_url('/') : '');
+        if ($pagePermalink === '' && $postId > 0 && function_exists('get_permalink')) {
+            $pagePermalink = (string) get_permalink($postId);
+        }
+        $curNorm = pa_sinova_normalize_internal_menu_path($pagePermalink, $siteHomeUrl);
+        $curPath = (string) $curNorm['path'];
+
+        $pickBetter = static function (?object $existing, object $candidate): object {
+            if ($existing === null) {
+                return $candidate;
+            }
+            $candPid = (int) ($candidate->menu_item_parent ?? 0);
+            $curPid  = (int) ($existing->menu_item_parent ?? 0);
+            if ($candPid > 0 && $curPid === 0) {
+                return $candidate;
+            }
+            return $existing;
+        };
+
+        $exactMatch = null;
+        foreach ($items as $it) {
+            if (!is_object($it)) {
+                continue;
+            }
+            $itType      = (string) ($it->type ?? '');
+            $itObj       = (string) ($it->object ?? '');
+            $isTypeMatch = ($itType === 'post_type' && $itObj === $postType) || ($postType === 'page' && $itType === '' && $itObj === '');
+            if (!$isTypeMatch || (int) ($it->object_id ?? 0) !== $postId) {
+                continue;
+            }
+            $itUrl = trim((string) ($it->url ?? ''));
+            if ($itUrl !== '' && $itUrl !== '#' && strpos($itUrl, '#') !== 0) {
+                $itNorm = pa_sinova_normalize_internal_menu_path($itUrl, $siteHomeUrl);
+                if (!$itNorm['internal']) {
+                    continue;
+                }
+                if ($curPath !== '' && $itNorm['path'] !== '' && $itNorm['path'] !== $curPath && $itNorm['page_id'] !== $postId) {
+                    continue;
+                }
+                if ($postType === 'page' && $itNorm['page_id'] > 0 && $itNorm['page_id'] !== $postId && $itNorm['path'] === '') {
+                    continue;
+                }
+            }
+            $exactMatch = $pickBetter($exactMatch, $it);
+        }
+
+        $urlMatch = null;
+        if ($exactMatch === null || (int) ($exactMatch->menu_item_parent ?? 0) === 0) {
+            foreach ($items as $it) {
+                if (!is_object($it)) {
+                    continue;
+                }
+                $itUrl = trim((string) ($it->url ?? ''));
+                if ($itUrl === '' || $itUrl === '#' || strpos($itUrl, '#') === 0) {
+                    continue;
+                }
+                $itNorm = pa_sinova_normalize_internal_menu_path($itUrl, $siteHomeUrl);
+                if (!$itNorm['internal']) {
+                    continue;
+                }
+                $matched = false;
+                if ($postType === 'page' && $itNorm['page_id'] > 0 && $itNorm['page_id'] === $postId) {
+                    $matched = true;
+                } elseif ($curPath !== '' && $itNorm['path'] !== '' && $itNorm['path'] === $curPath) {
+                    $matched = true;
+                } elseif ($postId > 0 && function_exists('url_to_postid')) {
+                    $absItUrl = (strpos($itUrl, '/') === 0) ? rtrim($siteHomeUrl, '/') . $itUrl : $itUrl;
+                    if ((int) url_to_postid($absItUrl) === $postId) {
+                        $matched = true;
+                    }
+                }
+                if ($matched) {
+                    $urlMatch = $pickBetter($urlMatch, $it);
+                }
+            }
+        }
+
+        $currentItem = null;
+        if ($exactMatch !== null && (int) ($exactMatch->menu_item_parent ?? 0) > 0) {
+            $currentItem = $exactMatch;
+        } elseif ($urlMatch !== null && (int) ($urlMatch->menu_item_parent ?? 0) > 0) {
+            $currentItem = $urlMatch;
+        } else {
+            $currentItem = $exactMatch ?? $urlMatch;
+        }
+
+        $matchedViaAncestor = false;
+        if ($currentItem === null && $postType === 'page' && !empty($postAncestors)) {
+            foreach ($postAncestors as $ancPostId) {
+                $ancId = (int) $ancPostId;
+                if ($ancId <= 0 || $ancId === $postId) {
+                    continue;
+                }
+                $ancPermalink = function_exists('get_permalink') ? (string) get_permalink($ancId) : '';
+                $ancRes       = pa_sinova_match_nav_item_for_page($items, $ancId, $ancPermalink, $siteHomeUrl, array(), 'page');
+                if (!empty($ancRes['current_item'])) {
+                    $currentItem        = $ancRes['current_item'];
+                    $matchedViaAncestor = true;
+                    break;
+                }
+            }
+        }
+
+        return array(
+            'by_id'                => $byId,
+            'children'             => $children,
+            'current_item'         => $currentItem,
+            'matched_via_ancestor' => $matchedViaAncestor,
+        );
+    }
+}
+
 add_filter('the_content', static function ($content) {
     if (is_admin() || is_front_page() || !is_main_query() || !in_the_loop() || pa_sinova_is_adoption_mode()) {
         return $content;
@@ -3404,47 +3654,74 @@ add_filter('the_content', static function ($content) {
         $metaMode = 'default';
     }
 
-    // A. Halaman Tunggal / Artikel / Berita WordPress
-    if (is_singular('post')) {
-        $globalPostMode = sanitize_key((string) ($cfg['post_sidebar_mode'] ?? 'right'));
-        if (!in_array($globalPostMode, array('right', 'left', 'none'), true)) {
-            $globalPostMode = 'right';
-        }
-        $effMode = ($metaMode !== 'default') ? $metaMode : $globalPostMode;
-        if ($effMode === 'none') {
-            return $content;
-        }
-        $tocRes   = pa_sinova_inject_content_toc_anchors((string) $content);
-        $sbHtml   = pa_sinova_build_dynamic_post_sidebar_html($postId, $cfg, $tocRes['toc']);
-        $dirClass = ($effMode === 'left') ? ' is-sidebar-left' : ' is-sidebar-right';
-        $catTerms = get_the_category($postId);
-        $catLink  = (!empty($catTerms) && is_object($catTerms[0])) ? get_category_link((int) $catTerms[0]->term_id) : '';
-        $catName  = (!empty($catTerms) && is_object($catTerms[0])) ? (string) $catTerms[0]->name : '';
+    // A. Halaman Tunggal / Artikel / Berita WordPress (termasuk deteksi Pos yang ditautkan sebagai sub-menu pilar)
+    $isPostMenuPillar = false;
+    $pillarItems      = array();
+    $pillarMatch      = array();
+    $siteHomeUrl      = (string) home_url('/');
+    $curPermalink     = function_exists('get_permalink') ? (string) get_permalink($postId) : '';
 
-        ob_start();
-        ?>
-        <nav class="pa-breadcrumb" aria-label="Breadcrumb">
-            <a href="<?php echo esc_url(home_url('/')); ?>">Beranda</a>
-            <?php if ($catName !== '' && $catLink) : ?>
+    if (is_singular('post')) {
+        if ($metaMode !== 'none') {
+            $pillarItems = pa_sinova_get_primary_nav_menu_items();
+            $pillarMatch = pa_sinova_match_nav_item_for_page($pillarItems, $postId, $curPermalink, $siteHomeUrl, array(), 'post');
+            $pCur        = $pillarMatch['current_item'] ?? null;
+            if ($pCur && (int) ($pCur->menu_item_parent ?? 0) > 0) {
+                $pById     = $pillarMatch['by_id'] ?? array();
+                $pChildren = $pillarMatch['children'] ?? array();
+                $pRootId   = (int) $pCur->ID;
+                $pWalk     = (int) $pCur->menu_item_parent;
+                $pGuard    = 0;
+                while ($pWalk > 0 && !empty($pById[$pWalk]) && $pGuard++ < 6) {
+                    $pRootId = $pWalk;
+                    $pWalk   = (int) $pById[$pWalk]->menu_item_parent;
+                }
+                if (!empty($pChildren[$pRootId])) {
+                    $isPostMenuPillar = true;
+                }
+            }
+        }
+        if (!$isPostMenuPillar) {
+            $globalPostMode = sanitize_key((string) ($cfg['post_sidebar_mode'] ?? 'right'));
+            if (!in_array($globalPostMode, array('right', 'left', 'none'), true)) {
+                $globalPostMode = 'right';
+            }
+            $effMode = ($metaMode !== 'default') ? $metaMode : $globalPostMode;
+            if ($effMode === 'none') {
+                return $content;
+            }
+            $tocRes   = pa_sinova_inject_content_toc_anchors((string) $content);
+            $sbHtml   = pa_sinova_build_dynamic_post_sidebar_html($postId, $cfg, $tocRes['toc']);
+            $dirClass = ($effMode === 'left') ? ' is-sidebar-left' : ' is-sidebar-right';
+            $catTerms = get_the_category($postId);
+            $catLink  = (!empty($catTerms) && is_object($catTerms[0])) ? get_category_link((int) $catTerms[0]->term_id) : '';
+            $catName  = (!empty($catTerms) && is_object($catTerms[0])) ? (string) $catTerms[0]->name : '';
+
+            ob_start();
+            ?>
+            <nav class="pa-breadcrumb" aria-label="Breadcrumb">
+                <a href="<?php echo esc_url(home_url('/')); ?>">Beranda</a>
+                <?php if ($catName !== '' && $catLink) : ?>
+                    <span aria-hidden="true">›</span>
+                    <a href="<?php echo esc_url($catLink); ?>"><?php echo esc_html($catName); ?></a>
+                <?php endif; ?>
                 <span aria-hidden="true">›</span>
-                <a href="<?php echo esc_url($catLink); ?>"><?php echo esc_html($catName); ?></a>
-            <?php endif; ?>
-            <span aria-hidden="true">›</span>
-            <strong><?php echo esc_html(get_the_title($postId)); ?></strong>
-        </nav>
-        <div class="pa-inner-layout<?php echo esc_attr($dirClass); ?>">
-            <?php if ($effMode === 'left') { echo $sbHtml; } ?>
-            <div class="pa-inner-main">
-                <?php echo $tocRes['content']; ?>
+                <strong><?php echo esc_html(get_the_title($postId)); ?></strong>
+            </nav>
+            <div class="pa-inner-layout<?php echo esc_attr($dirClass); ?>">
+                <?php if ($effMode === 'left') { echo $sbHtml; } ?>
+                <div class="pa-inner-main">
+                    <?php echo $tocRes['content']; ?>
+                </div>
+                <?php if ($effMode === 'right') { echo $sbHtml; } ?>
             </div>
-            <?php if ($effMode === 'right') { echo $sbHtml; } ?>
-        </div>
-        <?php
-        return (string) ob_get_clean();
+            <?php
+            return (string) ob_get_clean();
+        }
     }
 
-    // B. Halaman Dalam (!is_front_page() && is_page()): Sidebar Navigasi Pilar + Opsional Sidebar Dinamis
-    if (!is_page()) {
+    // B. Halaman Dalam (!is_front_page() && is_page()) atau Pos yang tersemat di Sub-Menu Pilar: Sidebar Navigasi Pilar + Opsional Sidebar Dinamis
+    if (!is_page() && !$isPostMenuPillar) {
         return $content;
     }
     $globalPageMode = sanitize_key((string) ($cfg['page_sidebar_mode'] ?? 'auto'));
@@ -3456,32 +3733,20 @@ add_filter('the_content', static function ($content) {
         return $content;
     }
 
-    $items = wp_get_nav_menu_items('Menu Utama SINOVA');
-    if (empty($items) || !is_array($items)) {
-        $locs = get_nav_menu_locations();
-        if (!empty($locs['primary'])) {
-            $items = wp_get_nav_menu_items((int) $locs['primary']);
-        }
+    $activePostType = $isPostMenuPillar ? 'post' : 'page';
+    if ($isPostMenuPillar) {
+        $items = $pillarItems;
+        $match = $pillarMatch;
+    } else {
+        $items         = pa_sinova_get_primary_nav_menu_items();
+        $postAncestors = function_exists('get_post_ancestors') ? (array) get_post_ancestors($postId) : array();
+        $match         = pa_sinova_match_nav_item_for_page($items, $postId, $curPermalink, $siteHomeUrl, $postAncestors, 'page');
     }
 
-    $byId        = array();
-    $children    = array();
-    $currentItem = null;
-    if (is_array($items)) {
-        foreach ($items as $it) {
-            $id = (int) $it->ID;
-            $byId[$id] = $it;
-            $pid = (int) $it->menu_item_parent;
-            if ($pid > 0) {
-                $children[$pid][] = $it;
-            }
-            if ((int) $it->object_id === $postId) {
-                if ($currentItem === null || ($pid > 0 && (int) $currentItem->menu_item_parent === 0)) {
-                    $currentItem = $it;
-                }
-            }
-        }
-    }
+    $byId               = $match['by_id'];
+    $children           = $match['children'];
+    $currentItem        = $match['current_item'];
+    $matchedViaAncestor = !empty($match['matched_via_ancestor']);
 
     $ancestors = array();
     $rootTitle = '';
@@ -3493,27 +3758,50 @@ add_filter('the_content', static function ($content) {
             array_unshift($ancestors, $byId[$walkId]);
             $walkId = (int) $byId[$walkId]->menu_item_parent;
         }
+        if ($matchedViaAncestor) {
+            $ancestors[] = $currentItem;
+        }
         $rootItem = !empty($ancestors) ? $ancestors[0] : $currentItem;
         $rootId   = (int) $rootItem->ID;
         if (!empty($children[$rootId])) {
-            $rootTitle  = (string) $rootItem->title;
-            $siblings   = $children[$rootId];
-            $siteHostSb = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+            $rootTitle     = (string) $rootItem->title;
+            $siblings      = $children[$rootId];
+            $siteHostBare  = (string) preg_replace('/^www\./i', '', strtolower((string) wp_parse_url($siteHomeUrl, PHP_URL_HOST)));
+            $currentItemId = (int) $currentItem->ID;
+            $curUrlNorm    = pa_sinova_normalize_internal_menu_path($curPermalink, $siteHomeUrl);
 
-            $renderSidebarTree = static function (array $nodes) use (&$renderSidebarTree, $children, $postId, $siteHostSb, $ancestors): string {
+            $renderSidebarTree = static function (array $nodes) use (&$renderSidebarTree, $children, $postId, $siteHostBare, $siteHomeUrl, $ancestors, $matchedViaAncestor, $currentItemId, $activePostType, $curUrlNorm): string {
                 $ancIds = array_map(static function ($a): int {
                     return (int) $a->ID;
                 }, $ancestors);
                 $out = '';
                 foreach ($nodes as $node) {
-                    $nid      = (int) $node->ID;
-                    $nodeUrl  = (string) ($node->url ?? '');
-                    $nodeHost = strtolower((string) wp_parse_url($nodeUrl, PHP_URL_HOST));
-                    $isExt    = ($nodeHost !== '' && $siteHostSb !== '' && $nodeHost !== $siteHostSb) || (!empty($node->target) && $node->target === '_blank');
-                    $isCur    = (!$isExt && (int) ($node->object_id ?? 0) === $postId);
-                    $hasKids  = !empty($children[$nid]);
-                    $inTrail  = $isCur || in_array($nid, $ancIds, true);
-                    $cls      = $isCur ? 'is-current' : ($inTrail ? 'is-active-parent' : '');
+                    $nid          = (int) $node->ID;
+                    $nodeUrl      = (string) ($node->url ?? '');
+                    $nodeHostBare = (string) preg_replace('/^www\./i', '', strtolower((string) wp_parse_url($nodeUrl, PHP_URL_HOST)));
+                    $isDiffHost   = ($nodeHostBare !== '' && $siteHostBare !== '' && $nodeHostBare !== $siteHostBare);
+                    $isExt        = $isDiffHost || (!empty($node->target) && $node->target === '_blank');
+                    $nodeType     = (string) ($node->type ?? '');
+                    $nodeObj      = (string) ($node->object ?? '');
+                    $isObjMatch   = ($nodeType === 'post_type' && $nodeObj === $activePostType) || ($activePostType === 'page' && $nodeType === '' && $nodeObj === '');
+                    $isObjCurrent = false;
+                    if (!$matchedViaAncestor && !$isDiffHost && $isObjMatch && (int) ($node->object_id ?? 0) === $postId) {
+                        $nodeUrlTrim = trim($nodeUrl);
+                        if ($nodeUrlTrim === '' || $nodeUrlTrim === '#') {
+                            $isObjCurrent = true;
+                        } else {
+                            $nNorm        = pa_sinova_normalize_internal_menu_path($nodeUrlTrim, $siteHomeUrl);
+                            $isObjCurrent = $nNorm['internal'] && (
+                                ($curUrlNorm['path'] !== '' && $nNorm['path'] === $curUrlNorm['path'])
+                                || ($curUrlNorm['page_id'] > 0 && $nNorm['page_id'] === $curUrlNorm['page_id'])
+                                || ($curUrlNorm['path'] === '' && $nNorm['path'] === '')
+                            );
+                        }
+                    }
+                    $isCur   = (!$matchedViaAncestor && $currentItemId > 0 && $nid === $currentItemId) || $isObjCurrent;
+                    $hasKids = !empty($children[$nid]);
+                    $inTrail = $isCur || in_array($nid, $ancIds, true);
+                    $cls     = $isCur ? 'is-current' : ($inTrail ? 'is-active-parent' : '');
                     $out .= '<li' . ($hasKids ? ' class="has-sub"' : '') . '>';
                     $out .= '<a href="' . esc_url($nodeUrl) . '"' . ($cls !== '' ? ' class="' . esc_attr($cls) . '"' : '') . ($isCur ? ' aria-current="page"' : '') . ($isExt ? ' target="_blank" rel="noopener noreferrer"' : '') . '>'
                         . esc_html((string) $node->title) . ($isExt ? ' ↗' : '') . '</a>';
@@ -6916,6 +7204,9 @@ dialog.pa-peg-dlg::backdrop { background: rgba(2, 44, 34, 0.56); backdrop-filter
 .pa-peg-dlg-body { padding: 20px; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 14px; font-size: 13.5px; }
 .pa-peg-dlg-row { display: flex; align-items: center; gap: 16px; }
 .pa-peg-dlg-avatar { inline-size: 74px; block-size: 74px; aspect-ratio: 1 / 1; border-radius: 16px; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background: linear-gradient(135deg, #022c22, #056e4f); color: #E5C158; font-weight: 900; font-size: 24px; border: 2px solid rgba(201, 162, 39, 0.45); box-shadow: 0 6px 16px rgba(2, 44, 34, 0.16); }
+.pa-peg-dlg-avatar.is-zoomable { cursor: zoom-in; position: relative; transition: transform 0.16s ease, box-shadow 0.16s ease; }
+.pa-peg-dlg-avatar.is-zoomable:hover,
+.pa-peg-dlg-avatar.is-zoomable:focus-visible { transform: scale(1.04); box-shadow: 0 10px 22px rgba(2, 44, 34, 0.28); outline: 2px solid var(--pa-gold, #C9A227); outline-offset: 2px; }
 .pa-peg-dlg-kv { display: grid; grid-template-columns: minmax(115px, 140px) minmax(0, 1fr); gap: 8px 14px; font-size: 13px; border-block-start: 1px solid #e2e8f0; padding-block-start: 14px; margin: 0; }
 .pa-peg-dlg-kv dt { font-weight: 700; color: #475569; }
 .pa-peg-dlg-kv dd { margin: 0; color: #0f172a; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
@@ -11123,7 +11414,7 @@ html[data-pa-theme="dark"] .pa-aco-stop-btn { background: #122018; border-color:
 #pa-kd-lightbox-dlg { padding: 0; border: 0; border-radius: 14px; max-width: min(92vw, 860px); background: #0f172a; color: #ffffff; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55); }
 #pa-kd-lightbox-dlg::backdrop { background: rgba(2, 44, 34, 0.72); backdrop-filter: blur(4px); }
 .pa-kd-lb-body { position: relative; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-#pa-kd-lb-img { max-width: 100%; max-height: 76vh; object-fit: contain; border-radius: 8px; display: block; }
+#pa-kd-lb-img { max-width: min(88vw, 820px); max-height: 78vh; width: auto; height: auto; min-width: min(260px, 72vw); object-fit: contain; border-radius: 8px; display: block; margin-inline: auto; }
 #pa-kd-lb-close { position: absolute; top: 16px; right: 16px; width: 34px; height: 34px; padding: 0 !important; border-radius: 999px; border: 1px solid rgba(255,255,255,0.35); background: rgba(2, 44, 34, 0.85); color: #fff; font-weight: 800; cursor: pointer; }
 
 /* Institutional Voice Reader Pro Bar + Point-to-Read (v3.1.1) */
@@ -11334,13 +11625,24 @@ html:not([data-pa-theme="dark"]).pa-nav-stuck body.pa-nav-style-clean_flat .pa-s
 }
 body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1,
 body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .main-header-menu {
-    justify-content: flex-start !important;
-    gap: 4px !important;
+    justify-content: center !important;
+    max-width: 1180px !important;
+    margin-inline: auto !important;
+    gap: clamp(4px, 0.7vw, 12px) !important;
+}
+body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1.pa-nav-dense,
+body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .main-header-menu.pa-nav-dense {
+    gap: clamp(2px, 0.35vw, 5px) !important;
 }
 @media (min-width: 961px) {
     body.pa-nav-style-clean_flat .pa-shell-menu {
-        justify-content: flex-start;
-        gap: 4px;
+        justify-content: center;
+        max-width: 1180px;
+        margin-inline: auto;
+        gap: clamp(4px, 0.7vw, 12px);
+    }
+    body.pa-nav-style-clean_flat .pa-shell-menu.pa-nav-dense {
+        gap: clamp(2px, 0.35vw, 5px);
     }
     body.pa-nav-style-clean_flat .pa-shell-menu > li > a {
         border-radius: 8px;
@@ -11392,25 +11694,36 @@ html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item.is-mega-open > .menu-link,
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link,
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-ancestor > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-page-ancestor > .menu-link,
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item > .menu-link:hover,
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item.is-mega-open > .menu-link,
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .current-menu-item > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .current-menu-ancestor > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .current-page-ancestor > .menu-link,
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li > a:hover,
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.is-mega-open > a,
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li:focus-within > a,
-html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a {
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-ancestor > a,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-page-ancestor > a {
     background: #f0f7f4 !important;
     color: #056e4f !important;
     border-color: transparent !important;
     box-shadow: none !important;
 }
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link,
-html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a {
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-ancestor > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-page-ancestor > .menu-link,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-ancestor > a,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-menu > li.current-page-ancestor > a {
     font-weight: 700 !important;
 }
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item > .menu-link:hover .ast-header-navigation-arrow,
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item.is-mega-open > .menu-link .ast-header-navigation-arrow,
-html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link .ast-header-navigation-arrow {
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link .ast-header-navigation-arrow,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-ancestor > .menu-link .ast-header-navigation-arrow,
+html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-page-ancestor > .menu-link .ast-header-navigation-arrow {
     color: #056e4f !important;
 }
 html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-mobile-header .menu-toggle {
@@ -11495,19 +11808,29 @@ html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li > a 
 html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item > .menu-link:hover,
 html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .menu-item.is-mega-open > .menu-link,
 html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-ancestor > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-page-ancestor > .menu-link,
 html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item > .menu-link:hover,
 html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .menu-item.is-mega-open > .menu-link,
 html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .current-menu-item > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .current-menu-ancestor > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell.ast-desktop #ast-desktop-header .ast-builder-menu-1 .main-header-menu > .current-page-ancestor > .menu-link,
 html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li > a:hover,
 html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.is-mega-open > a,
-html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a {
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-ancestor > a,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-page-ancestor > a {
     background: rgba(16, 185, 129, 0.16) !important;
     color: #6ee7b7 !important;
     border-color: transparent !important;
     box-shadow: none !important;
 }
 html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link,
-html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a {
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-ancestor > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-page-ancestor > .menu-link,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-item > a,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-menu-ancestor > a,
+html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.current-page-ancestor > a {
     color: #E5C158 !important;
 }
 
@@ -11818,13 +12141,7 @@ add_action('wp_body_open', static function () {
         return;
     }
 
-    $menuItems = wp_get_nav_menu_items('Menu Utama SINOVA');
-    if (empty($menuItems)) {
-        $locs = get_nav_menu_locations();
-        if (!empty($locs['primary'])) {
-            $menuItems = wp_get_nav_menu_items((int) $locs['primary']);
-        }
-    }
+    $menuItems = pa_sinova_get_primary_nav_menu_items();
     $topItems = array();
     $children = array();
     if (is_array($menuItems)) {
@@ -12238,19 +12555,24 @@ if ($rvKeyOpt !== '') :
 ?>
 <script src="<?php echo esc_url($rvSrc); ?>" defer></script>
 <?php endif; ?>
-<?php if (!function_exists('wp_print_speculation_rules') && !pa_sinova_is_adoption_mode() && !is_user_logged_in()) : ?>
+<?php if (!function_exists('wp_print_speculation_rules') && !pa_sinova_is_adoption_mode() && !is_user_logged_in()) :
+    $paSpecAnd = array(
+        array('href_matches' => '/*'),
+        array('not' => array('href_matches' => '/wp-admin/*')),
+        array('not' => array('href_matches' => '/wp-login.php*')),
+        array('not' => array('href_matches' => '/wp-json/*')),
+        array('not' => array('selector_matches' => '[download], [target="_blank"]')),
+    );
+    $paSpecSlug = function_exists('pa_sinova_custom_login_slug') ? pa_sinova_custom_login_slug() : '';
+    if ($paSpecSlug !== '') {
+        $paSpecAnd[] = array('not' => array('href_matches' => '/' . $paSpecSlug . '*'));
+    }
+?>
 <script type="speculationrules">
 <?php echo wp_json_encode(array(
     'prefetch' => array(
         array(
-            'where' => array(
-                'and' => array(
-                    array('href_matches' => '/*'),
-                    array('not' => array('href_matches' => '/wp-admin/*')),
-                    array('not' => array('href_matches' => '/wp-login.php*')),
-                    array('not' => array('selector_matches' => '[download], [target="_blank"]')),
-                ),
-            ),
+            'where' => array('and' => $paSpecAnd),
             'eagerness' => 'conservative',
         ),
     ),
@@ -14279,7 +14601,7 @@ if ($rvKeyOpt !== '') :
             renderCmdItems(menuHits);
         }
         if(!window.fetch) return;
-        fetch(quickUrl + '?q=' + encodeURIComponent(q || ''), { credentials: 'same-origin' })
+        fetch(quickUrl + (quickUrl.indexOf('?') !== -1 ? '&' : '?') + 'q=' + encodeURIComponent(q || ''), { credentials: 'same-origin' })
             .then(function(r){ return r.ok ? r.json() : null; })
             .then(function(d){
                 var apiItems = (d && Array.isArray(d.items)) ? d.items : [];
@@ -14427,10 +14749,31 @@ if ($rvKeyOpt !== '') :
         top.className = 'pa-peg-dlg-row';
         if(info.photo){
             var img = document.createElement('img');
-            img.className = 'pa-peg-dlg-avatar';
+            img.className = 'pa-peg-dlg-avatar is-zoomable';
             img.src = info.photo;
             img.alt = info.name || '';
+            img.tabIndex = 0;
+            img.setAttribute('role', 'button');
+            img.setAttribute('title', 'Klik untuk memperbesar foto');
+            img.setAttribute('aria-label', 'Perbesar foto ' + (info.name || 'pegawai'));
             img.setAttribute('referrerpolicy', 'no-referrer');
+            var openAvatarZoom = function(){
+                var lb = document.getElementById('pa-kd-lightbox-dlg');
+                var lbIm = document.getElementById('pa-kd-lb-img');
+                var lbCp = document.getElementById('pa-kd-lb-cap');
+                if(!lb || !lbIm) return;
+                lbIm.setAttribute('src', safeHref(info.photo_full || info.photo));
+                lbIm.setAttribute('alt', info.name || '');
+                if(lbCp) lbCp.textContent = [info.name || '', info.role || ''].filter(Boolean).join(' — ');
+                if(!lb.open && typeof lb.showModal === 'function') lb.showModal();
+            };
+            img.addEventListener('click', openAvatarZoom);
+            img.addEventListener('keydown', function(ev){
+                if(ev.key === 'Enter' || ev.key === ' '){
+                    ev.preventDefault();
+                    openAvatarZoom();
+                }
+            });
             top.appendChild(img);
         } else {
             var av = document.createElement('span');
@@ -14493,7 +14836,16 @@ if ($rvKeyOpt !== '') :
             });
             dl.appendChild(lDt); dl.appendChild(lDd);
         }
-        bodyEl.appendChild(dl);
+        if(dl.children.length > 0){
+            bodyEl.appendChild(dl);
+        } else {
+            var emptyNote = document.createElement('p');
+            emptyNote.style.margin = '0';
+            emptyNote.style.fontSize = '12.5px';
+            emptyNote.style.opacity = '0.75';
+            emptyNote.textContent = 'Informasi rincian tambahan disembunyikan sesuai kebijakan privasi satuan kerja.';
+            bodyEl.appendChild(emptyNote);
+        }
         pegDlg.showModal();
     }
     if(pegDlg && typeof pegDlg.showModal === 'function'){
@@ -14747,7 +15099,7 @@ if ($rvKeyOpt !== '') :
             loading.textContent = 'Menelusuri perkara "' + q + '"...';
             resBox.replaceChildren(loading);
             if(!paCfg.caseUrl) return;
-            fetch(paCfg.caseUrl + '?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+            fetch(paCfg.caseUrl + (paCfg.caseUrl.indexOf('?') !== -1 ? '&' : '?') + 'q=' + encodeURIComponent(q), { credentials: 'same-origin' })
                 .then(function(r){ return r.ok ? r.json() : null; })
                 .then(function(d){
                     var frag = document.createDocumentFragment();
@@ -15313,7 +15665,7 @@ if ($rvKeyOpt !== '') :
                     lbImg.setAttribute('src', im.getAttribute('src') || '');
                     lbImg.setAttribute('alt', im.getAttribute('alt') || '');
                     if(lbCap) lbCap.textContent = cap ? cap.textContent : '';
-                    if(lbDlg.showModal) lbDlg.showModal();
+                    if(!lbDlg.open && lbDlg.showModal) lbDlg.showModal();
                 });
             });
             if(lbClose) lbClose.addEventListener('click', function(){ lbDlg.close(); });

@@ -975,8 +975,15 @@ function pa_portal_extract_post_thumb(WP_Post $post, string $size = 'medium_larg
     }
     if ($res === '' && preg_match('/<img\b[^>]*\bsrc=["\']([^"\']+)["\']/i', (string) $post->post_content, $m)) {
         $src = html_entity_decode(trim((string) $m[1]), ENT_QUOTES, 'UTF-8');
-        if (strpos($src, '/') === 0 && strpos($src, '//') !== 0) {
+        if (strpos($src, '//') === 0) {
+            $src = 'https:' . $src;
+        } elseif (strpos($src, '/') === 0) {
             $src = home_url($src);
+        } elseif ($src !== '' && !preg_match('#^(?:https?:|data:|javascript:|mailto:|tel:|about:|blob:)#i', $src)) {
+            $rel = ltrim((string) preg_replace('#^(?:\./)+#', '', $src), '/');
+            if ($rel !== '') {
+                $src = home_url('/' . $rel);
+            }
         }
         $clean = esc_url_raw($src, array('http', 'https'));
         if ($clean !== '' && !preg_match('/^(?:javascript|data):/i', $clean)) {
@@ -2148,6 +2155,80 @@ function pa_portal_pegawai_group_config(array $cfg = array()): array {
     );
 }
 
+function pa_portal_pegawai_field_catalog(): array {
+    return array(
+        'nip'   => array('label' => 'NIP', 'scope' => 'Kartu, Pencarian & Modal'),
+        'ttl'   => array('label' => 'Tempat & Tanggal Lahir', 'scope' => 'Modal Profil'),
+        'gol'   => array('label' => 'Pangkat / Golongan', 'scope' => 'Kartu & Modal'),
+        'tmt'   => array('label' => 'TMT Jabatan', 'scope' => 'Kartu & Modal'),
+        'edu'   => array('label' => 'Pendidikan Terakhir', 'scope' => 'Kartu & Modal'),
+        'lhkpn' => array('label' => 'Kepatuhan LHKPN', 'scope' => 'Kartu & Modal'),
+        'r_edu' => array('label' => 'Riwayat Pendidikan', 'scope' => 'Modal Profil'),
+        'r_jab' => array('label' => 'Riwayat Jabatan', 'scope' => 'Modal Profil'),
+    );
+}
+
+function pa_portal_pegawai_field_visibility_config(array $cfg = array()): array {
+    if (empty($cfg) && function_exists('pa_sinova_get_settings')) {
+        $cfg = pa_sinova_get_settings();
+    }
+    $catalog = pa_portal_pegawai_field_catalog();
+    $rawHide = $cfg['pegawai_hidden_fields'] ?? '';
+    $hideArr = is_array($rawHide) ? $rawHide : explode(',', (string) $rawHide);
+
+    $hiddenMap = array();
+    foreach ($hideArr as $hItem) {
+        $hk = sanitize_key((string) $hItem);
+        if ($hk !== '' && isset($catalog[$hk])) {
+            $hiddenMap[$hk] = true;
+        }
+    }
+
+    $hidden     = array();
+    $visible    = array();
+    $visibleMap = array();
+    foreach (array_keys($catalog) as $fk) {
+        if (isset($hiddenMap[$fk])) {
+            $hidden[] = $fk;
+        } else {
+            $visible[]       = $fk;
+            $visibleMap[$fk] = true;
+        }
+    }
+
+    return array(
+        'catalog'     => $catalog,
+        'hidden'      => $hidden,
+        'hidden_map'  => array_flip($hidden),
+        'visible'     => $visible,
+        'visible_map' => $visibleMap,
+    );
+}
+
+function pa_portal_pegawai_filter_public_detail(array $detail, array $fieldCfg = array()): array {
+    if (empty($fieldCfg)) {
+        $fieldCfg = pa_portal_pegawai_field_visibility_config();
+    }
+    $vis = isset($fieldCfg['visible_map']) && is_array($fieldCfg['visible_map']) ? $fieldCfg['visible_map'] : array();
+    foreach (array('nip', 'gol', 'tmt', 'edu', 'r_edu', 'r_jab') as $strKey) {
+        if (empty($vis[$strKey]) && array_key_exists($strKey, $detail)) {
+            $detail[$strKey] = '';
+        }
+    }
+    if (empty($vis['ttl'])) {
+        if (array_key_exists('tempat_lahir', $detail)) {
+            $detail['tempat_lahir'] = '';
+        }
+        if (array_key_exists('tgl_lahir', $detail)) {
+            $detail['tgl_lahir'] = '';
+        }
+    }
+    if (empty($vis['lhkpn']) && array_key_exists('lhkpn', $detail)) {
+        $detail['lhkpn'] = array();
+    }
+    return $detail;
+}
+
 function pa_portal_simtepa_infer_group(string $jabatan, string $rawGroup = '', string $urlHint = ''): string {
     $isFungsionalJabatan = '/pranata\s+komputer|arsiparis|pranata\s+keuangan|analis\s+pengelolaan\s+keuangan|analis\s+sdm|perencana|pustakawan|auditor|analis\s+kebijakan|analis\s+hukum|pengelola\s+pengadaan|penata\s+kelola\s+sistem|fungsional/i';
 
@@ -3006,6 +3087,8 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
     }
     $rows        = pa_portal_get_records('pegawai', 250);
     $gCfg        = pa_portal_pegawai_group_config();
+    $fCfg        = pa_portal_pegawai_field_visibility_config();
+    $fVis        = $fCfg['visible_map'];
     $canonGroups = $gCfg['canonical'];
     $visMap      = $gCfg['visible_map'];
     $grpLabels   = $gCfg['labels'];
@@ -3058,7 +3141,15 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
                 <?php endforeach; ?>
             </div>
             <div class="pa-peg-tools-right">
-                <input type="search" id="pa-pegawai-search" class="pa-ops-search pa-peg-search" aria-label="Cari nama, jabatan, NIP, atau pangkat pegawai" placeholder="Cari nama, jabatan, atau NIP...">
+                <?php
+                $searchPlaceholder = !empty($fVis['nip'])
+                    ? 'Cari nama, jabatan, atau NIP...'
+                    : (!empty($fVis['gol']) ? 'Cari nama, jabatan, atau pangkat...' : 'Cari nama atau jabatan pegawai...');
+                $searchAriaLabel = !empty($fVis['nip'])
+                    ? 'Cari nama, jabatan, NIP, atau pangkat pegawai'
+                    : (!empty($fVis['gol']) ? 'Cari nama, jabatan, atau pangkat pegawai' : 'Cari nama atau jabatan pegawai');
+                ?>
+                <input type="search" id="pa-pegawai-search" class="pa-ops-search pa-peg-search" aria-label="<?php echo esc_attr($searchAriaLabel); ?>" placeholder="<?php echo esc_attr($searchPlaceholder); ?>">
                 <?php if ($hasSimtepa) : ?>
                     <span class="pa-ops-badge pa-peg-sync-badge">Tersinkron SIMTEPA</span>
                 <?php endif; ?>
@@ -3076,8 +3167,9 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
                 $group     = (string) ($r['_canon_group'] ?? 'Aparatur');
                 $dispGroup = (string) ($r['_disp_group'] ?? $group);
                 $grpSlug   = sanitize_key($group);
-                $words     = preg_split('/\s+/', trim((string) preg_replace('/^(?:Prof\.|Dr\.|Dra\.|Drs\.|H\.|Hj\.|Ir\.|K\.H\.)\s*/i', '', $name)));
-                $initials  = strtoupper(substr((string) ($words[0] ?? 'P'), 0, 1) . substr((string) ($words[1] ?? ''), 0, 1));
+                $initials  = function_exists('pa_sinova_build_pegawai_initials')
+                    ? pa_sinova_build_pegawai_initials($name)
+                    : strtoupper(substr((string) (($words = preg_split('/\s+/', trim((string) preg_replace('/^(?:(?:Prof\.|Dr\.|Dra\.|Drs\.|H\.|Hj\.|Ir\.|K\.H\.|K\.M\.)\s*)+/iu', '', $name))))[0] ?? 'P'), 0, 1) . substr((string) ($words[1] ?? ''), 0, 1));
                 $photoLocal = esc_url_raw((string) ($meta['photo_local'] ?? ''), array('http', 'https'));
                 $photoRaw   = esc_url_raw((string) ($meta['photo'] ?? ''), array('http', 'https'));
                 $photoSrc   = $photoRaw !== '' ? $photoRaw : esc_url_raw((string) ($meta['photo_remote'] ?? ''), array('http', 'https'));
@@ -3088,10 +3180,11 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
                 } else {
                     $photo = $photoSrc;
                 }
-                $nip       = trim((string) ($meta['nip'] ?? ''));
-                $gol       = trim((string) ($meta['gol'] ?? ''));
-                $edu       = trim((string) ($meta['edu'] ?? ''));
-                $tmt       = trim((string) ($meta['tmt'] ?? ''));
+                $photoFull = $photoSrc !== '' ? $photoSrc : $photo;
+                $nip       = !empty($fVis['nip']) ? trim((string) ($meta['nip'] ?? '')) : '';
+                $gol       = !empty($fVis['gol']) ? trim((string) ($meta['gol'] ?? '')) : '';
+                $edu       = !empty($fVis['edu']) ? trim((string) ($meta['edu'] ?? '')) : '';
+                $tmt       = !empty($fVis['tmt']) ? trim((string) ($meta['tmt'] ?? '')) : '';
                 $searchHay = strtolower($name . ' ' . $role . ' ' . $group . ' ' . $dispGroup . ' ' . $nip . ' ' . $gol . ' ' . $edu);
             ?>
                 <article class="pa-pegawai-card" data-group="<?php echo esc_attr($group); ?>" data-grp-key="<?php echo esc_attr($grpSlug); ?>" data-search="<?php echo esc_attr($searchHay); ?>">
@@ -3109,7 +3202,7 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
                             <p class="pa-pegawai-role"><?php echo esc_html($role ?: 'Aparatur Pengadilan'); ?></p>
                         </div>
                     </header>
-                    <?php $lhkpnArr = is_array($meta['lhkpn'] ?? null) ? $meta['lhkpn'] : array(); ?>
+                    <?php $lhkpnArr = (!empty($fVis['lhkpn']) && is_array($meta['lhkpn'] ?? null)) ? $meta['lhkpn'] : array(); ?>
                     <dl class="pa-peg-meta">
                         <?php if ($nip !== '') : ?>
                             <div class="pa-peg-meta-row"><dt>NIP</dt><dd class="pa-peg-nip"><?php echo esc_html($nip); ?></dd></div>
@@ -3126,16 +3219,18 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
                         <?php if (!empty($lhkpnArr)) : ?>
                             <div class="pa-peg-meta-row"><dt>Kepatuhan LHKPN</dt><dd><span class="pa-peg-lhkpn-pill">Terlapor (<?php echo count($lhkpnArr); ?> berkas)</span></dd></div>
                         <?php endif; ?>
-                        <?php if ($nip === '' && $gol === '' && $edu === '' && $tmt === '') : ?>
+                        <?php if ($nip === '' && $gol === '' && $edu === '' && $tmt === '' && empty($lhkpnArr)) : ?>
                             <div class="pa-peg-meta-row"><dt>Unit Kerja</dt><dd><?php echo esc_html($dispGroup); ?></dd></div>
                         <?php endif; ?>
                     </dl>
                     <footer class="pa-peg-foot">
-                        <button type="button" class="pa-peg-detail-btn" data-peg-detail="<?php echo esc_attr(wp_json_encode(array(
+                        <?php
+                        $detailPayload = pa_portal_pegawai_filter_public_detail(array(
                             'name'         => $name,
                             'role'         => $role,
                             'group'        => $dispGroup,
                             'photo'        => $photo,
+                            'photo_full'   => $photoFull,
                             'init'         => $initials ?: 'PA',
                             'nip'          => $nip,
                             'gol'          => $gol,
@@ -3147,19 +3242,29 @@ add_shortcode('pa_pegawai_grid', static function ($atts = array()) {
                             'lhkpn'        => $lhkpnArr,
                             'r_edu'        => (string) ($meta['riwayat_pendidikan'] ?? ''),
                             'r_jab'        => (string) ($meta['riwayat_jabatan'] ?? ''),
-                        )) ?: '{}'); ?>">Lihat Profil &amp; Riwayat<span class="screen-reader-text"> <?php echo esc_html($name); ?></span> <span aria-hidden="true">→</span></button>
+                        ), $fCfg);
+                        ?>
+                        <button type="button" class="pa-peg-detail-btn" data-peg-detail="<?php echo esc_attr(wp_json_encode($detailPayload) ?: '{}'); ?>">Lihat Profil &amp; Riwayat<span class="screen-reader-text"> <?php echo esc_html($name); ?></span> <span aria-hidden="true">→</span></button>
                     </footer>
                 </article>
             <?php endforeach; ?>
         </div>
         <p id="pa-pegawai-empty" class="pa-peg-empty" hidden>Tidak ada profil pejabat atau pegawai yang sesuai dengan filter atau pencarian Anda.</p>
-        <dialog id="pa-pegawai-dlg" class="pa-peg-dlg" closedby="any" aria-labelledby="pa-peg-dlg-name">
-            <div class="pa-peg-dlg-head">
-                <h1 id="pa-peg-dlg-name">Profil Pejabat / Pegawai</h1>
-                <form method="dialog"><button type="submit" class="pa-peg-dlg-close" aria-label="Tutup profil">✕</button></form>
-            </div>
-            <div class="pa-peg-dlg-body" id="pa-peg-dlg-body"></div>
-        </dialog>
+        <?php
+        if (function_exists('pa_sinova_maybe_render_pegawai_dialog_once')) {
+            echo pa_sinova_maybe_render_pegawai_dialog_once();
+        } else {
+            ?>
+            <dialog id="pa-pegawai-dlg" class="pa-peg-dlg" closedby="any" aria-labelledby="pa-peg-dlg-name">
+                <div class="pa-peg-dlg-head">
+                    <h1 id="pa-peg-dlg-name">Profil Pejabat / Pegawai</h1>
+                    <form method="dialog"><button type="submit" class="pa-peg-dlg-close" aria-label="Tutup profil">✕</button></form>
+                </div>
+                <div class="pa-peg-dlg-body" id="pa-peg-dlg-body"></div>
+            </dialog>
+            <?php
+        }
+        ?>
     </div>
     <?php
     return (string) ob_get_clean();

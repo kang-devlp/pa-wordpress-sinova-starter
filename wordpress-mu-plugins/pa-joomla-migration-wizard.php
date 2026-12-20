@@ -123,6 +123,29 @@ if (!function_exists('pa_sinova_joomla_is_news_title')) {
     }
 }
 
+if (!function_exists('pa_sinova_joomla_is_uncategorized_only')) {
+    function pa_sinova_joomla_is_uncategorized_only(array $catIds): bool {
+        if (empty($catIds)) {
+            return true;
+        }
+        $uncatSlugs = array('uncategorized', 'uncategorised', 'tak-berkategori');
+        foreach ($catIds as $cid) {
+            $idInt = (int) $cid;
+            if ($idInt === 1) {
+                continue;
+            }
+            if (function_exists('get_term')) {
+                $t = get_term($idInt, 'category');
+                if ($t && !is_wp_error($t) && in_array(strtolower((string) ($t->slug ?? '')), $uncatSlugs, true)) {
+                    continue;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+}
+
 if (!function_exists('pa_sinova_joomla_scan')) {
     function pa_sinova_joomla_scan(): array {
         $catDefs = pa_sinova_joomla_category_defs();
@@ -155,7 +178,7 @@ if (!function_exists('pa_sinova_joomla_scan')) {
             $len = strlen(trim($content));
             $cats = wp_get_post_categories($pid);
 
-            if ($cats === array(1) || in_array(1, $cats, true)) {
+            if (pa_sinova_joomla_is_uncategorized_only((array) $cats)) {
                 $uncatPosts[] = $p;
             }
 
@@ -487,10 +510,13 @@ if (!function_exists('pa_sinova_joomla_apply')) {
                 'post_type'      => 'post',
                 'post_status'    => 'publish',
                 'posts_per_page' => -1,
-                'category'       => 1,
             ));
             foreach ($pubPosts as $pp) {
-                $pid = (int) $pp->ID;
+                $pid  = (int) $pp->ID;
+                $cats = wp_get_post_categories($pid);
+                if (!pa_sinova_joomla_is_uncategorized_only((array) $cats)) {
+                    continue;
+                }
                 $targetSlug = pa_sinova_joomla_classify_title((string) $pp->post_title);
                 $tid = (int) ($catIds[$targetSlug] ?? ($catIds['berita'] ?? 1));
                 if ($tid > 1) {

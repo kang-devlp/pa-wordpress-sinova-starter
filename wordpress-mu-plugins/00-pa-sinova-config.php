@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.3.0
+ * Version: 3.3.1
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.0');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261216-1');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.1');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261221-1');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -558,6 +558,7 @@ function pa_sinova_get_settings(): array {
         'pegawai_ppnpn_label'      => 'PPNPN',
         'pegawai_visible_groups'   => 'Pimpinan,Hakim,Kepaniteraan,Kesekretariatan,Fungsional,Pelaksana,PPNPN',
         'pegawai_hide_empty_groups' => '1',
+        'pegawai_hidden_fields'    => '',
         'ecourt_url'               => 'https://ecourt.mahkamahagung.go.id/',
         'direktori_url'            => 'https://putusan3.mahkamahagung.go.id/',
         'dirput_rss_url'           => '',
@@ -1239,7 +1240,15 @@ function pa_starter_is_https_request(): bool {
         return true;
     }
     $xfp = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
-    return strpos($xfp, 'https') === 0;
+    if (strpos($xfp, 'https') === 0) {
+        return true;
+    }
+    $xfSsl = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_SSL'] ?? ''));
+    if ($xfSsl === 'on' || $xfSsl === '1') {
+        return true;
+    }
+    $cfVisitor = strtolower((string) ($_SERVER['HTTP_CF_VISITOR'] ?? ''));
+    return ($cfVisitor !== '' && strpos($cfVisitor, '"https"') !== false);
 }
 
 function pa_starter_csp_nonce(): string {
@@ -3908,9 +3917,9 @@ function pa_sinova_theme_presets_catalog(): array {
         'sirius' => array(
             'key'    => 'sirius',
             'label'  => 'Opsi D · Sirius',
-            'sub'    => 'Putih Bersih & Rata Kiri',
+            'sub'    => 'Putih Bersih & Presisi Tengah',
             'badge'  => 'BARU v3.2',
-            'tip'    => 'Desain bersih super ringan: Header atas putih + bar menu putih rata kiri tanpa kapsul (otomatis gelap saat Dark Mode), 8 kartu layanan dwi-warna termasuk EAC & SIWAS, feed Jadwal Sidang beranimasi halus, dan panel Statistik Perkara modern.',
+            'tip'    => 'Desain bersih super ringan: Header atas putih + bar menu putih tersusun simetris di tengah tanpa kapsul (otomatis gelap saat Dark Mode), 8 kartu layanan dwi-warna termasuk EAC & SIWAS, feed Jadwal Sidang beranimasi halus, dan panel Statistik Perkara modern.',
             'visual' => array(
                 'navbar_style'        => 'clean_flat',
                 'header_top_style'    => 'white_auto_dark',

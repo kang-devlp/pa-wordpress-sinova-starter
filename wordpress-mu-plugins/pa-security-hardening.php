@@ -1062,6 +1062,7 @@ function pa_starter_redirect_fallback_html(string $url): string {
         : ('"' . addslashes($safeUrl) . '"');
     $escUrl  = esc_url($safeUrl);
     $attrUrl = esc_attr($safeUrl);
+    $nonceAttr = function_exists('pa_starter_csp_nonce') ? ' nonce="' . esc_attr((string) pa_starter_csp_nonce()) . '"' : '';
     return "<!DOCTYPE html>\n<html lang=\"id\">\n<head>\n"
         . "<meta charset=\"utf-8\">\n"
         . "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
@@ -1072,7 +1073,7 @@ function pa_starter_redirect_fallback_html(string $url): string {
         . "</head>\n<body>\n"
         . "<main class=\"box\"><h1>Mengalihkan Halaman…</h1><p>Jika halaman tidak berpindah otomatis dalam 2 detik, klik tombol di bawah ini.</p>"
         . "<a class=\"btn\" href=\"" . $escUrl . "\">Lanjutkan →</a></main>\n"
-        . "<script>window.location.replace(" . $jsUrl . ");</script>\n"
+        . "<script" . $nonceAttr . ">window.location.replace(" . $jsUrl . ");</script>\n"
         . "</body>\n</html>\n";
 }
 

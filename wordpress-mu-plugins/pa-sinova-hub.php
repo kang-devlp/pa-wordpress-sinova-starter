@@ -1748,7 +1748,8 @@ function pa_sinova_hub_emit_assets(): string {
                     var q = (inp.value || '').trim().toLowerCase();
                     rows.forEach(function(r){
                         var hay = (r.getAttribute('data-exp-text') || r.textContent || '').toLowerCase();
-                        r.hidden = (q !== '' && hay.indexOf(q) === -1);
+                        r.dataset.qHide = (q !== '' && hay.indexOf(q) === -1) ? '1' : '0';
+                        r.hidden = (r.dataset.qHide === '1' || r.dataset.yrHide === '1');
                     });
                 });
             });
@@ -1788,7 +1789,8 @@ function pa_sinova_hub_emit_assets(): string {
                     var yrLbl = (y === 'all') ? 'Semua Tahun' : y;
                     root.querySelectorAll('[data-zi-yr-lbl]').forEach(function(el){ el.textContent = yrLbl; });
                     root.querySelectorAll('.pa-exp-row[data-exp-year]').forEach(function(r){
-                        r.style.display = (y === 'all' || r.getAttribute('data-exp-year') === y) ? '' : 'none';
+                        r.dataset.yrHide = (y === 'all' || r.getAttribute('data-exp-year') === y) ? '0' : '1';
+                        r.hidden = (r.dataset.qHide === '1' || r.dataset.yrHide === '1');
                     });
                 }
                 if(yrSel){
@@ -2695,7 +2697,7 @@ function pa_sinova_full_audit_report(): array {
     $p2Pct = round(($p2Pass / count($p2Checks)) * 100, 1);
 
     // --- PILAR 3 (Bobot 20%): Performa, Keamanan, & Infrastruktur IT (Chrome Modern Web) ---
-    $isHttps     = pa_starter_is_https_request();
+    $isHttps     = pa_starter_is_https_request() || (PHP_SAPI === 'cli' && stripos($homeUrl, 'https://') === 0);
     $isGoId      = (bool) preg_match('/\.go\.id$/i', $host);
     $phpOk       = version_compare(PHP_VERSION, '8.1.0', '>=');
     $phpDetail   = version_compare(PHP_VERSION, '8.3.0', '>=')

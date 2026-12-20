@@ -1669,12 +1669,52 @@ function pa_sinova_render_admin_page(): void {
             $curCfg['pegawai_ppnpn_label']       = $ppnpnLbl;
             $curCfg['pegawai_visible_groups']    = implode(',', $visOut);
             $curCfg['pegawai_hide_empty_groups'] = $hideEmpty;
+            $hiddenNotice                        = '';
+            if (!empty($_POST['pegawai_fields_submitted'])) {
+                $fieldCatalog = function_exists('pa_portal_pegawai_field_catalog')
+                    ? pa_portal_pegawai_field_catalog()
+                    : array(
+                        'nip'   => array('label' => 'NIP'),
+                        'ttl'   => array('label' => 'Tempat & Tanggal Lahir'),
+                        'gol'   => array('label' => 'Pangkat / Golongan'),
+                        'tmt'   => array('label' => 'TMT Jabatan'),
+                        'edu'   => array('label' => 'Pendidikan Terakhir'),
+                        'lhkpn' => array('label' => 'Kepatuhan LHKPN'),
+                        'r_edu' => array('label' => 'Riwayat Pendidikan'),
+                        'r_jab' => array('label' => 'Riwayat Jabatan'),
+                    );
+                $visFldIn  = isset($_POST['pegawai_visible_fields']) && is_array($_POST['pegawai_visible_fields'])
+                    ? wp_unslash((array) $_POST['pegawai_visible_fields'])
+                    : array();
+                $visFldMap = array();
+                foreach ($visFldIn as $vf) {
+                    $vfKey = sanitize_key((string) $vf);
+                    if ($vfKey !== '' && isset($fieldCatalog[$vfKey])) {
+                        $visFldMap[$vfKey] = true;
+                    }
+                }
+                $hiddenOut    = array();
+                $hiddenLabels = array();
+                foreach ($fieldCatalog as $fk => $fMeta) {
+                    if (!isset($visFldMap[$fk])) {
+                        $hiddenOut[]    = $fk;
+                        $hiddenLabels[] = (string) ($fMeta['label'] ?? strtoupper($fk));
+                    }
+                }
+                $curCfg['pegawai_hidden_fields'] = implode(',', $hiddenOut);
+                $hiddenNotice = !empty($hiddenLabels)
+                    ? (', disembunyikan: ' . implode(', ', $hiddenLabels))
+                    : ', semua bagian profil tampil';
+            }
             update_option('pa_sinova_starter_settings', $curCfg, false);
             $GLOBALS['pa_sinova_settings_memo'] = null;
             if (function_exists('pa_sinova_purge_html_cache_files')) {
                 pa_sinova_purge_html_cache_files();
             }
-            $notice = 'Tampilan kelompok Profil Pegawai berhasil disimpan (Label PPNPN: "' . $ppnpnLbl . '", ' . count($visOut) . ' kelompok aktif)' . $warnVis . '.';
+            if (function_exists('pa_home_page_cache_mark_stale')) {
+                pa_home_page_cache_mark_stale();
+            }
+            $notice = 'Tampilan kelompok Profil Pegawai berhasil disimpan (Label PPNPN: "' . $ppnpnLbl . '", ' . count($visOut) . ' kelompok aktif' . $hiddenNotice . ')' . $warnVis . '.';
         } elseif ($action === 'save_yurisdiksi_map' && in_array('data', $allowedTabs, true)) {
             $activeTab  = 'data';
             $curCfg     = pa_sinova_get_settings();
@@ -6403,15 +6443,31 @@ function pa_sinova_render_admin_page(): void {
                                 'hide_empty'  => true,
                                 'ppnpn_label' => 'PPNPN',
                             );
+                        $pegFieldCfg = function_exists('pa_portal_pegawai_field_visibility_config')
+                            ? pa_portal_pegawai_field_visibility_config($cfg)
+                            : array(
+                                'catalog'     => array(
+                                    'nip'   => array('label' => 'NIP', 'scope' => 'Kartu, Pencarian & Modal'),
+                                    'ttl'   => array('label' => 'Tempat & Tanggal Lahir', 'scope' => 'Modal Profil'),
+                                    'gol'   => array('label' => 'Pangkat / Golongan', 'scope' => 'Kartu & Modal'),
+                                    'tmt'   => array('label' => 'TMT Jabatan', 'scope' => 'Kartu & Modal'),
+                                    'edu'   => array('label' => 'Pendidikan Terakhir', 'scope' => 'Kartu & Modal'),
+                                    'lhkpn' => array('label' => 'Kepatuhan LHKPN', 'scope' => 'Kartu & Modal'),
+                                    'r_edu' => array('label' => 'Riwayat Pendidikan', 'scope' => 'Modal Profil'),
+                                    'r_jab' => array('label' => 'Riwayat Jabatan', 'scope' => 'Modal Profil'),
+                                ),
+                                'visible_map' => array('nip' => true, 'ttl' => true, 'gol' => true, 'tmt' => true, 'edu' => true, 'lhkpn' => true, 'r_edu' => true, 'r_jab' => true),
+                            );
                         ?>
                         <div style="border-top:1px dashed #cbd5e1;padding-top:14px;margin-top:14px;">
                             <div style="font-weight:700;font-size:13px;color:#056e4f;margin-bottom:6px;">
-                                Tampilan Kelompok Profil Pegawai (Label &amp; Tampil/Sembunyikan)
-                                <?php echo pa_sinova_info_tip('Atur penamaan kelompok PPNPN (misal diganti Outsourcing) serta pilih kelompok jabatan apa saja yang ditampilkan atau disembunyikan pada halaman Profil Pejabat & Pegawai.', 'Info Tampilan Kelompok Pegawai'); ?>
+                                Tampilan Kelompok &amp; Informasi Profil Pegawai (Label &amp; Tampil/Sembunyikan)
+                                <?php echo pa_sinova_info_tip('Atur penamaan kelompok PPNPN (misal diganti Outsourcing), kelompok jabatan yang ditampilkan, serta privasi bagian data SIMTEPA (misal sembunyikan NIP atau Tempat & Tanggal Lahir dari halaman publik).', 'Info Tampilan & Privasi Profil Pegawai'); ?>
                             </div>
                             <form method="post" action="<?php echo esc_url($dataViewUrl); ?>">
                                 <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                                 <input type="hidden" name="pa_sinova_action" value="save_pegawai_display_settings">
+                                <input type="hidden" name="pegawai_fields_submitted" value="1">
                                 <table class="form-table" style="margin:0 0 10px;">
                                     <tr>
                                         <th style="padding:6px 0;width:155px;">Label Kelompok PPNPN <?php echo pa_sinova_info_tip('Mengubah teks tab filter & lencana kelompok PPNPN (mis. Outsourcing / Tenaga Pendukung) pada halaman publik /profil-pegawai/.', 'Info Label PPNPN'); ?></th>
@@ -6444,8 +6500,34 @@ function pa_sinova_render_admin_page(): void {
                                             </label>
                                         </td>
                                     </tr>
+                                    <tr>
+                                        <th style="padding:6px 0;vertical-align:top;">
+                                            Bagian Profil Ditampilkan (Privasi)
+                                            <?php echo pa_sinova_info_tip('Hapus centang pada bagian tertentu (mis. NIP atau Tempat & Tanggal Lahir) untuk menyembunyikannya dari kartu pegawai, pencarian publik, dan modal profil (termasuk Coverflow Pimpinan) tanpa menghapus data hasil sinkronisasi SIMTEPA.', 'Info Privasi Data SIMTEPA'); ?>
+                                        </th>
+                                        <td style="padding:6px 0;">
+                                            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+                                                <?php foreach ($pegFieldCfg['catalog'] as $fk => $fMeta) :
+                                                    $fChecked = isset($pegFieldCfg['visible_map'][$fk]);
+                                                ?>
+                                                    <label style="display:flex;align-items:flex-start;gap:6px;font-size:12px;color:#0f172a;cursor:pointer;">
+                                                        <input type="checkbox" class="pa-peg-field-cb" name="pegawai_visible_fields[]" value="<?php echo esc_attr($fk); ?>" <?php checked($fChecked); ?> style="margin-top:2px;">
+                                                        <span>
+                                                            <strong style="font-weight:600;"><?php echo esc_html((string) ($fMeta['label'] ?? $fk)); ?></strong>
+                                                            <span style="display:block;font-size:10.5px;color:#64748b;"><?php echo esc_html((string) ($fMeta['scope'] ?? '')); ?></span>
+                                                        </span>
+                                                    </label>
+                                                <?php endforeach; ?>
+                                            </div>
+                                            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center;">
+                                                <button type="button" class="button pa-btn-lite pa-peg-fld-pre" data-hide="nip,ttl">🔒 Sembunyikan Data Pribadi (NIP &amp; TTL)</button>
+                                                <button type="button" class="button pa-btn-lite pa-peg-fld-pre" data-hide="">👁 Tampilkan Semua</button>
+                                            </div>
+                                            <p class="description" style="margin:6px 0 0;font-size:11.5px;color:#475569;">Sinkronisasi SIMTEPA tetap menyimpan data lengkap di database internal; kolom yang tidak dicentang tidak dicetak ke HTML publik.</p>
+                                        </td>
+                                    </tr>
                                 </table>
-                                <button type="submit" class="button button-primary">Simpan Tampilan Kelompok Pegawai</button>
+                                <button type="submit" class="button button-primary">Simpan Tampilan &amp; Privasi Pegawai</button>
                             </form>
                         </div>
 
@@ -6495,6 +6577,19 @@ function pa_sinova_render_admin_page(): void {
                                             lblInp.value = b.getAttribute('data-val') || 'PPNPN';
                                             syncVisLbl();
                                         }
+                                    });
+                                });
+                                document.querySelectorAll('.pa-peg-fld-pre').forEach(function(b){
+                                    b.addEventListener('click', function(){
+                                        var hideStr = b.getAttribute('data-hide') || '';
+                                        var hideSet = {};
+                                        hideStr.split(',').forEach(function(k){
+                                            k = k.trim();
+                                            if (k) hideSet[k] = true;
+                                        });
+                                        document.querySelectorAll('.pa-peg-field-cb').forEach(function(cb){
+                                            cb.checked = !hideSet[cb.value];
+                                        });
                                     });
                                 });
                             })();

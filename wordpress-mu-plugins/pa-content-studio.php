@@ -172,6 +172,7 @@ add_action('wp_head', static function () {
         <style id="pa-sinova-content-studio-css">
             .pa-cs-content{font-size:15.5px;line-height:1.78;color:#1e293b}
             .pa-cs-content img{max-width:100%;height:auto;border-radius:10px;box-shadow:0 6px 20px -10px rgba(2,44,34,.25);cursor:zoom-in;transition:transform .2s ease}
+            .pa-cs-content a[href] img,.pa-cs-content dialog img:not(.is-zoomable),.pa-cs-content button img{cursor:pointer}
             .pa-cs-content img:hover{transform:translateY(-1px)}
             .pa-cs-meta-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 18px;padding:10px 14px;background:#f4f8f6;border:1px solid #d7e7e0;border-left:4px solid #056e4f;border-radius:8px;font-size:12.5px;color:#334155}
             .pa-cs-cat-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:#056e4f;color:#fff !important;font-weight:700;font-size:11.5px;text-decoration:none !important}
@@ -340,11 +341,12 @@ add_action('wp_footer', static function () {
         return;
     }
     $useLightbox = (($cs['image_lightbox'] ?? '1') === '1');
+    $csNonceAttr = function_exists('pa_starter_csp_nonce') ? ' nonce="' . esc_attr((string) pa_starter_csp_nonce()) . '"' : '';
     ?>
     <?php if ($useLightbox) : ?>
         <div class="pa-cs-lightbox" id="pa-cs-lightbox" role="dialog" aria-modal="true" aria-label="Pratinjau Gambar"><img src="" alt=""></div>
     <?php endif; ?>
-    <script id="pa-sinova-content-studio-js">
+    <script id="pa-sinova-content-studio-js"<?php echo $csNonceAttr; ?>>
     (function(){
         document.querySelectorAll('.pa-cs-copy-btn').forEach(function(btn){
             btn.addEventListener('click', function(){
@@ -359,19 +361,35 @@ add_action('wp_footer', static function () {
             });
         });
         <?php if ($useLightbox) : ?>
+        var lbDlg = document.getElementById('pa-kd-lightbox-dlg');
+        var lbDlgImg = document.getElementById('pa-kd-lb-img');
+        var lbDlgCap = document.getElementById('pa-kd-lb-cap');
         var lb = document.getElementById('pa-cs-lightbox');
-        if (lb) {
-            var lbImg = lb.querySelector('img');
-            document.querySelectorAll('.pa-cs-content img').forEach(function(img){
-                if (img.closest('a[href]')) return;
-                img.addEventListener('click', function(){
-                    lbImg.src = img.currentSrc || img.src;
-                    lbImg.alt = img.alt || '';
-                    lb.classList.add('is-open');
+        var lbImg = lb ? lb.querySelector('img') : null;
+        if (lbDlg && lbDlgImg || (lb && lbImg)) {
+            document.querySelectorAll('.pa-cs-content').forEach(function(wrap){
+                wrap.addEventListener('click', function(e){
+                    var img = e.target && e.target.closest ? e.target.closest('img') : null;
+                    if (!img || !wrap.contains(img)) return;
+                    if (img.closest('a[href], dialog, button')) return;
+                    var src = img.currentSrc || img.src || '';
+                    if (!src) return;
+                    if (lbDlg && lbDlgImg && typeof lbDlg.showModal === 'function') {
+                        lbDlgImg.setAttribute('src', src);
+                        lbDlgImg.setAttribute('alt', img.alt || '');
+                        if (lbDlgCap) lbDlgCap.textContent = img.alt || '';
+                        if (!lbDlg.open) lbDlg.showModal();
+                    } else if (lb && lbImg) {
+                        lbImg.src = src;
+                        lbImg.alt = img.alt || '';
+                        lb.classList.add('is-open');
+                    }
                 });
             });
-            lb.addEventListener('click', function(){ lb.classList.remove('is-open'); });
-            document.addEventListener('keydown', function(e){ if (e.key === 'Escape') lb.classList.remove('is-open'); });
+            if (lb) {
+                lb.addEventListener('click', function(){ lb.classList.remove('is-open'); });
+                document.addEventListener('keydown', function(e){ if (e.key === 'Escape') lb.classList.remove('is-open'); });
+            }
         }
         <?php endif; ?>
     })();
