@@ -96,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.3.1', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.3.2', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.3.1'));
-        $this->assertSame('v3.3.1 — Canopus', pa_sinova_format_version_label('3.3.1'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.3.2'));
+        $this->assertSame('v3.3.2 — Canopus', pa_sinova_format_version_label('3.3.2'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261221-1', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261223-1', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);

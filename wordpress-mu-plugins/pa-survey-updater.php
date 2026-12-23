@@ -298,7 +298,9 @@ add_action('admin_menu', static function () {
         'pa-sv-update',
         static function () {
             $url = admin_url('admin.php?page=pa-sinova-starter&tab=survey');
-            echo '<div class="wrap"><h1>Mengalihkan ke SINOVA Hub → Survei SKM/SPAK/SPKP...</h1><p><a class="button button-primary" href="' . esc_url($url) . '">Buka Halaman Survei →</a></p><script>location.href=' . wp_json_encode($url) . ';</script></div>';
+            $svNonce = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
+            $svNonceAttr = $svNonce !== '' ? ' nonce="' . esc_attr($svNonce) . '"' : '';
+            echo '<div class="wrap"><h1>Mengalihkan ke SINOVA Hub → Survei SKM/SPAK/SPKP...</h1><p><a class="button button-primary" href="' . esc_url($url) . '">Buka Halaman Survei →</a></p><script' . $svNonceAttr . '>location.href=' . wp_json_encode($url) . ';</script></div>';
         }
     );
 }, 30);

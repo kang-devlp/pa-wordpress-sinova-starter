@@ -1604,8 +1604,13 @@ function pa_portal_render_dirput_widget(string $title = '', int $limit = 6, stri
         if (!empty($sippRows)) {
             $prioritized = array();
             foreach ($sippRows as $sr) {
-                $st = strtolower((string) ($sr['status'] ?? ''));
-                if (strpos($st, 'putus') !== false || strpos($st, 'minutasi') !== false || strpos($st, 'selesai') !== false || strpos($st, 'bht') !== false) {
+                $st           = strtolower((string) ($sr['status'] ?? ''));
+                $hasPutusDate = trim((string) ($sr['putus_ymd'] ?? '')) !== '';
+                $isDecided    = $hasPutusDate || (
+                    !preg_match('/\bbelum\b/i', $st)
+                    && (bool) preg_match('/(putus|minutasi|dikabulkan|ditolak|selesai|cabut|gugur|verstek|tidak\s+dapat\s+diterima|\bbht\b)/i', $st)
+                );
+                if ($isDecided) {
                     $prioritized[] = $sr;
                 }
             }
@@ -1622,7 +1627,7 @@ function pa_portal_render_dirput_widget(string $title = '', int $limit = 6, stri
                 $items[] = array(
                     'title'      => $noPerkara,
                     'link'       => $searchLink,
-                    'date_label' => (string) ($sr['tanggal'] ?? 'Putus'),
+                    'date_label' => !empty($sr['putus_tanggal']) ? ('Putus ' . (string) $sr['putus_tanggal']) : (string) ($sr['tanggal'] ?? 'Putus'),
                     'excerpt'    => implode(' · ', array_filter(array((string) ($sr['klasifikasi'] ?? ''), (string) ($sr['status'] ?? '')))),
                     'badge'      => 'DIRPUT MA',
                     'cta'        => 'Cari Salinan ↗',
@@ -4268,19 +4273,13 @@ add_shortcode('pa_statistik_perkara', static function () {
     );
     $monthShort = array(1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des');
 
-    // Bangun dataset terstruktur per tahun & bulan untuk filter interaktif Tahun & S.d. Bulan
-    $byYear      = array();
-    $yearsFound  = array();
-    $allChrono   = pa_portal_sort_statistik_rows($rows, 'asc');
-    $hasSisaLalu = false;
-    $putusanAgg  = array();
-    $latestKodeMap   = array();
-    $latestGug       = 0;
-    $latestPerm      = 0;
-    $latestBeban     = 0;
-    $latestKodeLabel = '';
+    $byYear        = array();
+    $yearsFound    = array();
+    $hasSisaLalu   = false;
+    $hasAnyKode    = false;
+    $hasAnyPutusan = false;
 
-    foreach ($rows as $idx => $r) {
+    foreach ($rows as $r) {
         $m = json_decode((string) ($r['meta_json'] ?? ''), true);
         if (!is_array($m)) {
             $m = array();
@@ -4301,38 +4300,48 @@ add_shortcode('pa_statistik_perkara', static function () {
         if ($sisaLalu > 0) {
             $hasSisaLalu = true;
         }
-        $moKey = $mo >= 1 && $mo <= 12 ? $mo : (count($byYear[$y] ?? array()) + 1);
-        $byYear[$y][$moKey] = array(
-            'month'     => $moKey,
-            'label'     => (string) ($r['title'] ?? (($monthNames[$moKey] ?? ('Bln ' . $moKey)) . ' ' . $y)),
-            'short'     => $monthShort[$moKey] ?? ('B' . $moKey),
-            'sisa_lalu' => $sisaLalu,
-            'diterima'  => $in,
-            'diputus'   => $out,
-            'ecourt'    => $ec,
-            'sisa'      => $rem,
-            'beban'     => $beban,
-            'gugatan'   => max(0, (int) ($m['gugatan'] ?? 0)),
-            'permohonan'=> max(0, (int) ($m['permohonan'] ?? 0)),
-            'source'    => (string) ($m['source'] ?? $srcUsed),
-        );
-        if ($idx === 0 && !empty($m['kode_perkara']) && is_array($m['kode_perkara'])) {
-            $latestKodeMap   = $m['kode_perkara'];
-            $latestGug       = (int) ($m['gugatan'] ?? 0);
-            $latestPerm      = (int) ($m['permohonan'] ?? 0);
-            $latestBeban     = (int) ($m['beban'] ?? ($sisaLalu + $in));
-            $latestKodeLabel = (string) ($r['title'] ?? '');
-        }
-        if (!empty($m['jenis_putusan']) && is_array($m['jenis_putusan'])) {
-            foreach ($m['jenis_putusan'] as $jpKey => $jpCnt) {
-                $k = trim((string) $jpKey);
-                if ($k !== '') {
-                    $putusanAgg[$k] = ($putusanAgg[$k] ?? 0) + (int) $jpCnt;
+        $kodeRow = array();
+        if (!empty($m['kode_perkara']) && is_array($m['kode_perkara'])) {
+            foreach ($m['kode_perkara'] as $kk => $kv) {
+                $kName = trim((string) $kk);
+                if ($kName !== '' && (int) $kv > 0) {
+                    $kodeRow[$kName] = (int) $kv;
                 }
             }
+            if (!empty($kodeRow)) {
+                $hasAnyKode = true;
+            }
         }
+        $jpRow = array();
+        if (!empty($m['jenis_putusan']) && is_array($m['jenis_putusan'])) {
+            foreach ($m['jenis_putusan'] as $jk => $jv) {
+                $jName = trim((string) $jk);
+                if ($jName !== '' && (int) $jv > 0) {
+                    $jpRow[$jName] = (int) $jv;
+                }
+            }
+            if (!empty($jpRow)) {
+                $hasAnyPutusan = true;
+            }
+        }
+        $moKey = $mo >= 1 && $mo <= 12 ? $mo : (count($byYear[$y] ?? array()) + 1);
+        $byYear[$y][$moKey] = array(
+            'month'         => $moKey,
+            'label'         => (string) ($r['title'] ?? (($monthNames[$moKey] ?? ('Bln ' . $moKey)) . ' ' . $y)),
+            'short'         => $monthShort[$moKey] ?? ('B' . $moKey),
+            'sisa_lalu'     => $sisaLalu,
+            'diterima'      => $in,
+            'diputus'       => $out,
+            'ecourt'        => $ec,
+            'sisa'          => $rem,
+            'beban'         => $beban,
+            'gugatan'       => max(0, (int) ($m['gugatan'] ?? 0)),
+            'permohonan'    => max(0, (int) ($m['permohonan'] ?? 0)),
+            'kode_perkara'  => $kodeRow,
+            'jenis_putusan' => $jpRow,
+            'source'        => (string) ($m['source'] ?? $srcUsed),
+        );
     }
-    arsort($putusanAgg);
     $yearList = array_keys($yearsFound);
     rsort($yearList);
     foreach ($byYear as $yk => $mArr) {
@@ -4345,6 +4354,66 @@ add_shortcode('pa_statistik_perkara', static function () {
     $maxAvailMo  = !empty($activeYrMap) ? max(array_keys($activeYrMap)) : (int) wp_date('n');
     $initSummary = pa_portal_summarize_statistik_ytd($activeYrMap, $maxAvailMo);
 
+    // Ambil komposisi jenis perkara dari bulan terbaru pada tahun aktif, dan akumulasi jenis putusan 1..maxAvailMo
+    $latestKodeMap   = array();
+    $latestGug       = 0;
+    $latestPerm      = 0;
+    $latestBeban     = 0;
+    $latestKodeLabel = '';
+    $putusanAgg      = array();
+    foreach ($activeYrMap as $mKey => $mData) {
+        if ((int) $mKey > $maxAvailMo) {
+            continue;
+        }
+        if (!empty($mData['kode_perkara'])) {
+            $latestKodeMap   = (array) $mData['kode_perkara'];
+            $latestGug       = (int) ($mData['gugatan'] ?? 0);
+            $latestPerm      = (int) ($mData['permohonan'] ?? 0);
+            $latestBeban     = (int) ($mData['beban'] ?? 0);
+            $latestKodeLabel = (string) ($mData['label'] ?? '');
+        }
+        if (!empty($mData['jenis_putusan'])) {
+            foreach ((array) $mData['jenis_putusan'] as $jpKey => $jpCnt) {
+                $k = trim((string) $jpKey);
+                if ($k !== '') {
+                    $putusanAgg[$k] = ($putusanAgg[$k] ?? 0) + (int) $jpCnt;
+                }
+            }
+        }
+    }
+    arsort($latestKodeMap);
+    arsort($putusanAgg);
+
+    $caseListData = pa_portal_resolve_statistik_case_list();
+    $caseItems    = (array) ($caseListData['items'] ?? array());
+    $caseCountAll = count($caseItems);
+    $caseIsLipa   = (($caseListData['source'] ?? '') === 'lipa1_import');
+    $caseSrcFmt   = (string) ($caseListData['source_format'] ?? '');
+    $caseInfoLbl  = ($caseIsLipa && empty($caseListData['has_pihak'])) ? 'Majelis / Info' : 'Para Pihak';
+    $caseHasUrl   = false;
+    $caseHasEc    = false;
+    $caseKlasSet  = array();
+    foreach ($caseItems as $ciTmp) {
+        if (!empty($ciTmp['url'])) {
+            $caseHasUrl = true;
+        }
+        if (!empty($ciTmp['ec'])) {
+            $caseHasEc = true;
+        }
+        $kTmp = trim((string) ($ciTmp['klas'] ?? ''));
+        if ($kTmp !== '') {
+            $caseKlasSet[$kTmp] = ($caseKlasSet[$kTmp] ?? 0) + 1;
+        }
+    }
+    arsort($caseKlasSet);
+    $caseBadgeLbl = $caseIsLipa
+        ? ($caseSrcFmt === 'lipa1' ? '● Data LIPA 1' : ($caseSrcFmt === 'cetak_form' ? '● Daftar Perkara SIPP' : '● Impor Excel'))
+        : (!empty($caseItems) ? '● Live SIPP' : '● Belum Tersedia');
+    $caseFootSrc  = $caseIsLipa
+        ? ('Sumber: ' . ($caseSrcFmt === 'lipa1' ? 'Laporan Keadaan Perkara (LIPA 1)' : ($caseSrcFmt === 'cetak_form' ? 'Daftar Perkara SIPP (Impor Resmi)' : 'Data Perkara Resmi Satker'))
+            . (!empty($caseListData['period']) ? (' · Periode ' . (string) $caseListData['period']) : ''))
+        : (!empty($caseItems) ? 'Sumber: Sistem Informasi Penelusuran Perkara (SIPP)' : 'Belum ada data perkara');
+
     $srcLabelMap = array(
         'excel_manual' => 'Laporan LIPA 1 / Excel',
         'sipp_web'     => 'Sinkron Otomatis SIPP Web',
@@ -4352,11 +4421,12 @@ add_shortcode('pa_statistik_perkara', static function () {
         'empty'        => 'Belum Tersedia',
     );
     $srcBadge = $srcLabelMap[$srcUsed] ?? 'Data Portal';
-    $uidStat  = 'pa-stat-' . substr(md5((string) count($rows) . $activeYear . $maxAvailMo), 0, 6);
+    $uidStat  = 'pa-stat-' . substr(md5((string) count($rows) . $activeYear . $maxAvailMo . $caseCountAll), 0, 6);
     $nonceAttr = function_exists('pa_starter_csp_nonce') ? ' nonce="' . esc_attr((string) pa_starter_csp_nonce()) . '"' : '';
     $jsPayload = array(
         'byYear'     => $byYear,
         'monthNames' => $monthNames,
+        'cases'      => $caseListData,
     );
     ob_start();
     ?>
@@ -4383,39 +4453,46 @@ add_shortcode('pa_statistik_perkara', static function () {
                         <?php endfor; ?>
                     </select>
                 </div>
+                <a class="pa-st-jump-btn" href="#daftar-perkara">Daftar Perkara (<span data-st-case-count><?php echo (int) $caseCountAll; ?></span>) ↓</a>
                 <span class="pa-stat-src-pill"><?php echo esc_html($srcBadge); ?></span>
             </div>
 
             <section class="pa-st-panel" aria-label="Keadaan Perkara Kumulatif">
                 <div class="pa-st-panel-head">
                     <h3 data-st-cum-title>Keadaan Perkara s.d. Bulan <?php echo esc_html(($monthNames[$maxAvailMo] ?? '') . ' ' . $activeYear); ?></h3>
+                    <span class="pa-st-hint-pill">Sorot untuk pratinjau · klik untuk lihat daftar perkara</span>
                 </div>
                 <div class="pa-st-kpis">
-                    <div class="pa-st-kpi is-slate">
+                    <div class="pa-st-kpi is-slate" role="button" tabindex="0" data-st-drill-bucket="sisa_lalu" aria-label="Sisa Perkara Tahun Lalu. Klik untuk lihat daftar perkara.">
                         <span class="pa-st-kpi-idx">1</span>
                         <span class="pa-st-kpi-lbl">Sisa Perkara Tahun Lalu</span>
                         <strong class="pa-st-kpi-val" data-st-val="sisa_lalu"><?php echo esc_html(number_format($initSummary['sisa_lalu'], 0, ',', '.')); ?></strong>
+                        <span class="pa-st-kpi-cta">Lihat daftar →</span>
                     </div>
-                    <div class="pa-st-kpi is-emerald">
+                    <div class="pa-st-kpi is-emerald" role="button" tabindex="0" data-st-drill-bucket="diterima" aria-label="Perkara Masuk. Klik untuk lihat daftar perkara.">
                         <span class="pa-st-kpi-idx">2</span>
                         <span class="pa-st-kpi-lbl">Perkara Masuk</span>
                         <strong class="pa-st-kpi-val" data-st-val="diterima"><?php echo esc_html(number_format($initSummary['diterima'], 0, ',', '.')); ?></strong>
+                        <span class="pa-st-kpi-cta">Lihat daftar →</span>
                     </div>
-                    <div class="pa-st-kpi is-amber">
+                    <div class="pa-st-kpi is-amber" role="button" tabindex="0" data-st-drill-bucket="diputus" aria-label="Perkara Putus. Klik untuk lihat daftar perkara.">
                         <span class="pa-st-kpi-idx">3</span>
                         <span class="pa-st-kpi-lbl">Perkara Putus</span>
                         <strong class="pa-st-kpi-val" data-st-val="diputus"><?php echo esc_html(number_format($initSummary['diputus'], 0, ',', '.')); ?></strong>
+                        <span class="pa-st-kpi-cta">Lihat daftar →</span>
                     </div>
-                    <div class="pa-st-kpi is-teal">
+                    <div class="pa-st-kpi is-teal" role="button" tabindex="0" data-st-drill-bucket="ecourt" aria-label="Perkara E-Court. Klik untuk lihat daftar perkara.">
                         <span class="pa-st-kpi-idx">4</span>
                         <span class="pa-st-kpi-lbl">Perkara E-Court</span>
                         <strong class="pa-st-kpi-val" data-st-val="ecourt"><?php echo $initSummary['has_ecourt'] ? esc_html(number_format($initSummary['ecourt'], 0, ',', '.')) : '—'; ?></strong>
                         <small class="pa-st-kpi-sub" data-st-ecourt-sub><?php echo $initSummary['has_ecourt'] ? esc_html(number_format($initSummary['ecourt_pct'], 1, ',', '.') . '% dari perkara masuk') : 'Belum tercatat'; ?></small>
+                        <span class="pa-st-kpi-cta">Lihat daftar →</span>
                     </div>
-                    <div class="pa-st-kpi is-terra">
+                    <div class="pa-st-kpi is-terra" role="button" tabindex="0" data-st-drill-bucket="sisa" aria-label="Sisa Perkara. Klik untuk lihat daftar perkara.">
                         <span class="pa-st-kpi-idx">5</span>
                         <span class="pa-st-kpi-lbl">Sisa Perkara</span>
                         <strong class="pa-st-kpi-val" data-st-val="sisa"><?php echo esc_html(number_format($initSummary['sisa'], 0, ',', '.')); ?></strong>
+                        <span class="pa-st-kpi-cta">Lihat daftar →</span>
                     </div>
                 </div>
 
@@ -4432,7 +4509,7 @@ add_shortcode('pa_statistik_perkara', static function () {
                     foreach ($hRows as $hr) :
                         $wPct = $hr['val'] > 0 ? max(3, min(100, round(($hr['val'] / $barMax) * 100, 1))) : 0;
                     ?>
-                        <div class="pa-st-hbar-row" data-st-hbar="<?php echo esc_attr($hr['key']); ?>">
+                        <div class="pa-st-hbar-row" role="button" tabindex="0" data-st-hbar="<?php echo esc_attr($hr['key']); ?>" data-st-drill-bucket="<?php echo esc_attr($hr['key']); ?>" aria-label="<?php echo esc_attr($hr['label'] . '. Klik untuk lihat daftar perkara.'); ?>">
                             <span class="pa-st-hbar-lbl"><?php echo esc_html($hr['label']); ?></span>
                             <div class="pa-st-hbar-track"><span class="<?php echo esc_attr($hr['cls']); ?>" style="width:<?php echo esc_attr((string) $wPct); ?>%;"></span></div>
                             <strong class="pa-st-hbar-num"><?php echo ($hr['key'] === 'ecourt' && !$initSummary['has_ecourt']) ? '—' : esc_html(number_format($hr['val'], 0, ',', '.')); ?></strong>
@@ -4480,7 +4557,17 @@ add_shortcode('pa_statistik_perkara', static function () {
                     <table class="pa-ops-table">
                         <caption class="screen-reader-text">Rekapitulasi Statistik Perkara Bulanan</caption>
                         <thead>
-                            <tr><th scope="col">Periode</th><?php if ($hasSisaLalu) : ?><th scope="col">Sisa Lalu</th><?php endif; ?><th scope="col">Diterima</th><?php if ($hasSisaLalu) : ?><th scope="col">Beban</th><?php endif; ?><th scope="col">Diputus</th><th scope="col">E-Court</th><th scope="col">Sisa</th><th scope="col">Penyelesaian</th></tr>
+                            <tr>
+                                <th scope="col">Periode</th>
+                                <?php if ($hasSisaLalu) : ?><th scope="col">Sisa Lalu</th><?php endif; ?>
+                                <th scope="col">Diterima</th>
+                                <?php if ($hasSisaLalu) : ?><th scope="col">Beban</th><?php endif; ?>
+                                <th scope="col">Diputus</th>
+                                <th scope="col">E-Court</th>
+                                <th scope="col">Sisa</th>
+                                <th scope="col">Penyelesaian</th>
+                                <th scope="col" class="pa-st-col-act">Daftar</th>
+                            </tr>
                         </thead>
                         <tbody>
                             <?php foreach ($rows as $r) :
@@ -4494,21 +4581,30 @@ add_shortcode('pa_statistik_perkara', static function () {
                                 $rem      = max(0, (int) ($m['sisa'] ?? 0));
                                 $denom    = $beban > 0 ? $beban : $in;
                                 $pct      = $denom > 0 ? min(100, round(($out / $denom) * 100, 1)) : 0;
-                                $rYr      = (int) pa_portal_statistik_period_info($r)['year'];
+                                $pInfo    = pa_portal_statistik_period_info($r);
+                                $rYr      = (int) ($pInfo['year'] ?? 0);
+                                $rMo      = (int) ($pInfo['month'] ?? 0);
                             ?>
-                                <tr data-stat-row-yr="<?php echo esc_attr((string) $rYr); ?>"<?php echo ($rYr !== (int) $activeYear) ? ' style="display:none;"' : ''; ?>>
+                                <tr data-stat-row-yr="<?php echo esc_attr((string) $rYr); ?>" data-stat-row-mo="<?php echo (int) $rMo; ?>"<?php echo ($rYr !== (int) $activeYear) ? ' style="display:none;"' : ''; ?>>
                                     <td><strong><?php echo esc_html((string) $r['title']); ?></strong></td>
-                                    <?php if ($hasSisaLalu) : ?><td><?php echo esc_html(number_format($sisaLalu, 0, ',', '.')); ?></td><?php endif; ?>
-                                    <td><?php echo esc_html(number_format($in, 0, ',', '.')); ?></td>
-                                    <?php if ($hasSisaLalu) : ?><td><strong><?php echo esc_html(number_format($beban, 0, ',', '.')); ?></strong></td><?php endif; ?>
-                                    <td><?php echo esc_html(number_format($out, 0, ',', '.')); ?></td>
-                                    <td><?php echo $ec > 0 ? esc_html(number_format($ec, 0, ',', '.')) : '—'; ?></td>
-                                    <td><?php echo esc_html(number_format($rem, 0, ',', '.')); ?></td>
+                                    <?php if ($hasSisaLalu) : ?>
+                                        <td class="pa-st-td-drill" role="button" tabindex="0" data-st-drill-month="<?php echo (int) $rMo; ?>" data-st-drill-bucket="sisa_lalu"><?php echo esc_html(number_format($sisaLalu, 0, ',', '.')); ?></td>
+                                    <?php endif; ?>
+                                    <td class="pa-st-td-drill" role="button" tabindex="0" data-st-drill-month="<?php echo (int) $rMo; ?>" data-st-drill-bucket="diterima"><?php echo esc_html(number_format($in, 0, ',', '.')); ?></td>
+                                    <?php if ($hasSisaLalu) : ?>
+                                        <td class="pa-st-td-drill" role="button" tabindex="0" data-st-drill-month="<?php echo (int) $rMo; ?>" data-st-drill-bucket="all"><strong><?php echo esc_html(number_format($beban, 0, ',', '.')); ?></strong></td>
+                                    <?php endif; ?>
+                                    <td class="pa-st-td-drill" role="button" tabindex="0" data-st-drill-month="<?php echo (int) $rMo; ?>" data-st-drill-bucket="diputus"><?php echo esc_html(number_format($out, 0, ',', '.')); ?></td>
+                                    <td class="pa-st-td-drill" role="button" tabindex="0" data-st-drill-month="<?php echo (int) $rMo; ?>" data-st-drill-bucket="ecourt"><?php echo $ec > 0 ? esc_html(number_format($ec, 0, ',', '.')) : '—'; ?></td>
+                                    <td class="pa-st-td-drill" role="button" tabindex="0" data-st-drill-month="<?php echo (int) $rMo; ?>" data-st-drill-bucket="sisa"><?php echo esc_html(number_format($rem, 0, ',', '.')); ?></td>
                                     <td>
                                         <div class="pa-prog-wrap">
                                             <div class="pa-prog-bar" role="progressbar" aria-valuenow="<?php echo esc_attr((string) $pct); ?>" aria-valuemin="0" aria-valuemax="100" aria-label="<?php echo esc_attr('Kinerja penyelesaian ' . (string) $r['title']); ?>"><span style="width:<?php echo esc_attr((string) $pct); ?>%;"></span></div>
                                             <small><?php echo esc_html((string) $pct); ?>%</small>
                                         </div>
+                                    </td>
+                                    <td class="pa-st-col-act">
+                                        <button type="button" class="pa-st-row-drill-btn" data-st-drill-month="<?php echo (int) $rMo; ?>" data-st-drill-bucket="all">Daftar →</button>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -4518,93 +4614,256 @@ add_shortcode('pa_statistik_perkara', static function () {
             </details>
         <?php endif; ?>
 
-        <?php if (!empty($latestKodeMap) || !empty($putusanAgg)) : ?>
-            <div class="pa-stat-breakdown-grid">
-                <?php if (!empty($latestKodeMap)) :
-                    $kodeDenom = $latestBeban > 0 ? $latestBeban : max(1, (int) array_sum($latestKodeMap));
-                ?>
-                    <section class="pa-stat-bd-card" aria-label="Komposisi Jenis Perkara">
-                        <div class="pa-stat-bd-head">
-                            <h3>Komposisi Jenis Perkara</h3>
-                            <span><?php echo esc_html($latestKodeLabel); ?></span>
-                        </div>
-                        <?php if ($latestGug > 0 || $latestPerm > 0) : ?>
-                            <div class="pa-stat-bd-pills">
-                                <span class="pa-stat-pill">Gugatan (Pdt.G): <strong><?php echo esc_html(number_format($latestGug, 0, ',', '.')); ?></strong></span>
-                                <span class="pa-stat-pill">Permohonan (Pdt.P): <strong><?php echo esc_html(number_format($latestPerm, 0, ',', '.')); ?></strong></span>
+        <?php if (!empty($rows) && ($hasAnyKode || $hasAnyPutusan)) : ?>
+            <div class="pa-stat-breakdown-grid" data-st-bd-grid>
+                <section class="pa-stat-bd-card" aria-label="Komposisi Jenis Perkara" data-st-kode-card<?php echo empty($latestKodeMap) ? ' hidden' : ''; ?>>
+                    <div class="pa-stat-bd-head">
+                        <h3>Komposisi Jenis Perkara</h3>
+                        <span data-st-kode-lbl><?php echo esc_html($latestKodeLabel); ?></span>
+                    </div>
+                    <div class="pa-stat-bd-pills" data-st-kode-pills<?php echo ($latestGug > 0 || $latestPerm > 0) ? '' : ' hidden'; ?>>
+                        <button type="button" class="pa-stat-pill is-interactive" data-st-drill-jenis="Gugatan">Gugatan (Pdt.G): <strong><?php echo esc_html(number_format($latestGug, 0, ',', '.')); ?></strong></button>
+                        <button type="button" class="pa-stat-pill is-interactive" data-st-drill-jenis="Permohonan">Permohonan (Pdt.P): <strong><?php echo esc_html(number_format($latestPerm, 0, ',', '.')); ?></strong></button>
+                    </div>
+                    <div class="pa-stat-bd-list" data-st-kode-list>
+                        <?php
+                        $kodeDenom = $latestBeban > 0 ? $latestBeban : max(1, (int) array_sum($latestKodeMap));
+                        foreach (array_slice($latestKodeMap, 0, 10, true) as $kName => $kCnt) :
+                            $kPct = $kodeDenom > 0 ? min(100, round(((int) $kCnt / $kodeDenom) * 100, 1)) : 0;
+                        ?>
+                            <div class="pa-stat-bd-row is-interactive" role="button" tabindex="0" data-st-drill-klas="<?php echo esc_attr((string) $kName); ?>" aria-label="<?php echo esc_attr('Lihat perkara klasifikasi ' . (string) $kName); ?>">
+                                <div class="pa-stat-bd-lbl">
+                                    <span><?php echo esc_html((string) $kName); ?></span>
+                                    <strong><?php echo esc_html(number_format((int) $kCnt, 0, ',', '.')); ?> <small>(<?php echo esc_html((string) $kPct); ?>%)</small></strong>
+                                </div>
+                                <div class="pa-prog-bar"><span style="width:<?php echo esc_attr((string) $kPct); ?>%;"></span></div>
                             </div>
-                        <?php endif; ?>
-                        <div class="pa-stat-bd-list">
-                            <?php foreach (array_slice($latestKodeMap, 0, 10, true) as $kName => $kCnt) :
-                                $kPct = $kodeDenom > 0 ? min(100, round(((int) $kCnt / $kodeDenom) * 100, 1)) : 0;
-                            ?>
-                                <div class="pa-stat-bd-row">
-                                    <div class="pa-stat-bd-lbl">
-                                        <span><?php echo esc_html((string) $kName); ?></span>
-                                        <strong><?php echo esc_html(number_format((int) $kCnt, 0, ',', '.')); ?> <small>(<?php echo esc_html((string) $kPct); ?>%)</small></strong>
-                                    </div>
-                                    <div class="pa-prog-bar"><span style="width:<?php echo esc_attr((string) $kPct); ?>%;"></span></div>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
-                    </section>
-                <?php endif; ?>
+                        <?php endforeach; ?>
+                    </div>
+                </section>
 
-                <?php if (!empty($putusanAgg)) :
-                    $putTotal = max(1, (int) array_sum($putusanAgg));
-                ?>
-                    <section class="pa-stat-bd-card" aria-label="Komposisi Jenis Putusan">
-                        <div class="pa-stat-bd-head">
-                            <h3>Komposisi Jenis Putusan</h3>
-                            <span><?php echo esc_html('Tahun ' . $activeYear); ?></span>
-                        </div>
-                        <div class="pa-stat-bd-list">
-                            <?php foreach (array_slice($putusanAgg, 0, 10, true) as $pName => $pCnt) :
-                                $pPct = min(100, round(((int) $pCnt / $putTotal) * 100, 1));
-                            ?>
-                                <div class="pa-stat-bd-row">
-                                    <div class="pa-stat-bd-lbl">
-                                        <span><?php echo esc_html((string) $pName); ?></span>
-                                        <strong><?php echo esc_html(number_format((int) $pCnt, 0, ',', '.')); ?> <small>(<?php echo esc_html((string) $pPct); ?>%)</small></strong>
-                                    </div>
-                                    <div class="pa-prog-bar"><span style="width:<?php echo esc_attr((string) $pPct); ?>%;"></span></div>
+                <section class="pa-stat-bd-card" aria-label="Komposisi Jenis Putusan" data-st-jp-card<?php echo empty($putusanAgg) ? ' hidden' : ''; ?>>
+                    <div class="pa-stat-bd-head">
+                        <h3>Komposisi Jenis Putusan</h3>
+                        <span data-st-jp-lbl><?php echo esc_html('Tahun ' . $activeYear); ?></span>
+                    </div>
+                    <div class="pa-stat-bd-list" data-st-jp-list>
+                        <?php
+                        $putTotal = max(1, (int) array_sum($putusanAgg));
+                        foreach (array_slice($putusanAgg, 0, 10, true) as $pName => $pCnt) :
+                            $pPct = min(100, round(((int) $pCnt / $putTotal) * 100, 1));
+                        ?>
+                            <div class="pa-stat-bd-row is-interactive" role="button" tabindex="0" data-st-drill-jp="<?php echo esc_attr((string) $pName); ?>" aria-label="<?php echo esc_attr('Lihat perkara jenis putusan ' . (string) $pName); ?>">
+                                <div class="pa-stat-bd-lbl">
+                                    <span><?php echo esc_html((string) $pName); ?></span>
+                                    <strong><?php echo esc_html(number_format((int) $pCnt, 0, ',', '.')); ?> <small>(<?php echo esc_html((string) $pPct); ?>%)</small></strong>
                                 </div>
-                            <?php endforeach; ?>
-                        </div>
-                    </section>
-                <?php endif; ?>
+                                <div class="pa-prog-bar"><span style="width:<?php echo esc_attr((string) $pPct); ?>%;"></span></div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </section>
             </div>
         <?php endif; ?>
+
+        <?php if (!empty($rows) || !empty($caseItems)) : ?>
+            <section class="pa-st-panel pa-st-cases-panel" id="daftar-perkara" aria-label="Rincian Daftar Perkara">
+                <div class="pa-st-panel-head pa-st-cases-head">
+                    <div class="pa-st-cases-title-grp">
+                        <h3>Rincian Daftar Perkara</h3>
+                        <span class="pa-slp-live<?php echo $caseIsLipa ? ' is-lipa' : ''; ?>"><?php echo esc_html($caseBadgeLbl); ?></span>
+                    </div>
+                    <?php if (!empty($caseListData['sipp_url'])) : ?>
+                        <a class="pa-slp-ext" href="<?php echo esc_url((string) $caseListData['sipp_url']); ?>" target="_blank" rel="noopener noreferrer">Buka SIPP Lengkap ↗</a>
+                    <?php endif; ?>
+                </div>
+
+                <?php if (!empty($caseItems)) : ?>
+                    <div class="pa-st-chips" data-st-chips aria-live="polite"></div>
+
+                    <div class="pa-st-case-toolbar">
+                        <input type="search" id="<?php echo esc_attr($uidStat . '-cq'); ?>" class="pa-slp-search pa-st-case-q" data-st-case-q placeholder="Cari nomor perkara, klasifikasi, majelis/PP, atau status..." aria-label="Cari rincian daftar perkara">
+                        <div class="pa-st-case-selects">
+                            <select class="pa-st-select pa-st-case-sel" data-st-case-klas aria-label="Saring klasifikasi perkara">
+                                <option value="">Semua Klasifikasi</option>
+                                <?php foreach ($caseKlasSet as $kLabel => $kTotal) : ?>
+                                    <option value="<?php echo esc_attr($kLabel); ?>"><?php echo esc_html($kLabel . ' (' . $kTotal . ')'); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <select class="pa-st-select pa-st-case-sel" data-st-case-perpage aria-label="Jumlah baris per halaman">
+                                <option value="10">10 / hal</option>
+                                <option value="15" selected>15 / hal</option>
+                                <option value="25">25 / hal</option>
+                                <option value="50">50 / hal</option>
+                                <option value="100">100 / hal</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="pa-slp-pills pa-st-bucket-pills" role="group" aria-label="Filter status kategori perkara">
+                        <button type="button" class="pa-slp-pill is-active" data-st-bucket-btn="all">Semua</button>
+                        <button type="button" class="pa-slp-pill" data-st-bucket-btn="sisa_lalu">Sisa Lalu</button>
+                        <button type="button" class="pa-slp-pill" data-st-bucket-btn="diterima">Perkara Masuk</button>
+                        <button type="button" class="pa-slp-pill" data-st-bucket-btn="diputus">Perkara Putus</button>
+                        <?php if ($caseHasEc) : ?>
+                            <button type="button" class="pa-slp-pill" data-st-bucket-btn="ecourt">e-Court</button>
+                        <?php endif; ?>
+                        <button type="button" class="pa-slp-pill" data-st-bucket-btn="sisa">Sisa Perkara</button>
+                    </div>
+
+                    <div class="pa-st-case-notice" data-st-case-notice hidden></div>
+
+                    <div class="pa-slp-tbl-wrap pa-st-case-tbl-wrap">
+                        <table class="pa-slp-tbl pa-st-case-tbl">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Nomor &amp; Tgl Daftar</th>
+                                    <th scope="col">Klasifikasi</th>
+                                    <th scope="col"><?php echo esc_html($caseInfoLbl); ?></th>
+                                    <th scope="col">Status &amp; Putusan</th>
+                                    <th scope="col">Lama</th>
+                                    <?php if ($caseHasUrl) : ?>
+                                        <th scope="col" style="text-align:right;">Tautan</th>
+                                    <?php endif; ?>
+                                </tr>
+                            </thead>
+                            <tbody data-st-case-tbody>
+                                <?php foreach (array_slice($caseItems, 0, 15) as $it) :
+                                    $stLow    = strtolower((string) ($it['st'] ?? ''));
+                                    $isDone   = !preg_match('/\bbelum\b/i', $stLow) && (bool) preg_match('/(minutasi|putus|dikabulkan|ditolak|selesai|cabut|gugur|verstek)/i', $stLow);
+                                    $isSidang = (!$isDone && (strpos($stLow, 'sidang') !== false || strpos($stLow, 'penetapan') !== false || strpos($stLow, 'pmh') !== false || strpos($stLow, 'phs') !== false));
+                                    $stCls    = $isDone ? ' is-done' : ($isSidang ? ' is-sidang' : '');
+                                ?>
+                                    <tr>
+                                        <td data-label="Nomor Perkara">
+                                            <div>
+                                                <span class="pa-slp-no"><?php echo esc_html((string) $it['no']); ?></span>
+                                                <span class="pa-slp-date"><?php echo esc_html((string) ($it['tgl'] ?: '—')); ?></span>
+                                            </div>
+                                        </td>
+                                        <td data-label="Klasifikasi"><span class="pa-slp-klas"><?php echo esc_html((string) $it['klas']); ?></span></td>
+                                        <td data-label="<?php echo esc_attr($caseInfoLbl); ?>"><span class="pa-slp-pihak"><?php echo esc_html((string) ($it['info'] ?: '—')); ?></span></td>
+                                        <td data-label="Status & Putusan">
+                                            <div>
+                                                <span class="pa-slp-status<?php echo esc_attr($stCls); ?>"><?php echo esc_html((string) $it['st']); ?></span>
+                                                <?php if (!empty($it['ptgl'])) : ?>
+                                                    <span class="pa-slp-date">Putus: <?php echo esc_html((string) $it['ptgl']); ?></span>
+                                                <?php endif; ?>
+                                            </div>
+                                        </td>
+                                        <td data-label="Lama"><span class="pa-slp-lama"><?php echo esc_html((string) ($it['lama'] ?: '—')); ?></span></td>
+                                        <?php if ($caseHasUrl) : ?>
+                                            <td data-label="Tautan" style="text-align:right;">
+                                                <?php if (!empty($it['url'])) : ?>
+                                                    <a class="pa-slp-detil" href="<?php echo esc_url((string) $it['url']); ?>" target="_blank" rel="noopener noreferrer">Detil ↗</a>
+                                                <?php else : ?>
+                                                    —
+                                                <?php endif; ?>
+                                            </td>
+                                        <?php endif; ?>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="pa-st-case-pager" data-st-case-pager>
+                        <span class="pa-st-case-summary" data-st-case-summary>Menampilkan <?php echo min(15, $caseCountAll); ?> dari <?php echo (int) $caseCountAll; ?> perkara</span>
+                        <div class="pa-st-pager-btns">
+                            <button type="button" class="pa-st-pg-btn" data-st-pg-prev disabled>‹ Sebelumnya</button>
+                            <span class="pa-st-pg-info" data-st-pg-info>Hal 1 / <?php echo max(1, (int) ceil($caseCountAll / 15)); ?></span>
+                            <button type="button" class="pa-st-pg-btn" data-st-pg-next<?php echo $caseCountAll <= 15 ? ' disabled' : ''; ?>>Berikutnya ›</button>
+                        </div>
+                    </div>
+
+                    <div class="pa-slp-foot pa-st-case-foot">
+                        <span><?php echo esc_html($caseFootSrc . (!empty($caseListData['fetched_at']) ? (' · Diperbarui ' . (string) $caseListData['fetched_at']) : '')); ?></span>
+                        <span><?php echo $caseIsLipa && empty($caseListData['has_pihak']) ? 'Mode privasi LIPA 1 (tanpa nama para pihak)' : 'Nama pihak disamarkan sesuai SK KMA 2-144/2022'; ?></span>
+                    </div>
+                <?php else : ?>
+                    <div class="pa-ops-empty-box" style="margin:0;">
+                        <strong>Rincian daftar perkara belum tersedia.<?php
+                            if (function_exists('pa_sinova_frontend_admin_tip')) {
+                                echo ' ' . pa_sinova_frontend_admin_tip('Unggah berkas LIPA 1 (.xls / .xlsx / .csv) melalui SINOVA Hub → Kepaniteraan → Statistik Perkara atau Daftar Perkara.', 'data');
+                            }
+                        ?></strong>
+                        <p>Setelah data LIPA 1 diimpor atau Live SIPP terhubung, seluruh kartu KPI, grafik bulanan, dan komposisi perkara di atas dapat disorot dan diklik untuk menyaring daftar perkara di sini.</p>
+                    </div>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
+
+        <div class="pa-st-hover-tip" data-st-hover-tip hidden role="status" aria-live="polite"></div>
     </div>
-    <?php if (!empty($rows)) : ?>
+    <?php if (!empty($rows) || !empty($caseItems)) : ?>
     <script<?php echo $nonceAttr; ?>>
         (function(){
             var root = document.getElementById('<?php echo esc_js($uidStat); ?>');
             if (!root) return;
             var payload = <?php echo wp_json_encode($jsPayload); ?>;
+            var byYear = (payload && payload.byYear) ? payload.byYear : {};
+            var monthNames = (payload && payload.monthNames) ? payload.monthNames : {};
+            var caseMeta = (payload && payload.cases) ? payload.cases : { items: [], source: 'empty', has_pihak: false };
+            var allCases = Array.isArray(caseMeta.items) ? caseMeta.items : [];
+            var hasDetailCol = allCases.some(function(c){ return c && c.url && /^https?:\/\//i.test(c.url); });
+            var infoColLabel = (caseMeta.source === 'lipa1_import' && !caseMeta.has_pihak) ? 'Majelis / Info' : 'Para Pihak';
+
             var yrSel = root.querySelector('[data-st-year]');
             var moSel = root.querySelector('[data-st-month]');
-            if (!yrSel || !moSel || !payload || !payload.byYear) return;
+            var tipEl = root.querySelector('[data-st-hover-tip]');
+            var panelEl = root.querySelector('#daftar-perkara');
+            var chipsEl = root.querySelector('[data-st-chips]');
+            var tbodyEl = root.querySelector('[data-st-case-tbody]');
+            var qInp = root.querySelector('[data-st-case-q]');
+            var klasSel = root.querySelector('[data-st-case-klas]');
+            var ppSel = root.querySelector('[data-st-case-perpage]');
+            var noticeEl = root.querySelector('[data-st-case-notice]');
+            var sumEl = root.querySelector('[data-st-case-summary]');
+            var pgInfoEl = root.querySelector('[data-st-pg-info]');
+            var pgPrev = root.querySelector('[data-st-pg-prev]');
+            var pgNext = root.querySelector('[data-st-pg-next]');
+            var countBadge = root.querySelector('[data-st-case-count]');
 
-            function fmt(n){ return Number(n || 0).toLocaleString('id-ID'); }
-            function fmtPct(v){ return Number(v || 0).toFixed(1).replace('.', ',') + '%'; }
+            var bucketLabels = {
+                all: 'Semua Perkara',
+                sisa_lalu: 'Sisa Tahun Lalu',
+                diterima: 'Perkara Masuk',
+                diputus: 'Perkara Putus',
+                ecourt: 'Perkara E-Court',
+                sisa: 'Sisa Perkara'
+            };
 
-            function rebuildMonths(yr){
-                var ym = payload.byYear[yr] || {};
-                var keys = Object.keys(ym).map(function(k){ return parseInt(k, 10); }).sort(function(a,b){ return a - b; });
-                var maxM = keys.length ? keys[keys.length - 1] : 12;
-                var prevM = parseInt(moSel.value, 10) || maxM;
-                while (moSel.firstChild) { moSel.removeChild(moSel.firstChild); }
-                for (var m = 1; m <= 12; m++) {
-                    if (!ym[m] && m > maxM) continue;
-                    var opt = document.createElement('option');
-                    opt.value = String(m);
-                    opt.textContent = (payload.monthNames && payload.monthNames[m]) ? payload.monthNames[m] : ('Bulan ' + m);
-                    moSel.appendChild(opt);
-                }
-                moSel.value = ym[prevM] ? String(prevM) : String(maxM);
+            var yearKeys = Object.keys(byYear).map(function(k){ return parseInt(k, 10); }).filter(Boolean).sort(function(a,b){ return b - a; });
+            var initYr = yrSel ? (parseInt(yrSel.value, 10) || (yearKeys[0] || new Date().getFullYear())) : (yearKeys[0] || new Date().getFullYear());
+            var initMo = moSel ? (parseInt(moSel.value, 10) || 12) : 12;
+
+            var state = {
+                month: 0,
+                bucket: 'all',
+                klas: '',
+                jenis: '',
+                jp: '',
+                q: '',
+                page: 1,
+                perPage: ppSel ? (parseInt(ppSel.value, 10) || 15) : 15,
+                ignorePeriod: false
+            };
+
+            function clearEl(el){
+                if (!el) return;
+                while (el.firstChild) { el.removeChild(el.firstChild); }
             }
-
+            function mkEl(tag, attrs, txt){
+                var el = document.createElement(tag);
+                if (attrs) {
+                    Object.keys(attrs).forEach(function(k){
+                        if (k === 'className') el.className = String(attrs[k]);
+                        else el.setAttribute(k, String(attrs[k]));
+                    });
+                }
+                if (txt !== undefined && txt !== null) el.textContent = String(txt);
+                return el;
+            }
             function svgEl(tag, attrs, txt){
                 var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
                 if (attrs) {
@@ -4613,9 +4872,372 @@ add_shortcode('pa_statistik_perkara', static function () {
                 if (typeof txt === 'string') el.textContent = txt;
                 return el;
             }
+            function fmt(n){ return Number(n || 0).toLocaleString('id-ID'); }
+            function fmtPct(v){ return Number(v || 0).toFixed(1).replace('.', ',') + '%'; }
+            function pad2(n){ return (n < 10 ? '0' : '') + String(n); }
+            function lastDayOf(yr, mo){
+                var d = new Date(Date.UTC(yr, mo, 0));
+                return yr + '-' + pad2(mo) + '-' + pad2(d.getUTCDate());
+            }
+            function isDoneStatus(st){
+                var s = String(st || '').toLowerCase();
+                if (/\bbelum\b/.test(s)) return false;
+                return /(minutasi|putus|dikabulkan|ditolak|selesai|cabut|gugur|verstek)/.test(s);
+            }
+            function isSidangStatus(st){
+                var s = String(st || '').toLowerCase();
+                return !isDoneStatus(s) && (s.indexOf('sidang') !== -1 || s.indexOf('penetapan') !== -1 || s.indexOf('pmh') !== -1 || s.indexOf('phs') !== -1);
+            }
+            function curYear(){ return yrSel ? (parseInt(yrSel.value, 10) || initYr) : initYr; }
+            function curMaxMo(){ return moSel ? (parseInt(moSel.value, 10) || initMo) : initMo; }
+            function hasPeriodStats(){ return Boolean(yrSel && moSel && yearKeys.length > 0); }
+
+            function getWindow(overrideMo){
+                var yr = curYear();
+                var maxMo = curMaxMo();
+                var useMo = (overrideMo !== undefined && overrideMo !== null) ? overrideMo : state.month;
+                if (useMo > 0) {
+                    return { yr: yr, mo: useMo, start: yr + '-' + pad2(useMo) + '-01', end: lastDayOf(yr, useMo) };
+                }
+                return { yr: yr, mo: 0, start: yr + '-01-01', end: lastDayOf(yr, maxMo) };
+            }
+
+            function filterCases(opts){
+                var o = opts || {};
+                var ignorePer = (o.ignorePeriod !== undefined) ? o.ignorePeriod : state.ignorePeriod;
+                var useMo = (o.month !== undefined) ? o.month : state.month;
+                var bucket = (o.bucket !== undefined) ? o.bucket : state.bucket;
+                var klas = String((o.klas !== undefined) ? o.klas : state.klas).toLowerCase();
+                var jenis = String((o.jenis !== undefined) ? o.jenis : state.jenis).toLowerCase();
+                var jp = String((o.jp !== undefined) ? o.jp : state.jp).toLowerCase();
+                var q = String((o.q !== undefined) ? o.q : state.q).trim().toLowerCase();
+                var win = getWindow(useMo);
+                var applyPer = hasPeriodStats() && !ignorePer;
+
+                return allCases.filter(function(c){
+                    var tymd = c.tymd || '';
+                    var pymd = c.pymd || '';
+                    var isSisaLalu = false;
+                    var isDiterima = false;
+                    var isBeban = false;
+                    var isDiputus = false;
+                    var isSisa = false;
+
+                    if (applyPer && tymd) {
+                        isSisaLalu = (tymd < win.start && (!pymd || pymd >= win.start));
+                        isDiterima = (tymd >= win.start && tymd <= win.end);
+                        isBeban = isSisaLalu || isDiterima;
+                        isDiputus = isBeban && (pymd ? (pymd >= win.start && pymd <= win.end) : isDoneStatus(c.st));
+                        isSisa = isBeban && (pymd ? (pymd > win.end) : !isDoneStatus(c.st));
+                        if (!isBeban) return false;
+                    } else {
+                        isBeban = true;
+                        isSisaLalu = tymd ? (tymd < win.start) : false;
+                        isDiterima = tymd ? (tymd >= win.start && tymd <= win.end) : true;
+                        isDiputus = Boolean(pymd) || isDoneStatus(c.st);
+                        isSisa = !isDiputus;
+                    }
+
+                    if (bucket === 'sisa_lalu' && !isSisaLalu) return false;
+                    if (bucket === 'diterima' && !isDiterima) return false;
+                    if (bucket === 'diputus' && !isDiputus) return false;
+                    if (bucket === 'sisa' && !isSisa) return false;
+                    if (bucket === 'ecourt' && !c.ec) return false;
+
+                    if (klas && String(c.klas || '').toLowerCase() !== klas) return false;
+                    if (jenis && String(c.jns || '').toLowerCase() !== jenis) return false;
+                    if (jp) {
+                        var cJp = String(c.jp || '').toLowerCase();
+                        var cSt = String(c.st || '').toLowerCase();
+                        if (cJp !== jp && cSt.indexOf(jp) === -1) return false;
+                    }
+                    if (q) {
+                        var hay = (String(c.no || '') + ' ' + String(c.klas || '') + ' ' + String(c.info || '') + ' ' + String(c.st || '') + ' ' + String(c.tgl || '') + ' ' + String(c.ptgl || '')).toLowerCase();
+                        if (hay.indexOf(q) === -1) return false;
+                    }
+                    return true;
+                });
+            }
+
+            function renderActiveHighlights(){
+                root.querySelectorAll('[data-st-drill-bucket].is-drill-active').forEach(function(el){
+                    el.classList.remove('is-drill-active');
+                });
+                if (state.bucket && state.bucket !== 'all') {
+                    root.querySelectorAll('.pa-st-kpi[data-st-drill-bucket="' + state.bucket + '"], .pa-st-hbar-row[data-st-drill-bucket="' + state.bucket + '"]').forEach(function(el){
+                        el.classList.add('is-drill-active');
+                    });
+                }
+                root.querySelectorAll('[data-st-bucket-btn]').forEach(function(btn){
+                    var b = btn.getAttribute('data-st-bucket-btn') || 'all';
+                    btn.classList.toggle('is-active', b === (state.bucket || 'all'));
+                });
+                root.querySelectorAll('[data-st-drill-klas]').forEach(function(el){
+                    el.classList.toggle('is-drill-active', Boolean(state.klas) && (el.getAttribute('data-st-drill-klas') || '').toLowerCase() === state.klas.toLowerCase());
+                });
+                root.querySelectorAll('[data-st-drill-jenis]').forEach(function(el){
+                    el.classList.toggle('is-drill-active', Boolean(state.jenis) && (el.getAttribute('data-st-drill-jenis') || '').toLowerCase() === state.jenis.toLowerCase());
+                });
+                root.querySelectorAll('[data-st-drill-jp]').forEach(function(el){
+                    el.classList.toggle('is-drill-active', Boolean(state.jp) && (el.getAttribute('data-st-drill-jp') || '').toLowerCase() === state.jp.toLowerCase());
+                });
+            }
+
+            function renderChips(){
+                if (!chipsEl) return;
+                clearEl(chipsEl);
+                var yr = curYear();
+                var maxMo = curMaxMo();
+                var makeChip = function(label, onRemove){
+                    var chip = mkEl('span', { className: 'pa-st-chip' });
+                    chip.appendChild(document.createTextNode(label));
+                    if (onRemove) {
+                        var btn = mkEl('button', { type: 'button', className: 'pa-st-chip-x', 'aria-label': 'Hapus filter ' + label }, '×');
+                        btn.addEventListener('click', onRemove);
+                        chip.appendChild(btn);
+                    }
+                    chipsEl.appendChild(chip);
+                };
+                if (hasPeriodStats() && !state.ignorePeriod) {
+                    if (state.month > 0) {
+                        makeChip('Bulan: ' + (monthNames[state.month] || ('Bln ' + state.month)) + ' ' + yr, function(){
+                            state.month = 0; state.page = 1; renderCaseTable();
+                        });
+                    } else {
+                        makeChip('Periode: s.d. ' + (monthNames[maxMo] || ('Bln ' + maxMo)) + ' ' + yr, null);
+                    }
+                } else if (state.ignorePeriod) {
+                    makeChip('Rentang: Semua Data Tersedia', function(){
+                        state.ignorePeriod = false; state.page = 1; renderCaseTable();
+                    });
+                }
+                if (state.bucket && state.bucket !== 'all') {
+                    makeChip('Kategori: ' + (bucketLabels[state.bucket] || state.bucket), function(){
+                        state.bucket = 'all'; state.page = 1; renderCaseTable();
+                    });
+                }
+                if (state.jenis) {
+                    makeChip('Jenis: ' + state.jenis, function(){
+                        state.jenis = ''; state.page = 1; renderCaseTable();
+                    });
+                }
+                if (state.klas) {
+                    makeChip('Klasifikasi: ' + state.klas, function(){
+                        state.klas = ''; if (klasSel) klasSel.value = ''; state.page = 1; renderCaseTable();
+                    });
+                }
+                if (state.jp) {
+                    makeChip('Putusan: ' + state.jp, function(){
+                        state.jp = ''; state.page = 1; renderCaseTable();
+                    });
+                }
+                if (state.q.trim() !== '') {
+                    makeChip('Cari: "' + state.q.trim() + '"', function(){
+                        state.q = ''; if (qInp) qInp.value = ''; state.page = 1; renderCaseTable();
+                    });
+                }
+                var hasAnyReset = (state.month > 0 || state.bucket !== 'all' || state.jenis || state.klas || state.jp || state.q.trim() !== '' || state.ignorePeriod);
+                if (hasAnyReset) {
+                    var rst = mkEl('button', { type: 'button', className: 'pa-st-chip-reset' }, 'Reset Filter');
+                    rst.addEventListener('click', function(){
+                        state.month = 0; state.bucket = 'all'; state.jenis = ''; state.klas = ''; state.jp = ''; state.q = ''; state.ignorePeriod = false; state.page = 1;
+                        if (qInp) qInp.value = '';
+                        if (klasSel) klasSel.value = '';
+                        renderCaseTable();
+                    });
+                    chipsEl.appendChild(rst);
+                }
+            }
+
+            function renderCaseTable(){
+                renderActiveHighlights();
+                renderChips();
+                if (!tbodyEl) return;
+
+                var matched = filterCases();
+                if (countBadge) countBadge.textContent = String(filterCases({ month: 0, bucket: 'all', klas: '', jenis: '', jp: '', q: '' }).length);
+
+                if (noticeEl) {
+                    clearEl(noticeEl);
+                    if (matched.length === 0 && allCases.length > 0 && hasPeriodStats() && !state.ignorePeriod && caseMeta.source !== 'lipa1_import') {
+                        noticeEl.hidden = false;
+                        noticeEl.appendChild(document.createTextNode('Tidak ada perkara Live SIPP dalam rentang bulan yang dipilih. '));
+                        var showAllBtn = mkEl('button', { type: 'button', className: 'pa-st-pg-btn' }, 'Tampilkan Semua Perkara Terbaru Live SIPP (' + allCases.length + ')');
+                        showAllBtn.addEventListener('click', function(){
+                            state.ignorePeriod = true; state.month = 0; state.page = 1; renderCaseTable();
+                        });
+                        noticeEl.appendChild(showAllBtn);
+                    } else {
+                        noticeEl.hidden = true;
+                    }
+                }
+
+                var total = matched.length;
+                var totalPages = Math.max(1, Math.ceil(total / state.perPage));
+                if (state.page > totalPages) state.page = totalPages;
+                if (state.page < 1) state.page = 1;
+                var startIdx = (state.page - 1) * state.perPage;
+                var slice = matched.slice(startIdx, startIdx + state.perPage);
+
+                clearEl(tbodyEl);
+                if (!slice.length) {
+                    var colSpan = hasDetailCol ? 6 : 5;
+                    var emptyTr = mkEl('tr');
+                    var emptyTd = mkEl('td', { colspan: String(colSpan), className: 'pa-st-case-empty' }, 'Tidak ada perkara yang cocok dengan filter aktif.');
+                    emptyTr.appendChild(emptyTd);
+                    tbodyEl.appendChild(emptyTr);
+                } else {
+                    slice.forEach(function(it){
+                        var tr = mkEl('tr');
+                        var td1 = mkEl('td', { 'data-label': 'Nomor Perkara' });
+                        var d1 = mkEl('div');
+                        d1.appendChild(mkEl('span', { className: 'pa-slp-no' }, it.no || ''));
+                        d1.appendChild(mkEl('span', { className: 'pa-slp-date' }, it.tgl || '—'));
+                        td1.appendChild(d1);
+
+                        var td2 = mkEl('td', { 'data-label': 'Klasifikasi' });
+                        td2.appendChild(mkEl('span', { className: 'pa-slp-klas' }, it.klas || '—'));
+
+                        var td3 = mkEl('td', { 'data-label': infoColLabel });
+                        td3.appendChild(mkEl('span', { className: 'pa-slp-pihak' }, it.info || '—'));
+
+                        var td4 = mkEl('td', { 'data-label': 'Status & Putusan' });
+                        var d4 = mkEl('div');
+                        var stCls = 'pa-slp-status' + (isDoneStatus(it.st) ? ' is-done' : (isSidangStatus(it.st) ? ' is-sidang' : ''));
+                        d4.appendChild(mkEl('span', { className: stCls }, it.st || '—'));
+                        if (it.ptgl) {
+                            d4.appendChild(mkEl('span', { className: 'pa-slp-date' }, 'Putus: ' + it.ptgl));
+                        }
+                        td4.appendChild(d4);
+
+                        var td5 = mkEl('td', { 'data-label': 'Lama' });
+                        td5.appendChild(mkEl('span', { className: 'pa-slp-lama' }, it.lama || '—'));
+
+                        tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4); tr.appendChild(td5);
+                        if (hasDetailCol) {
+                            var td6 = mkEl('td', { 'data-label': 'Tautan', style: 'text-align:right;' });
+                            if (it.url && /^https?:\/\//i.test(it.url)) {
+                                td6.appendChild(mkEl('a', { className: 'pa-slp-detil', href: it.url, target: '_blank', rel: 'noopener noreferrer' }, 'Detil ↗'));
+                            } else {
+                                td6.textContent = '—';
+                            }
+                            tr.appendChild(td6);
+                        }
+                        tbodyEl.appendChild(tr);
+                    });
+                }
+
+                if (sumEl) {
+                    if (total === 0) {
+                        sumEl.textContent = 'Menampilkan 0 perkara';
+                    } else {
+                        sumEl.textContent = 'Menampilkan ' + fmt(startIdx + 1) + '–' + fmt(Math.min(startIdx + slice.length, total)) + ' dari ' + fmt(total) + ' perkara cocok';
+                    }
+                }
+                if (pgInfoEl) pgInfoEl.textContent = 'Hal ' + state.page + ' / ' + totalPages;
+                if (pgPrev) pgPrev.disabled = (state.page <= 1);
+                if (pgNext) pgNext.disabled = (state.page >= totalPages);
+            }
+
+            function getDrillSpec(el){
+                if (!el || !el.getAttribute) return null;
+                var moAttr = el.getAttribute('data-st-drill-month');
+                var bAttr = el.getAttribute('data-st-drill-bucket');
+                var kAttr = el.getAttribute('data-st-drill-klas');
+                var jAttr = el.getAttribute('data-st-drill-jenis');
+                var jpAttr = el.getAttribute('data-st-drill-jp');
+                if (moAttr === null && bAttr === null && kAttr === null && jAttr === null && jpAttr === null) return null;
+                return {
+                    month: moAttr !== null ? (parseInt(moAttr, 10) || 0) : null,
+                    bucket: bAttr !== null ? bAttr : null,
+                    klas: kAttr !== null ? kAttr : null,
+                    jenis: jAttr !== null ? jAttr : null,
+                    jp: jpAttr !== null ? jpAttr : null
+                };
+            }
+
+            function applyDrill(spec, shouldScroll){
+                if (!spec) return;
+                state.ignorePeriod = false;
+                state.month = (spec.month !== null) ? spec.month : 0;
+                state.bucket = (spec.bucket !== null) ? spec.bucket : (spec.jp ? 'diputus' : 'all');
+                state.klas = (spec.klas !== null) ? spec.klas : '';
+                state.jenis = (spec.jenis !== null) ? spec.jenis : '';
+                state.jp = (spec.jp !== null) ? spec.jp : '';
+                state.page = 1;
+                if (klasSel) klasSel.value = state.klas;
+                renderCaseTable();
+                if (shouldScroll && panelEl && typeof panelEl.scrollIntoView === 'function') {
+                    panelEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+
+            function hideTip(){
+                if (tipEl) tipEl.hidden = true;
+            }
+            function showTipFor(el, clientX, clientY){
+                if (!tipEl) return;
+                var spec = getDrillSpec(el);
+                if (!spec) { hideTip(); return; }
+                var previewOpts = {
+                    month: (spec.month !== null) ? spec.month : 0,
+                    bucket: (spec.bucket !== null) ? spec.bucket : (spec.jp ? 'diputus' : 'all'),
+                    klas: (spec.klas !== null) ? spec.klas : '',
+                    jenis: (spec.jenis !== null) ? spec.jenis : '',
+                    jp: (spec.jp !== null) ? spec.jp : '',
+                    q: '',
+                    ignorePeriod: false
+                };
+                var matches = filterCases(previewOpts);
+                var titleParts = [];
+                if (spec.month !== null && spec.month > 0) titleParts.push((monthNames[spec.month] || ('Bln ' + spec.month)) + ' ' + curYear());
+                if (spec.klas) titleParts.push(spec.klas);
+                if (spec.jenis) titleParts.push(spec.jenis);
+                if (spec.jp) titleParts.push('Putusan: ' + spec.jp);
+                if (!titleParts.length || (spec.bucket && spec.bucket !== 'all')) {
+                    titleParts.push(bucketLabels[previewOpts.bucket] || 'Semua Perkara');
+                }
+                clearEl(tipEl);
+                tipEl.appendChild(mkEl('div', { className: 'pa-st-tip-title' }, titleParts.join(' · ')));
+                tipEl.appendChild(mkEl('div', { className: 'pa-st-tip-cnt' }, allCases.length ? (fmt(matches.length) + ' perkara cocok pada daftar impor/SIPP') : 'Belum ada rincian daftar perkara terhubung'));
+                if (matches.length) {
+                    var ul = mkEl('ul', { className: 'pa-st-tip-list' });
+                    matches.slice(0, 3).forEach(function(mc){
+                        ul.appendChild(mkEl('li', null, mc.no + (mc.klas ? (' — ' + mc.klas) : '')));
+                    });
+                    tipEl.appendChild(ul);
+                }
+                tipEl.appendChild(mkEl('div', { className: 'pa-st-tip-cta' }, 'Klik untuk membuka & menyaring tabel Daftar Perkara ↓'));
+                tipEl.hidden = false;
+
+                var rect = el.getBoundingClientRect();
+                var x = (typeof clientX === 'number' && clientX > 0) ? (clientX + 14) : (rect.left + rect.width / 2 - 120);
+                var y = (typeof clientY === 'number' && clientY > 0) ? (clientY + 14) : (rect.bottom + 8);
+                var tw = tipEl.offsetWidth || 260;
+                var th = tipEl.offsetHeight || 110;
+                if (x + tw > window.innerWidth - 12) x = Math.max(12, window.innerWidth - tw - 12);
+                if (y + th > window.innerHeight - 12) y = Math.max(12, (rect.top > th + 12 ? rect.top - th - 8 : window.innerHeight - th - 12));
+                tipEl.style.left = Math.round(x) + 'px';
+                tipEl.style.top = Math.round(y) + 'px';
+            }
+
+            function rebuildMonths(yr){
+                if (!moSel) return;
+                var ym = byYear[yr] || {};
+                var keys = Object.keys(ym).map(function(k){ return parseInt(k, 10); }).sort(function(a,b){ return a - b; });
+                var maxM = keys.length ? keys[keys.length - 1] : 12;
+                var prevM = parseInt(moSel.value, 10) || maxM;
+                clearEl(moSel);
+                for (var m = 1; m <= 12; m++) {
+                    if (!ym[m] && m > maxM) continue;
+                    var opt = mkEl('option', { value: String(m) }, monthNames[m] || ('Bulan ' + m));
+                    moSel.appendChild(opt);
+                }
+                moSel.value = ym[prevM] ? String(prevM) : String(maxM);
+            }
 
             function renderSvg(yr, maxMo){
-                var ym = payload.byYear[yr] || {};
+                var ym = byYear[yr] || {};
                 var wrap = root.querySelector('[data-st-svg-wrap]');
                 if (!wrap) return;
                 var ms = [];
@@ -4645,40 +5267,164 @@ add_shortcode('pa_statistik_perkara', static function () {
                 }
                 var linePts = [];
                 ms.forEach(function(r, idx){
+                    var mNum = idx + 1;
                     var cx = padL + slot * idx + slot / 2;
                     var vals = hasEc ? [r.diterima, r.diputus, r.ecourt] : [r.diterima, r.diputus];
                     var cols = hasEc ? ['#056e4f', '#d99316', '#1d8496'] : ['#056e4f', '#d99316'];
                     var labels = hasEc ? ['Masuk', 'Putus', 'e-Court'] : ['Masuk', 'Putus'];
+                    var buckets = hasEc ? ['diterima', 'diputus', 'ecourt'] : ['diterima', 'diputus'];
                     var totW = vals.length * bw + (vals.length - 1) * 3;
                     var startX = cx - totW / 2;
                     vals.forEach(function(v, vi){
                         var bh = Math.max(0, (v / niceMax) * ch);
                         var bx = (startX + vi * (bw + 3)).toFixed(1);
                         var by = (padT + ch - bh).toFixed(1);
-                        var rect = svgEl('rect', { x: bx, y: by, width: bw, height: bh.toFixed(1), rx: '3', fill: cols[vi] });
-                        rect.appendChild(svgEl('title', null, r.short + ' — ' + labels[vi] + ': ' + fmt(v)));
+                        var tipTx = r.short + ' — ' + labels[vi] + ': ' + fmt(v);
+                        var rect = svgEl('rect', {
+                            x: bx, y: by, width: bw, height: bh.toFixed(1), rx: '3', fill: cols[vi],
+                            'class': 'pa-st-bar-hit', tabindex: '0', role: 'button',
+                            'data-st-drill-month': String(mNum),
+                            'data-st-drill-bucket': buckets[vi],
+                            'aria-label': tipTx + '. Klik untuk lihat daftar perkara.'
+                        });
+                        rect.appendChild(svgEl('title', null, tipTx));
                         svg.appendChild(rect);
                     });
                     var ly = (padT + ch - (r.sisa / niceMax) * ch).toFixed(1);
-                    linePts.push([cx.toFixed(1), ly, r.sisa, r.short]);
-                    svg.appendChild(svgEl('text', { x: cx.toFixed(1), y: H - 10, 'text-anchor': 'middle', 'class': 'pa-st-axis-lbl' }, r.short));
+                    linePts.push([cx.toFixed(1), ly, r.sisa, r.short, mNum]);
+                    var axLbl = svgEl('text', {
+                        x: cx.toFixed(1), y: H - 10, 'text-anchor': 'middle',
+                        'class': 'pa-st-axis-lbl is-clickable', tabindex: '0', role: 'button',
+                        'data-st-drill-month': String(mNum),
+                        'data-st-drill-bucket': 'all',
+                        'aria-label': 'Lihat daftar perkara bulan ' + r.short + ' ' + yr
+                    }, r.short);
+                    svg.appendChild(axLbl);
                 });
                 if (linePts.length > 1) {
                     svg.appendChild(svgEl('polyline', { fill: 'none', stroke: '#b5453a', 'stroke-width': '2.4', points: linePts.map(function(p){ return p[0] + ',' + p[1]; }).join(' ') }));
                 }
                 linePts.forEach(function(p){
-                    var circ = svgEl('circle', { cx: p[0], cy: p[1], r: '4.2', fill: '#ffffff', stroke: '#b5453a', 'stroke-width': '2.2' });
-                    circ.appendChild(svgEl('title', null, p[3] + ' — Sisa Perkara: ' + fmt(p[2])));
+                    var tipTx = p[3] + ' — Sisa Perkara: ' + fmt(p[2]);
+                    var circ = svgEl('circle', {
+                        cx: p[0], cy: p[1], r: '4.5', fill: '#ffffff', stroke: '#b5453a', 'stroke-width': '2.2',
+                        'class': 'pa-st-pt-hit', tabindex: '0', role: 'button',
+                        'data-st-drill-month': String(p[4]),
+                        'data-st-drill-bucket': 'sisa',
+                        'aria-label': tipTx + '. Klik untuk lihat daftar perkara.'
+                    });
+                    circ.appendChild(svgEl('title', null, tipTx));
                     svg.appendChild(circ);
                 });
-                while (wrap.firstChild) { wrap.removeChild(wrap.firstChild); }
+                clearEl(wrap);
                 wrap.appendChild(svg);
             }
 
+            function renderBreakdowns(yr, maxMo){
+                var ym = byYear[yr] || {};
+                var kodeCard = root.querySelector('[data-st-kode-card]');
+                var kodeLbl = root.querySelector('[data-st-kode-lbl]');
+                var kodePills = root.querySelector('[data-st-kode-pills]');
+                var kodeList = root.querySelector('[data-st-kode-list]');
+                var jpCard = root.querySelector('[data-st-jp-card]');
+                var jpLbl = root.querySelector('[data-st-jp-lbl]');
+                var jpList = root.querySelector('[data-st-jp-list]');
+
+                var latestKode = null, latestGug = 0, latestPerm = 0, latestBeban = 0, latestLbl = '';
+                var jpAgg = {};
+                for (var m = 1; m <= maxMo; m++) {
+                    var row = ym[m];
+                    if (!row) continue;
+                    if (row.kode_perkara && Object.keys(row.kode_perkara).length) {
+                        latestKode = row.kode_perkara;
+                        latestGug = row.gugatan || 0;
+                        latestPerm = row.permohonan || 0;
+                        latestBeban = row.beban || 0;
+                        latestLbl = row.label || ((monthNames[m] || '') + ' ' + yr);
+                    }
+                    if (row.jenis_putusan) {
+                        Object.keys(row.jenis_putusan).forEach(function(k){
+                            jpAgg[k] = (jpAgg[k] || 0) + (row.jenis_putusan[k] || 0);
+                        });
+                    }
+                }
+
+                if (kodeCard && kodeList) {
+                    if (!latestKode) {
+                        kodeCard.hidden = true;
+                    } else {
+                        kodeCard.hidden = false;
+                        if (kodeLbl) kodeLbl.textContent = latestLbl;
+                        if (kodePills) {
+                            clearEl(kodePills);
+                            if (latestGug > 0 || latestPerm > 0) {
+                                kodePills.hidden = false;
+                                var pG = mkEl('button', { type: 'button', className: 'pa-stat-pill is-interactive', 'data-st-drill-jenis': 'Gugatan' }, 'Gugatan (Pdt.G): ');
+                                pG.appendChild(mkEl('strong', null, fmt(latestGug)));
+                                var pP = mkEl('button', { type: 'button', className: 'pa-stat-pill is-interactive', 'data-st-drill-jenis': 'Permohonan' }, 'Permohonan (Pdt.P): ');
+                                pP.appendChild(mkEl('strong', null, fmt(latestPerm)));
+                                kodePills.appendChild(pG);
+                                kodePills.appendChild(pP);
+                            } else {
+                                kodePills.hidden = true;
+                            }
+                        }
+                        var kEntries = Object.keys(latestKode).map(function(k){ return [k, latestKode[k]]; }).sort(function(a,b){ return b[1] - a[1]; }).slice(0, 10);
+                        var kSum = kEntries.reduce(function(acc, pair){ return acc + pair[1]; }, 0);
+                        var kDenom = latestBeban > 0 ? latestBeban : Math.max(1, kSum);
+                        clearEl(kodeList);
+                        kEntries.forEach(function(pair){
+                            var pct = Math.min(100, (pair[1] / kDenom) * 100);
+                            var rowEl = mkEl('div', { className: 'pa-stat-bd-row is-interactive', role: 'button', tabindex: '0', 'data-st-drill-klas': pair[0], 'aria-label': 'Lihat perkara klasifikasi ' + pair[0] });
+                            var lblEl = mkEl('div', { className: 'pa-stat-bd-lbl' });
+                            lblEl.appendChild(mkEl('span', null, pair[0]));
+                            var stEl = mkEl('strong', null, fmt(pair[1]) + ' ');
+                            stEl.appendChild(mkEl('small', null, '(' + fmtPct(pct) + ')'));
+                            lblEl.appendChild(stEl);
+                            var bar = mkEl('div', { className: 'pa-prog-bar' });
+                            bar.appendChild(mkEl('span', { style: 'width:' + pct.toFixed(1) + '%;' }));
+                            rowEl.appendChild(lblEl);
+                            rowEl.appendChild(bar);
+                            kodeList.appendChild(rowEl);
+                        });
+                    }
+                }
+
+                if (jpCard && jpList) {
+                    var jpEntries = Object.keys(jpAgg).map(function(k){ return [k, jpAgg[k]]; }).sort(function(a,b){ return b[1] - a[1]; }).slice(0, 10);
+                    if (!jpEntries.length) {
+                        jpCard.hidden = true;
+                    } else {
+                        jpCard.hidden = false;
+                        if (jpLbl) jpLbl.textContent = 's.d. ' + (monthNames[maxMo] || ('Bln ' + maxMo)) + ' ' + yr;
+                        var jpTot = Math.max(1, jpEntries.reduce(function(acc, p){ return acc + p[1]; }, 0));
+                        clearEl(jpList);
+                        jpEntries.forEach(function(pair){
+                            var pct = Math.min(100, (pair[1] / jpTot) * 100);
+                            var rowEl = mkEl('div', { className: 'pa-stat-bd-row is-interactive', role: 'button', tabindex: '0', 'data-st-drill-jp': pair[0], 'aria-label': 'Lihat perkara jenis putusan ' + pair[0] });
+                            var lblEl = mkEl('div', { className: 'pa-stat-bd-lbl' });
+                            lblEl.appendChild(mkEl('span', null, pair[0]));
+                            var stEl = mkEl('strong', null, fmt(pair[1]) + ' ');
+                            stEl.appendChild(mkEl('small', null, '(' + fmtPct(pct) + ')'));
+                            lblEl.appendChild(stEl);
+                            var bar = mkEl('div', { className: 'pa-prog-bar' });
+                            bar.appendChild(mkEl('span', { style: 'width:' + pct.toFixed(1) + '%;' }));
+                            rowEl.appendChild(lblEl);
+                            rowEl.appendChild(bar);
+                            jpList.appendChild(rowEl);
+                        });
+                    }
+                }
+            }
+
             function refreshView(){
-                var yr = parseInt(yrSel.value, 10);
-                var maxMo = parseInt(moSel.value, 10) || 12;
-                var ym = payload.byYear[yr] || {};
+                if (!hasPeriodStats()) {
+                    renderCaseTable();
+                    return;
+                }
+                var yr = curYear();
+                var maxMo = curMaxMo();
+                var ym = byYear[yr] || {};
                 var sisaLalu = 0, diterima = 0, diputus = 0, ecourt = 0, sisa = 0, foundFirst = false;
                 for (var m = 1; m <= maxMo; m++) {
                     if (!ym[m]) continue;
@@ -4697,7 +5443,7 @@ add_shortcode('pa_statistik_perkara', static function () {
                 var ratio = beban > 0 ? Math.min(100, (diputus / beban) * 100) : 0;
                 var ecPct = diterima > 0 ? Math.min(100, (ecourt / diterima) * 100) : 0;
 
-                var moName = (payload.monthNames && payload.monthNames[maxMo]) ? payload.monthNames[maxMo] : '';
+                var moName = monthNames[maxMo] || '';
                 var cTit = root.querySelector('[data-st-cum-title]');
                 var gTit = root.querySelector('[data-st-chart-title]');
                 if (cTit) cTit.textContent = 'Keadaan Perkara s.d. Bulan ' + moName + ' ' + yr;
@@ -4733,17 +5479,13 @@ add_shortcode('pa_statistik_perkara', static function () {
 
                 var rn = root.querySelector('[data-st-ratio-note]');
                 if (rn) {
-                    while (rn.firstChild) { rn.removeChild(rn.firstChild); }
+                    clearEl(rn);
                     rn.appendChild(document.createTextNode('Rasio penyelesaian: '));
-                    var s1 = document.createElement('strong');
-                    s1.textContent = fmtPct(ratio);
-                    rn.appendChild(s1);
+                    rn.appendChild(mkEl('strong', null, fmtPct(ratio)));
                     rn.appendChild(document.createTextNode(' (perkara putus dibanding beban perkara ' + fmt(beban) + ')'));
                     if (hasEc) {
                         rn.appendChild(document.createTextNode(' · Perkara masuk via e-Court: '));
-                        var s2 = document.createElement('strong');
-                        s2.textContent = fmtPct(ecPct);
-                        rn.appendChild(s2);
+                        rn.appendChild(mkEl('strong', null, fmtPct(ecPct)));
                     }
                 }
 
@@ -4751,14 +5493,121 @@ add_shortcode('pa_statistik_perkara', static function () {
                     tr.style.display = (tr.getAttribute('data-stat-row-yr') === String(yr)) ? '' : 'none';
                 });
 
+                if (state.month > maxMo) state.month = 0;
                 renderSvg(yr, maxMo);
+                renderBreakdowns(yr, maxMo);
+                renderCaseTable();
             }
 
-            yrSel.addEventListener('change', function(){
-                rebuildMonths(parseInt(yrSel.value, 10));
-                refreshView();
+            if (yrSel) {
+                yrSel.addEventListener('change', function(){
+                    state.month = 0; state.page = 1;
+                    rebuildMonths(parseInt(yrSel.value, 10));
+                    refreshView();
+                });
+            }
+            if (moSel) {
+                moSel.addEventListener('change', function(){
+                    state.month = 0; state.page = 1;
+                    refreshView();
+                });
+            }
+
+            if (qInp) {
+                qInp.addEventListener('input', function(){
+                    state.q = qInp.value || ''; state.page = 1; renderCaseTable();
+                });
+            }
+            if (klasSel) {
+                klasSel.addEventListener('change', function(){
+                    state.klas = klasSel.value || ''; state.page = 1; renderCaseTable();
+                });
+            }
+            if (ppSel) {
+                ppSel.addEventListener('change', function(){
+                    state.perPage = parseInt(ppSel.value, 10) || 15; state.page = 1; renderCaseTable();
+                });
+            }
+            root.querySelectorAll('[data-st-bucket-btn]').forEach(function(btn){
+                btn.addEventListener('click', function(){
+                    state.bucket = btn.getAttribute('data-st-bucket-btn') || 'all'; state.page = 1; renderCaseTable();
+                });
             });
-            moSel.addEventListener('change', refreshView);
+            if (pgPrev) pgPrev.addEventListener('click', function(){ state.page--; renderCaseTable(); });
+            if (pgNext) pgNext.addEventListener('click', function(){ state.page++; renderCaseTable(); });
+
+            var drillSelector = '[data-st-drill-bucket],[data-st-drill-month],[data-st-drill-klas],[data-st-drill-jenis],[data-st-drill-jp]';
+            root.addEventListener('click', function(e){
+                var trg = e.target && e.target.closest ? e.target.closest(drillSelector) : null;
+                if (!trg || !root.contains(trg)) return;
+                hideTip();
+                applyDrill(getDrillSpec(trg), true);
+            });
+            root.addEventListener('keydown', function(e){
+                if (e.key === 'Escape') { hideTip(); return; }
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                var trg = e.target && e.target.closest ? e.target.closest(drillSelector) : null;
+                if (!trg || !root.contains(trg)) return;
+                if (trg.tagName && trg.tagName.toLowerCase() === 'button') return;
+                e.preventDefault();
+                hideTip();
+                applyDrill(getDrillSpec(trg), true);
+            });
+            root.addEventListener('mouseover', function(e){
+                var trg = e.target && e.target.closest ? e.target.closest(drillSelector) : null;
+                if (!trg || !root.contains(trg)) return;
+                showTipFor(trg, e.clientX, e.clientY);
+            });
+            root.addEventListener('mousemove', function(e){
+                var trg = e.target && e.target.closest ? e.target.closest(drillSelector) : null;
+                if (!trg || !root.contains(trg)) { hideTip(); return; }
+                if (tipEl && !tipEl.hidden) showTipFor(trg, e.clientX, e.clientY);
+            });
+            root.addEventListener('mouseout', function(e){
+                var trg = e.target && e.target.closest ? e.target.closest(drillSelector) : null;
+                if (!trg) return;
+                var rel = e.relatedTarget;
+                if (!rel || !trg.contains(rel)) hideTip();
+            });
+            root.addEventListener('focusin', function(e){
+                var trg = e.target && e.target.closest ? e.target.closest(drillSelector) : null;
+                if (!trg || !root.contains(trg)) return;
+                showTipFor(trg, 0, 0);
+            });
+            root.addEventListener('focusout', function(){ hideTip(); });
+
+            // Baca parameter deep-link URL (?perkara_bucket=..., ?perkara_q=..., dll.)
+            var params = (window.URLSearchParams) ? new URLSearchParams(window.location.search || '') : null;
+            var didDeepLink = false;
+            if (params) {
+                var pYr = parseInt(params.get('perkara_year') || '', 10);
+                if (pYr && yrSel && byYear[pYr]) {
+                    yrSel.value = String(pYr);
+                    rebuildMonths(pYr);
+                    didDeepLink = true;
+                }
+                var pMo = parseInt(params.get('perkara_month') || '', 10);
+                if (pMo >= 1 && pMo <= 12) { state.month = pMo; didDeepLink = true; }
+                var pB = params.get('perkara_bucket');
+                if (pB && bucketLabels[pB]) { state.bucket = pB; didDeepLink = true; }
+                var pK = params.get('perkara_klas');
+                if (pK) { state.klas = pK; if (klasSel) klasSel.value = pK; didDeepLink = true; }
+                var pJ = params.get('perkara_jenis');
+                if (pJ === 'Gugatan' || pJ === 'Permohonan') { state.jenis = pJ; didDeepLink = true; }
+                var pJp = params.get('perkara_jp');
+                if (pJp) { state.jp = pJp; didDeepLink = true; }
+                var pQ = params.get('perkara_q');
+                if (pQ) { state.q = pQ; if (qInp) qInp.value = pQ; didDeepLink = true; }
+            }
+
+            if (hasPeriodStats()) {
+                refreshView();
+            } else {
+                renderCaseTable();
+            }
+            if ((didDeepLink || window.location.hash === '#daftar-perkara') && panelEl && typeof panelEl.scrollIntoView === 'function') {
+                window.setTimeout(function(){ panelEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
+            }
         })();
     </script>
     <?php endif; ?>
@@ -5006,6 +5855,7 @@ add_action('rest_api_init', static function () {
             );
 
             $items = array();
+            $seenKeys = array();
             foreach ((array) $rows as $r) {
                 $rt = (string) ($r['record_type'] ?? 'jadwal');
                 $m  = json_decode((string) ($r['meta_json'] ?? ''), true);
@@ -5020,15 +5870,53 @@ add_action('rest_api_init', static function () {
                     (string) ($m['pihak'] ?? ''),
                     (string) ($m['status_hukum'] ?? ''),
                 ));
+                $rTitle = (string) ($r['title'] ?? '');
+                $seenKeys[strtolower($rt . '|' . $rTitle)] = true;
                 $items[] = array(
                     'type'       => $rt,
                     'type_label' => (string) ($typeLblMap[$rt] ?? ucfirst($rt)),
-                    'title'      => (string) ($r['title'] ?? ''),
+                    'title'      => $rTitle,
                     'subtitle'   => (string) ($r['subtitle'] ?? ''),
                     'category'   => implode(' · ', $extra),
                     'date'       => !empty($r['event_date']) ? wp_date('d M Y', strtotime((string) $r['event_date'])) : '',
                     'url'        => $u,
                 );
+            }
+
+            if (count($items) < 12 && function_exists('pa_portal_resolve_statistik_case_list')) {
+                $caseBundle  = pa_portal_resolve_statistik_case_list();
+                $statPageUrl = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('statistik-perkara') : home_url('/statistik-perkara/');
+                $qLower      = strtolower($q);
+                foreach ((array) ($caseBundle['items'] ?? array()) as $c) {
+                    if (count($items) >= 12) {
+                        break;
+                    }
+                    $cNo   = (string) ($c['no'] ?? '');
+                    $cKlas = (string) ($c['klas'] ?? '');
+                    $cInfo = (string) ($c['info'] ?? '');
+                    $cSt   = (string) ($c['st'] ?? '');
+                    if ($cNo === '') {
+                        continue;
+                    }
+                    $hay = strtolower($cNo . ' ' . $cKlas . ' ' . $cInfo . ' ' . $cSt);
+                    if (strpos($hay, $qLower) === false) {
+                        continue;
+                    }
+                    $dk = strtolower('perkara|' . $cNo);
+                    if (isset($seenKeys[$dk])) {
+                        continue;
+                    }
+                    $seenKeys[$dk] = true;
+                    $items[] = array(
+                        'type'       => 'perkara',
+                        'type_label' => 'Daftar Perkara',
+                        'title'      => $cNo,
+                        'subtitle'   => trim($cKlas . ($cSt !== '' ? (' · ' . $cSt) : '')),
+                        'category'   => $cInfo,
+                        'date'       => !empty($c['ptgl']) ? (string) $c['ptgl'] : (string) ($c['tgl'] ?? ''),
+                        'url'        => add_query_arg('perkara_q', $cNo, $statPageUrl) . '#daftar-perkara',
+                    );
+                }
             }
 
             return new WP_REST_Response(array(
@@ -5626,31 +6514,152 @@ function pa_portal_render_statistik_svg_chart(array $yearMonthMap, int $year, in
 
     $pts = array();
     foreach ($months as $idx => $mr) {
+        $mNum = $idx + 1;
         $cx   = $padL + ($slot * $idx) + ($slot / 2);
         $vals = $hasEc
-            ? array(array($mr['in'], '#056e4f', 'Masuk'), array($mr['out'], '#d99316', 'Putus'), array($mr['ec'], '#1d8496', 'e-Court'))
-            : array(array($mr['in'], '#056e4f', 'Masuk'), array($mr['out'], '#d99316', 'Putus'));
+            ? array(
+                array($mr['in'], '#056e4f', 'Masuk', 'diterima'),
+                array($mr['out'], '#d99316', 'Putus', 'diputus'),
+                array($mr['ec'], '#1d8496', 'e-Court', 'ecourt'),
+            )
+            : array(
+                array($mr['in'], '#056e4f', 'Masuk', 'diterima'),
+                array($mr['out'], '#d99316', 'Putus', 'diputus'),
+            );
         $totW   = count($vals) * $bw + (count($vals) - 1) * 3;
         $startX = $cx - ($totW / 2);
         foreach ($vals as $vi => $vTuple) {
-            $bh  = round(($vTuple[0] / $niceMax) * $ch, 1);
-            $bx  = round($startX + $vi * ($bw + 3), 1);
-            $by  = round($padT + $ch - $bh, 1);
-            $svg .= '<rect x="' . $bx . '" y="' . $by . '" width="' . $bw . '" height="' . $bh . '" rx="3" fill="' . $vTuple[1] . '"><title>' . esc_html($mr['short'] . ' — ' . $vTuple[2] . ': ' . number_format($vTuple[0], 0, ',', '.')) . '</title></rect>';
+            $bh    = round(($vTuple[0] / $niceMax) * $ch, 1);
+            $bx    = round($startX + $vi * ($bw + 3), 1);
+            $by    = round($padT + $ch - $bh, 1);
+            $tipTx = $mr['short'] . ' — ' . $vTuple[2] . ': ' . number_format($vTuple[0], 0, ',', '.');
+            $svg  .= '<rect x="' . $bx . '" y="' . $by . '" width="' . $bw . '" height="' . $bh . '" rx="3" fill="' . $vTuple[1] . '"'
+                . ' class="pa-st-bar-hit" tabindex="0" role="button"'
+                . ' data-st-drill-month="' . $mNum . '" data-st-drill-bucket="' . $vTuple[3] . '"'
+                . ' aria-label="' . esc_attr($tipTx . '. Klik untuk lihat daftar perkara.') . '">'
+                . '<title>' . esc_html($tipTx) . '</title></rect>';
         }
         $ly    = round($padT + $ch - (($mr['rem'] / $niceMax) * $ch), 1);
-        $pts[] = array(round($cx, 1), $ly, $mr['rem'], $mr['short']);
-        $svg  .= '<text x="' . round($cx, 1) . '" y="' . ($h - 10) . '" text-anchor="middle" class="pa-st-axis-lbl">' . esc_html($mr['short']) . '</text>';
+        $pts[] = array(round($cx, 1), $ly, $mr['rem'], $mr['short'], $mNum);
+        $svg  .= '<text x="' . round($cx, 1) . '" y="' . ($h - 10) . '" text-anchor="middle" class="pa-st-axis-lbl is-clickable"'
+            . ' tabindex="0" role="button" data-st-drill-month="' . $mNum . '" data-st-drill-bucket="all"'
+            . ' aria-label="' . esc_attr('Lihat daftar perkara bulan ' . $mr['short'] . ' ' . $year) . '">'
+            . esc_html($mr['short']) . '</text>';
     }
     if (count($pts) > 1) {
         $ptStr = implode(' ', array_map(static fn (array $p): string => $p[0] . ',' . $p[1], $pts));
         $svg  .= '<polyline fill="none" stroke="#b5453a" stroke-width="2.4" points="' . esc_attr($ptStr) . '"/>';
     }
     foreach ($pts as $p) {
-        $svg .= '<circle cx="' . $p[0] . '" cy="' . $p[1] . '" r="4.2" fill="#ffffff" stroke="#b5453a" stroke-width="2.2"><title>' . esc_html($p[3] . ' — Sisa Perkara: ' . number_format((int) $p[2], 0, ',', '.')) . '</title></circle>';
+        $tipTx = $p[3] . ' — Sisa Perkara: ' . number_format((int) $p[2], 0, ',', '.');
+        $svg  .= '<circle cx="' . $p[0] . '" cy="' . $p[1] . '" r="4.5" fill="#ffffff" stroke="#b5453a" stroke-width="2.2"'
+            . ' class="pa-st-pt-hit" tabindex="0" role="button"'
+            . ' data-st-drill-month="' . (int) $p[4] . '" data-st-drill-bucket="sisa"'
+            . ' aria-label="' . esc_attr($tipTx . '. Klik untuk lihat daftar perkara.') . '">'
+            . '<title>' . esc_html($tipTx) . '</title></circle>';
     }
     $svg .= '</svg>';
     return $svg;
+}
+
+function pa_portal_resolve_statistik_case_list(): array {
+    $cfg        = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $sourceMode = sanitize_key((string) ($cfg['sipp_list_source_mode'] ?? 'auto'));
+    $sippUrl    = function_exists('pa_sipp_list_perkara_resolve_url') ? pa_sipp_list_perkara_resolve_url('') : '';
+    $rawData    = array('ok' => false, 'source' => 'empty', 'source_format' => '', 'has_pihak' => false, 'period' => '', 'fetched_at' => '', 'items' => array(), 'url' => $sippUrl);
+
+    if ($sourceMode !== 'sipp_only' && function_exists('pa_sipp_list_perkara_get_imported')) {
+        $imp = pa_sipp_list_perkara_get_imported();
+        if (!empty($imp['items']) && is_array($imp['items'])) {
+            $rawData = array(
+                'ok'            => true,
+                'source'        => 'lipa1_import',
+                'source_format' => (string) ($imp['source_format'] ?? 'lipa1'),
+                'has_pihak'     => !empty($imp['has_pihak']),
+                'period'        => (string) ($imp['period'] ?? ''),
+                'fetched_at'    => (string) ($imp['imported_at'] ?? ''),
+                'items'         => array_values((array) $imp['items']),
+                'url'           => $sippUrl,
+            );
+        }
+    }
+
+    if (empty($rawData['items']) && function_exists('pa_sipp_list_perkara_fetch')) {
+        $fetched = pa_sipp_list_perkara_fetch('', 200, false);
+        if (!empty($fetched['items']) && is_array($fetched['items'])) {
+            $rawData = array(
+                'ok'            => true,
+                'source'        => (string) ($fetched['source'] ?? 'live_sipp'),
+                'source_format' => (string) ($fetched['source_format'] ?? ''),
+                'has_pihak'     => !empty($fetched['has_pihak']),
+                'period'        => (string) ($fetched['period'] ?? ''),
+                'fetched_at'    => (string) ($fetched['fetched_at'] ?? ''),
+                'items'         => array_values((array) $fetched['items']),
+                'url'           => (string) ($fetched['url'] ?? $sippUrl),
+            );
+        }
+    }
+
+    $normalized = array();
+    foreach ((array) ($rawData['items'] ?? array()) as $it) {
+        if (!is_array($it)) {
+            continue;
+        }
+        $nomor = trim((string) ($it['nomor'] ?? ''));
+        if ($nomor === '') {
+            continue;
+        }
+        $tglRaw = trim((string) ($it['tanggal'] ?? ''));
+        $tYmd   = trim((string) ($it['tanggal_ymd'] ?? ''));
+        if ($tYmd === '' && $tglRaw !== '' && function_exists('pa_portal_excel_serial_to_ymd')) {
+            $tYmd = pa_portal_excel_serial_to_ymd($tglRaw, false);
+        }
+        $pYmd   = trim((string) ($it['putus_ymd'] ?? ''));
+        $pTgl   = trim((string) ($it['putus_tanggal'] ?? ''));
+        if ($pTgl === '' && $pYmd !== '' && function_exists('pa_sipp_list_perkara_format_id_date')) {
+            $pTgl = pa_sipp_list_perkara_format_id_date($pYmd, '');
+        }
+        $st     = trim((string) ($it['status'] ?? ''));
+        $jp     = trim((string) ($it['jenis_putusan'] ?? ''));
+        if ($jp === '' && preg_match('/^putus\s*[—–-]\s*(.+)$/iu', $st, $jpm)) {
+            $jp = trim((string) $jpm[1]);
+        }
+        $jns = trim((string) ($it['jenis_perkara'] ?? ''));
+        if ($jns !== 'Permohonan' && $jns !== 'Gugatan') {
+            $jns = (stripos($nomor, 'Pdt.P') !== false) ? 'Permohonan' : 'Gugatan';
+        }
+        $info   = trim((string) ($it['pihak'] ?? ''));
+        $isEc   = (preg_match('/\be-?court\b/i', $st . ' ' . $info) ? 1 : 0);
+        $detail = esc_url_raw((string) ($it['detail_url'] ?? ''), array('http', 'https'));
+
+        $normalized[] = array(
+            'no'   => $nomor,
+            'tgl'  => $tglRaw,
+            'tymd' => $tYmd,
+            'ptgl' => $pTgl,
+            'pymd' => $pYmd,
+            'klas' => trim((string) ($it['klasifikasi'] ?? '')),
+            'jns'  => $jns,
+            'info' => $info,
+            'st'   => $st,
+            'jp'   => $jp,
+            'lama' => trim((string) ($it['lama'] ?? '')),
+            'url'  => $detail,
+            'ec'   => $isEc,
+        );
+    }
+
+    return array(
+        'ok'            => !empty($normalized),
+        'source'        => (string) ($rawData['source'] ?? 'empty'),
+        'source_format' => (string) ($rawData['source_format'] ?? ''),
+        'has_pihak'     => !empty($rawData['has_pihak']),
+        'period'        => (string) ($rawData['period'] ?? ''),
+        'fetched_at'    => (string) ($rawData['fetched_at'] ?? ''),
+        'sipp_url'      => (string) ($rawData['url'] ?? $sippUrl),
+        'total'         => count($normalized),
+        'items'         => $normalized,
+    );
 }
 
 function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara', int $widthCols = 5, string $statsStyle = 'auto'): string {
@@ -5685,26 +6694,34 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara', in
         }
         $maxMo = !empty($monthMap) ? max(array_keys($monthMap)) : (int) wp_date('n');
         $sum   = pa_portal_summarize_statistik_ytd($monthMap, $maxMo);
+        $statAllUrl = $statUrl . '#daftar-perkara';
+        $kpiHref    = static function (string $bucket) use ($statUrl): string {
+            return add_query_arg('perkara_bucket', $bucket, $statUrl) . '#daftar-perkara';
+        };
         ob_start();
         ?>
         <section class="pa-grid-panel pa-stats-panel pa-stats-wide" aria-label="<?php echo esc_attr($heading); ?>">
             <div class="pa-gp-head">
                 <h2 class="pa-gp-title">Keadaan Perkara s.d. Bulan <?php echo esc_html(($monthNames[$maxMo] ?? '') . ' ' . $activeYr); ?></h2>
-                <a class="pa-gp-more" href="<?php echo esc_url($statUrl); ?>">Analisis Lengkap →</a>
+                <a class="pa-gp-more" href="<?php echo esc_url($statAllUrl); ?>">Grafik &amp; Daftar →</a>
             </div>
             <div class="pa-st-kpis">
-                <div class="pa-st-kpi is-slate"><span class="pa-st-kpi-idx">1</span><span class="pa-st-kpi-lbl">Sisa Tahun Lalu</span><strong class="pa-st-kpi-val"><?php echo esc_html(number_format($sum['sisa_lalu'], 0, ',', '.')); ?></strong></div>
-                <div class="pa-st-kpi is-emerald"><span class="pa-st-kpi-idx">2</span><span class="pa-st-kpi-lbl">Perkara Masuk</span><strong class="pa-st-kpi-val"><?php echo esc_html(number_format($sum['diterima'], 0, ',', '.')); ?></strong></div>
-                <div class="pa-st-kpi is-amber"><span class="pa-st-kpi-idx">3</span><span class="pa-st-kpi-lbl">Perkara Putus</span><strong class="pa-st-kpi-val"><?php echo esc_html(number_format($sum['diputus'], 0, ',', '.')); ?></strong></div>
-                <div class="pa-st-kpi is-teal"><span class="pa-st-kpi-idx">4</span><span class="pa-st-kpi-lbl">Perkara E-Court</span><strong class="pa-st-kpi-val"><?php echo $sum['has_ecourt'] ? esc_html(number_format($sum['ecourt'], 0, ',', '.')) : '—'; ?></strong><small class="pa-st-kpi-sub"><?php echo $sum['has_ecourt'] ? esc_html(number_format($sum['ecourt_pct'], 1, ',', '.') . '% masuk') : 'Belum tercatat'; ?></small></div>
-                <div class="pa-st-kpi is-terra"><span class="pa-st-kpi-idx">5</span><span class="pa-st-kpi-lbl">Sisa Perkara</span><strong class="pa-st-kpi-val"><?php echo esc_html(number_format($sum['sisa'], 0, ',', '.')); ?></strong></div>
+                <a class="pa-st-kpi is-slate is-widget-link" href="<?php echo esc_url($kpiHref('sisa_lalu')); ?>" title="Klik untuk melihat daftar sisa perkara tahun lalu"><span class="pa-st-kpi-idx">1</span><span class="pa-st-kpi-lbl">Sisa Tahun Lalu</span><strong class="pa-st-kpi-val"><?php echo esc_html(number_format($sum['sisa_lalu'], 0, ',', '.')); ?></strong><span class="pa-st-kpi-cta">Lihat daftar →</span></a>
+                <a class="pa-st-kpi is-emerald is-widget-link" href="<?php echo esc_url($kpiHref('diterima')); ?>" title="Klik untuk melihat daftar perkara masuk"><span class="pa-st-kpi-idx">2</span><span class="pa-st-kpi-lbl">Perkara Masuk</span><strong class="pa-st-kpi-val"><?php echo esc_html(number_format($sum['diterima'], 0, ',', '.')); ?></strong><span class="pa-st-kpi-cta">Lihat daftar →</span></a>
+                <a class="pa-st-kpi is-amber is-widget-link" href="<?php echo esc_url($kpiHref('diputus')); ?>" title="Klik untuk melihat daftar perkara putus"><span class="pa-st-kpi-idx">3</span><span class="pa-st-kpi-lbl">Perkara Putus</span><strong class="pa-st-kpi-val"><?php echo esc_html(number_format($sum['diputus'], 0, ',', '.')); ?></strong><span class="pa-st-kpi-cta">Lihat daftar →</span></a>
+                <?php if ($sum['has_ecourt']) : ?>
+                    <a class="pa-st-kpi is-teal is-widget-link" href="<?php echo esc_url($kpiHref('ecourt')); ?>" title="Klik untuk melihat daftar perkara e-Court"><span class="pa-st-kpi-idx">4</span><span class="pa-st-kpi-lbl">Perkara E-Court</span><strong class="pa-st-kpi-val"><?php echo esc_html(number_format($sum['ecourt'], 0, ',', '.')); ?></strong><small class="pa-st-kpi-sub"><?php echo esc_html(number_format($sum['ecourt_pct'], 1, ',', '.') . '% masuk'); ?></small></a>
+                <?php else : ?>
+                    <div class="pa-st-kpi is-teal"><span class="pa-st-kpi-idx">4</span><span class="pa-st-kpi-lbl">Perkara E-Court</span><strong class="pa-st-kpi-val">—</strong><small class="pa-st-kpi-sub">Belum tercatat</small></div>
+                <?php endif; ?>
+                <a class="pa-st-kpi is-terra is-widget-link" href="<?php echo esc_url($kpiHref('sisa')); ?>" title="Klik untuk melihat daftar sisa perkara"><span class="pa-st-kpi-idx">5</span><span class="pa-st-kpi-lbl">Sisa Perkara</span><strong class="pa-st-kpi-val"><?php echo esc_html(number_format($sum['sisa'], 0, ',', '.')); ?></strong><span class="pa-st-kpi-cta">Lihat daftar →</span></a>
             </div>
             <div class="pa-st-svg-wrap" style="margin-top:4px;">
                 <?php echo pa_portal_render_statistik_svg_chart($monthMap, $activeYr, $maxMo); ?>
             </div>
             <div class="pa-stats-panel-foot">
                 <span>Rasio penyelesaian: <strong><?php echo esc_html(number_format($sum['ratio'], 1, ',', '.') . '%'); ?></strong> · Sumber: <?php echo ($resolved['source'] === 'sipp_web') ? 'SIPP Web' : 'LIPA 1 / Portal'; ?></span>
-                <a href="<?php echo esc_url($statUrl); ?>">Lihat Grafik &amp; Tabel Lengkap →</a>
+                <a href="<?php echo esc_url($statAllUrl); ?>">Lihat Grafik &amp; Daftar Perkara →</a>
             </div>
         </section>
         <?php
@@ -5740,18 +6757,22 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara', in
     }
     $totBeban = $hasSisaLalu ? ($earliestSisaLalu + $totIn) : $totIn;
     $ratio    = $totBeban > 0 ? min(100, round(($totOut / $totBeban) * 100, 1)) : 0;
+    $statAllUrl = $statUrl . '#daftar-perkara';
+    $kpiHref    = static function (string $bucket) use ($statUrl): string {
+        return add_query_arg('perkara_bucket', $bucket, $statUrl) . '#daftar-perkara';
+    };
     ob_start();
     ?>
     <section class="pa-grid-panel pa-stats-panel" aria-label="<?php echo esc_attr($heading); ?>">
         <div class="pa-gp-head">
             <h2 class="pa-gp-title"><?php echo esc_html($heading); ?><?php echo !empty($yrData['year']) ? ' <small style="font-size:12px;font-weight:700;color:#64748b;">(' . esc_html((string) $yrData['year']) . ')</small>' : ''; ?></h2>
-            <a class="pa-gp-more" href="<?php echo esc_url($statUrl); ?>">Detail →</a>
+            <a class="pa-gp-more" href="<?php echo esc_url($statAllUrl); ?>">Detail →</a>
         </div>
         <div class="pa-stats-mini-kpis">
-            <div class="pa-smk"><span>Diterima</span><strong><?php echo esc_html(number_format($totIn, 0, ',', '.')); ?></strong></div>
-            <div class="pa-smk"><span>Diputus</span><strong><?php echo esc_html(number_format($totOut, 0, ',', '.')); ?></strong></div>
-            <div class="pa-smk"><span>Sisa<?php echo $lastLabel !== '' ? ' · ' . esc_html($lastLabel) : ''; ?></span><strong><?php echo esc_html(number_format($lastRem, 0, ',', '.')); ?></strong></div>
-            <div class="pa-smk pa-smk-accent"><span>Penyelesaian</span><strong><?php echo esc_html((string) $ratio); ?>%</strong></div>
+            <a class="pa-smk is-widget-link" href="<?php echo esc_url($kpiHref('diterima')); ?>" title="Klik untuk melihat daftar perkara masuk"><span>Diterima</span><strong><?php echo esc_html(number_format($totIn, 0, ',', '.')); ?></strong></a>
+            <a class="pa-smk is-widget-link" href="<?php echo esc_url($kpiHref('diputus')); ?>" title="Klik untuk melihat daftar perkara putus"><span>Diputus</span><strong><?php echo esc_html(number_format($totOut, 0, ',', '.')); ?></strong></a>
+            <a class="pa-smk is-widget-link" href="<?php echo esc_url($kpiHref('sisa')); ?>" title="Klik untuk melihat daftar sisa perkara"><span>Sisa<?php echo $lastLabel !== '' ? ' · ' . esc_html($lastLabel) : ''; ?></span><strong><?php echo esc_html(number_format($lastRem, 0, ',', '.')); ?></strong></a>
+            <a class="pa-smk pa-smk-accent is-widget-link" href="<?php echo esc_url($statAllUrl); ?>" title="Klik untuk melihat grafik dan daftar perkara"><span>Penyelesaian</span><strong><?php echo esc_html((string) $ratio); ?>%</strong></a>
         </div>
         <?php if (!empty($rows)) : ?>
             <div class="pa-stats-mini-bars">
@@ -5776,7 +6797,7 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara', in
             </div>
             <div class="pa-stats-panel-foot">
                 <span><?php echo count($rows); ?> periode<?php echo ($latestGug > 0 || $latestPerm > 0) ? (' · Gugatan ' . number_format($latestGug, 0, ',', '.') . ' · Permohonan ' . number_format($latestPerm, 0, ',', '.')) : ''; ?></span>
-                <a href="<?php echo esc_url($statUrl); ?>">Rincian Perkara →</a>
+                <a href="<?php echo esc_url($statAllUrl); ?>">Lihat Grafik &amp; Daftar Perkara →</a>
             </div>
         <?php else : ?>
             <p class="pa-sched-empty">Data statistik perkara periode berjalan sedang dalam proses pembaruan berkala.<?php
@@ -7320,6 +8341,7 @@ add_action('rest_api_init', static function () {
                 array('Jadwal Sidang & SIPP', 'agenda-jadwal-persidangan', 'Layanan', 'Agenda persidangan harian & integrasi SIPP'),
                 array('Pendaftaran e-Court', 'e-court', 'Layanan', 'Pendaftaran perkara, pembayaran, & sidang elektronik'),
                 array('Direktori Putusan', 'direktori-putusan', 'Layanan', 'Publikasi putusan Mahkamah Agung RI'),
+                array('Statistik & Daftar Perkara', 'statistik-perkara', 'Data Perkara', 'Rekapitulasi keadaan perkara bulanan & daftar perkara SIPP/LIPA 1'),
                 array('Panjar & Radius Biaya', 'biaya-proses-berperkara', 'Layanan', 'SK Ketua tentang taksiran panjar & radius panggilan'),
                 array('Layanan Kelompok Rentan & Disabilitas', 'disabilitas', 'Inklusif', 'Fasilitas layanan prioritas & aksesibilitas disabilitas'),
                 array('Informasi Serta-Merta', 'informasi-serta-merta', 'KMA 2-144', 'Pemberitahuan segera kondisi layanan & utilitas'),
@@ -7371,13 +8393,52 @@ add_action('rest_api_init', static function () {
                         $like, $like, $like
                     ), ARRAY_A);
                     foreach ((array) $docs as $d) {
+                        $rawDocUrl = trim((string) ($d['doc_url'] ?? ''));
+                        $docCand   = ($rawDocUrl !== '' && strpos($rawDocUrl, '/') === 0 && strpos($rawDocUrl, '//') !== 0)
+                            ? home_url($rawDocUrl)
+                            : $rawDocUrl;
+                        $safeDocUrl = esc_url_raw($docCand, array('http', 'https'));
+                        if ($safeDocUrl === '') {
+                            $safeDocUrl = function_exists('pa_sinova_resolve_page_url')
+                                ? pa_sinova_resolve_page_url((string) $d['page_slug'])
+                                : home_url('/' . ltrim((string) $d['page_slug'], '/') . '/');
+                        }
                         $items[] = array(
                             'type'  => 'doc',
                             'badge' => 'Dokumen ' . (string) $d['year'],
                             'title' => (string) $d['title'],
-                            'url'   => esc_url_raw((string) $d['doc_url']),
+                            'url'   => $safeDocUrl,
                             'desc'  => 'Modul: ' . (string) $d['page_slug'],
                         );
+                    }
+                }
+
+                if (strlen($q) >= 2 && function_exists('pa_portal_resolve_statistik_case_list')) {
+                    $caseBundle = pa_portal_resolve_statistik_case_list();
+                    $statUrl    = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('statistik-perkara') : home_url('/statistik-perkara/');
+                    $caseAdded  = 0;
+                    foreach ((array) ($caseBundle['items'] ?? array()) as $c) {
+                        if ($caseAdded >= 4) {
+                            break;
+                        }
+                        $cNo   = trim((string) ($c['no'] ?? ''));
+                        $cKlas = trim((string) ($c['klas'] ?? ''));
+                        $cInfo = trim((string) ($c['info'] ?? ''));
+                        $cSt   = trim((string) ($c['st'] ?? ''));
+                        if ($cNo === '') {
+                            continue;
+                        }
+                        if (strpos(strtolower($cNo . ' ' . $cKlas . ' ' . $cInfo . ' ' . $cSt), $ql) === false) {
+                            continue;
+                        }
+                        $items[] = array(
+                            'type'  => 'perkara',
+                            'badge' => 'Perkara',
+                            'title' => $cNo,
+                            'url'   => add_query_arg('perkara_q', $cNo, $statUrl) . '#daftar-perkara',
+                            'desc'  => trim($cKlas . ($cSt !== '' ? (' · ' . $cSt) : '')),
+                        );
+                        $caseAdded++;
                     }
                 }
             }
@@ -9844,53 +10905,27 @@ function pa_portal_parse_statistik_spreadsheet(array $rows, string $overridePeri
     }
 
     if ($isLipa1) {
-        $repMonth = 0;
-        $repYear  = ($overrideYear >= 1990 && $overrideYear <= 2099) ? $overrideYear : 0;
-        $satker   = '';
+        $ovMonth     = 0;
+        $ovYear      = ($overrideYear >= 1990 && $overrideYear <= 2099) ? $overrideYear : 0;
+        $bannerMonth = 0;
+        $bannerYear  = 0;
+        $satker      = '';
 
         if (trim($overridePeriod) !== '') {
-            if (preg_match('/\b(20\d{2}|19\d{2})\b/', $overridePeriod, $ym) && $repYear === 0) {
-                $repYear = (int) $ym[1];
+            if (preg_match('/\b(20\d{2}|19\d{2})\b/', $overridePeriod, $ym)) {
+                $ovYear = (int) $ym[1];
             }
             foreach ($monthLookup as $mKey => $mNum) {
                 if (preg_match('/\b' . preg_quote($mKey, '/') . '\b/i', $overridePeriod)) {
-                    $repMonth = $mNum;
+                    $ovMonth = $mNum;
                     break;
                 }
             }
         }
 
-        for ($ri = 0; $ri < min(8, count($rows)); $ri++) {
-            $joined = trim(implode(' ', (array) $rows[$ri]));
-            if ($satker === '' && preg_match('/PENGADILAN\s+AGAMA\s+.+/i', $joined)) {
-                $satker = $joined;
-            }
-            if ($repYear === 0 && preg_match('/\b(20\d{2}|19\d{2})\b/', $joined, $ym)) {
-                $repYear = (int) $ym[1];
-            }
-            if ($repMonth === 0) {
-                foreach ($monthLookup as $mKey => $mNum) {
-                    if (preg_match('/\b' . preg_quote($mKey, '/') . '\b/i', $joined)) {
-                        $repMonth = $mNum;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if ($repYear === 0) {
-            $repYear = (int) wp_date('Y');
-        }
-        if ($repMonth === 0) {
-            $repMonth = (int) wp_date('n');
-        }
-
-        $periodStart = sprintf('%04d-%02d-01', $repYear, $repMonth);
-        $lastDay     = (int) gmdate('t', (int) strtotime($periodStart));
-        $periodEnd   = sprintf('%04d-%02d-%02d', $repYear, $repMonth, $lastDay);
-        $periodLabel = ($idMonthNames[$repMonth] ?? 'Januari') . ' ' . $repYear;
-
-        $dataStart = 0;
+        // 1. Cari baris header & awal data terlebih dahulu
+        $headerRowIdx = -1;
+        $dataStart    = 0;
         $colNomor = 1; $colKode = 2; $colTerima = 5; $colPutus = 9; $colJenisPut = 10; $colEcourt = -1;
         for ($ri = 0; $ri < min(15, count($rows)); $ri++) {
             $r = (array) $rows[$ri];
@@ -9900,28 +10935,50 @@ function pa_portal_parse_statistik_spreadsheet(array $rows, string $overridePeri
                 }
             }
             if (count($r) >= 6 && ($r[0] ?? '') === '1' && ($r[1] ?? '') === '2' && ($r[2] ?? '') === '3') {
+                if ($headerRowIdx < 0) {
+                    $headerRowIdx = max(0, $ri - 1);
+                }
                 $dataStart = $ri + 1;
                 break;
             }
             $rLow = strtolower(implode(' ', $r));
             if (strpos($rLow, 'nomor perkara') !== false) {
+                if ($headerRowIdx < 0) {
+                    $headerRowIdx = $ri;
+                }
                 $dataStart = $ri + 1;
             } elseif ($dataStart === 0 && count($r) >= 10 && isset($r[1]) && preg_match('/\d+\/[A-Za-z.]+\/\d{4}\//', (string) $r[1])) {
+                if ($headerRowIdx < 0) {
+                    $headerRowIdx = $ri;
+                }
                 $dataStart = $ri;
                 break;
             }
         }
 
-        $sisaLalu   = 0;
-        $diterima   = 0;
-        $diputus    = 0;
-        $ecourt     = 0;
-        $gugatan    = 0;
-        $permohonan = 0;
-        $kodeMap    = array();
-        $putusanMap = array();
-        $totalCases = 0;
+        // 2. Pindai nama satker & periode HANYA dari baris banner sebelum header (jangan pernah memindai baris data!)
+        $bannerLimit = ($headerRowIdx > 0) ? $headerRowIdx : 0;
+        for ($ri = 0; $ri < $bannerLimit; $ri++) {
+            $joined = trim(implode(' ', (array) $rows[$ri]));
+            if ($satker === '' && preg_match('/PENGADILAN\s+AGAMA\s+.+/i', $joined)) {
+                $satker = $joined;
+            }
+            if ($bannerYear === 0 && preg_match('/\b(20\d{2}|19\d{2})\b/', $joined, $ym)) {
+                $bannerYear = (int) $ym[1];
+            }
+            if ($bannerMonth === 0) {
+                foreach ($monthLookup as $mKey => $mNum) {
+                    if (preg_match('/\b' . preg_quote($mKey, '/') . '\b/i', $joined)) {
+                        $bannerMonth = $mNum;
+                        break;
+                    }
+                }
+            }
+        }
 
+        // 3. Kumpulkan perkara unik dengan aturan deduplikasi Latest-Progress-Wins
+        $cases      = array();
+        $totalRows  = 0;
         for ($ri = $dataStart; $ri < count($rows); $ri++) {
             $r = (array) $rows[$ri];
             if (count($r) < 10) {
@@ -9935,75 +10992,256 @@ function pa_portal_parse_statistik_spreadsheet(array $rows, string $overridePeri
                 continue;
             }
 
-            $totalCases++;
+            $totalRows++;
             $kode    = trim((string) ($r[$colKode] ?? '')) ?: 'Lainnya';
             $tTerima = pa_portal_excel_serial_to_ymd((string) ($r[$colTerima] ?? ''), false);
             $tPutus  = pa_portal_excel_serial_to_ymd((string) ($r[$colPutus] ?? ''), false);
             $jPutus  = trim((string) ($r[$colJenisPut] ?? ''));
-
-            if (stripos($nomor, 'Pdt.P') !== false) {
-                $permohonan++;
-            } else {
-                $gugatan++;
+            $isEc    = false;
+            if ($colEcourt >= 0) {
+                $ecCell = strtolower(trim((string) ($r[$colEcourt] ?? '')));
+                $isEc   = in_array($ecCell, array('1', 'ya', 'yes', 'true', 'e-court', 'ecourt'), true);
+            }
+            $score = 0;
+            if ($tPutus !== '' || $jPutus !== '') {
+                $score += 1000;
+            }
+            if ($jPutus !== '') {
+                $score += 200;
+            }
+            if (trim((string) ($r[8] ?? '')) !== '') {
+                $score += 100;
+            }
+            if (trim((string) ($r[7] ?? '')) !== '') {
+                $score += 50;
+            }
+            if (trim((string) ($r[6] ?? '')) !== '') {
+                $score += 25;
+            }
+            if (trim((string) ($r[3] ?? '')) !== '') {
+                $score += 10;
+            }
+            if (trim((string) ($r[11] ?? '')) !== '') {
+                $score += 5;
             }
 
-            if ($tTerima !== '' && $tTerima < $periodStart) {
-                $sisaLalu++;
-            } else {
-                $diterima++;
-                if ($colEcourt >= 0) {
-                    $ecCell = strtolower(trim((string) ($r[$colEcourt] ?? '')));
-                    if (in_array($ecCell, array('1', 'ya', 'yes', 'true', 'e-court', 'ecourt'), true)) {
-                        $ecourt++;
-                    }
+            $dedupKey = strtolower((string) preg_replace('/\s+/', '', $nomor));
+            if (isset($cases[$dedupKey])) {
+                $prev = $cases[$dedupKey];
+                if ($score < $prev['score'] || ($score === $prev['score'] && $tPutus < $prev['tPutus'])) {
+                    continue;
                 }
             }
-
-            if ($tPutus !== '' && $tPutus <= $periodEnd) {
-                $diputus++;
-                $jpKey              = $jPutus !== '' ? $jPutus : 'Diputus';
-                $putusanMap[$jpKey] = ($putusanMap[$jpKey] ?? 0) + 1;
-            }
-
-            $kodeMap[$kode] = ($kodeMap[$kode] ?? 0) + 1;
+            $cases[$dedupKey] = array(
+                'nomor'   => $nomor,
+                'kode'    => $kode,
+                'tTerima' => $tTerima,
+                'tPutus'  => $tPutus,
+                'jPutus'  => $jPutus,
+                'ecourt'  => $isEc,
+                'score'   => $score,
+            );
         }
 
-        if ($totalCases === 0) {
+        if (empty($cases)) {
             return array('status' => 'error', 'format' => 'lipa1', 'items' => array(), 'message' => 'Header Laporan Keadaan Perkara terdeteksi, tetapi tidak ada baris perkara valid.');
         }
 
-        arsort($kodeMap);
-        arsort($putusanMap);
-        $beban = $sisaLalu + $diterima;
-        $sisa  = max(0, $beban - $diputus);
+        // 4a. Mode satu bulan eksplisit (banner Excel LIPA 1 memuat nama bulan atau override_period diisi)
+        if ($ovMonth > 0 || $bannerMonth > 0) {
+            $repMonth = $ovMonth > 0 ? $ovMonth : $bannerMonth;
+            $repYear  = ($overrideYear >= 1990 && $overrideYear <= 2099)
+                ? $overrideYear
+                : ($ovYear > 0 ? $ovYear : ($bannerYear > 0 ? $bannerYear : (int) wp_date('Y')));
 
-        $item = array(
-            'title'      => $periodLabel,
-            'subtitle'   => sprintf('LIPA 1 · Sisa Lalu %d · Beban %d (%d Gugatan, %d Permohonan)', $sisaLalu, $beban, $gugatan, $permohonan),
-            'category'   => (string) $repYear,
-            'event_date' => $periodEnd,
-            'meta'       => array(
-                'sisa_lalu'     => $sisaLalu,
-                'diterima'      => $diterima,
-                'beban'         => $beban,
-                'diputus'       => $diputus,
-                'ecourt'        => $ecourt,
-                'sisa'          => $sisa,
-                'gugatan'       => $gugatan,
-                'permohonan'    => $permohonan,
-                'kode_perkara'  => array_slice($kodeMap, 0, 15, true),
-                'jenis_putusan' => array_slice($putusanMap, 0, 15, true),
-                'satker_excel'  => $satker,
-                'source'        => 'lipa_excel',
-            ),
-        );
+            $periodStart = sprintf('%04d-%02d-01', $repYear, $repMonth);
+            $lastDay     = (int) gmdate('t', (int) strtotime($periodStart));
+            $periodEnd   = sprintf('%04d-%02d-%02d', $repYear, $repMonth, $lastDay);
+            $periodLabel = ($idMonthNames[$repMonth] ?? 'Januari') . ' ' . $repYear;
+
+            $sisaLalu   = 0;
+            $diterima   = 0;
+            $diputus    = 0;
+            $ecourt     = 0;
+            $gugatan    = 0;
+            $permohonan = 0;
+            $kodeMap    = array();
+            $putusanMap = array();
+
+            foreach ($cases as $c) {
+                if (stripos($c['nomor'], 'Pdt.P') !== false) {
+                    $permohonan++;
+                } else {
+                    $gugatan++;
+                }
+                if ($c['tTerima'] !== '' && $c['tTerima'] < $periodStart) {
+                    $sisaLalu++;
+                } else {
+                    $diterima++;
+                    if (!empty($c['ecourt'])) {
+                        $ecourt++;
+                    }
+                }
+                if ($c['tPutus'] !== '' && $c['tPutus'] <= $periodEnd) {
+                    $diputus++;
+                    $jpKey              = $c['jPutus'] !== '' ? $c['jPutus'] : 'Diputus';
+                    $putusanMap[$jpKey] = ($putusanMap[$jpKey] ?? 0) + 1;
+                }
+                $kodeMap[$c['kode']] = ($kodeMap[$c['kode']] ?? 0) + 1;
+            }
+
+            arsort($kodeMap);
+            arsort($putusanMap);
+            $beban = $sisaLalu + $diterima;
+            $sisa  = max(0, $beban - $diputus);
+
+            $item = array(
+                'title'      => $periodLabel,
+                'subtitle'   => sprintf('LIPA 1 · Sisa Lalu %d · Beban %d (%d Gugatan, %d Permohonan)', $sisaLalu, $beban, $gugatan, $permohonan),
+                'category'   => (string) $repYear,
+                'event_date' => $periodEnd,
+                'meta'       => array(
+                    'sisa_lalu'     => $sisaLalu,
+                    'diterima'      => $diterima,
+                    'beban'         => $beban,
+                    'diputus'       => $diputus,
+                    'ecourt'        => $ecourt,
+                    'sisa'          => $sisa,
+                    'gugatan'       => $gugatan,
+                    'permohonan'    => $permohonan,
+                    'kode_perkara'  => array_slice($kodeMap, 0, 20, true),
+                    'jenis_putusan' => array_slice($putusanMap, 0, 20, true),
+                    'satker_excel'  => $satker,
+                    'source'        => 'lipa_excel',
+                ),
+            );
+
+            return array(
+                'status'  => 'ok',
+                'format'  => 'lipa1',
+                'items'   => array($item),
+                'summary' => sprintf('%s: Sisa Lalu %d, Diterima %d (Beban %d), Diputus %d, Sisa Akhir %d.', $periodLabel, $sisaLalu, $diterima, $beban, $diputus, $sisa),
+                'message' => sprintf('Berhasil menghitung rekap LIPA 1 %s dari %d perkara unik (%d baris).', $periodLabel, count($cases), $totalRows),
+            );
+        }
+
+        // 4b. Mode auto-period / CSV datar multi-bulan tanpa banner judul
+        $targetYear = 0;
+        if ($overrideYear >= 1990 && $overrideYear <= 2099) {
+            $targetYear = $overrideYear;
+        } elseif ($ovYear > 0) {
+            $targetYear = $ovYear;
+        } elseif ($bannerYear > 0) {
+            $targetYear = $bannerYear;
+        } else {
+            $yrCap = (int) wp_date('Y') + 1;
+            foreach ($cases as $c) {
+                foreach (array($c['tPutus'], $c['tTerima']) as $dStr) {
+                    if (preg_match('/^(\d{4})-\d{2}-\d{2}$/', $dStr, $ym)) {
+                        $yy = (int) $ym[1];
+                        if ($yy >= 1990 && $yy <= $yrCap && $yy > $targetYear) {
+                            $targetYear = $yy;
+                        }
+                    }
+                }
+            }
+            if ($targetYear === 0) {
+                $targetYear = (int) wp_date('Y');
+            }
+        }
+
+        $activeMonths = array();
+        foreach ($cases as $c) {
+            foreach (array($c['tTerima'], $c['tPutus']) as $dStr) {
+                if (preg_match('/^(\d{4})-(\d{2})-\d{2}$/', $dStr, $ym) && (int) $ym[1] === $targetYear) {
+                    $mn = (int) $ym[2];
+                    if ($mn >= 1 && $mn <= 12) {
+                        $activeMonths[$mn] = true;
+                    }
+                }
+            }
+        }
+        $minM = !empty($activeMonths) ? min(array_keys($activeMonths)) : (int) wp_date('n');
+        $maxM = !empty($activeMonths) ? max(array_keys($activeMonths)) : $minM;
+
+        $itemsOut  = array();
+        $sumParts  = array();
+        for ($m = $minM; $m <= $maxM; $m++) {
+            $pStart      = sprintf('%04d-%02d-01', $targetYear, $m);
+            $lastDay     = (int) gmdate('t', (int) strtotime($pStart));
+            $pEnd        = sprintf('%04d-%02d-%02d', $targetYear, $m, $lastDay);
+            $periodLabel = ($idMonthNames[$m] ?? ('Bulan ' . $m)) . ' ' . $targetYear;
+
+            $sisaLalu   = 0;
+            $diterima   = 0;
+            $diputus    = 0;
+            $ecourt     = 0;
+            $gugatan    = 0;
+            $permohonan = 0;
+            $kodeMap    = array();
+            $putusanMap = array();
+
+            foreach ($cases as $c) {
+                $isCarry = ($c['tTerima'] !== '' && $c['tTerima'] < $pStart && ($c['tPutus'] === '' || $c['tPutus'] >= $pStart));
+                $isNew   = ($c['tTerima'] !== '' && $c['tTerima'] >= $pStart && $c['tTerima'] <= $pEnd) || ($c['tTerima'] === '' && $m === $maxM);
+                if (!$isCarry && !$isNew) {
+                    continue;
+                }
+                if ($isCarry) {
+                    $sisaLalu++;
+                } else {
+                    $diterima++;
+                    if (!empty($c['ecourt'])) {
+                        $ecourt++;
+                    }
+                }
+                if (stripos($c['nomor'], 'Pdt.P') !== false) {
+                    $permohonan++;
+                } else {
+                    $gugatan++;
+                }
+                $kodeMap[$c['kode']] = ($kodeMap[$c['kode']] ?? 0) + 1;
+                if ($c['tPutus'] !== '' && $c['tPutus'] >= $pStart && $c['tPutus'] <= $pEnd) {
+                    $diputus++;
+                    $jpKey              = $c['jPutus'] !== '' ? $c['jPutus'] : 'Diputus';
+                    $putusanMap[$jpKey] = ($putusanMap[$jpKey] ?? 0) + 1;
+                }
+            }
+
+            arsort($kodeMap);
+            arsort($putusanMap);
+            $beban = $sisaLalu + $diterima;
+            $sisa  = max(0, $beban - $diputus);
+
+            $itemsOut[] = array(
+                'title'      => $periodLabel,
+                'subtitle'   => sprintf('LIPA 1 · Sisa Lalu %d · Beban %d (%d Gugatan, %d Permohonan)', $sisaLalu, $beban, $gugatan, $permohonan),
+                'category'   => (string) $targetYear,
+                'event_date' => $pEnd,
+                'meta'       => array(
+                    'sisa_lalu'     => $sisaLalu,
+                    'diterima'      => $diterima,
+                    'beban'         => $beban,
+                    'diputus'       => $diputus,
+                    'ecourt'        => $ecourt,
+                    'sisa'          => $sisa,
+                    'gugatan'       => $gugatan,
+                    'permohonan'    => $permohonan,
+                    'kode_perkara'  => array_slice($kodeMap, 0, 20, true),
+                    'jenis_putusan' => array_slice($putusanMap, 0, 20, true),
+                    'satker_excel'  => $satker,
+                    'source'        => 'lipa_excel',
+                ),
+            );
+            $sumParts[] = sprintf('%s (Sisa Lalu %d, Masuk %d, Beban %d, Putus %d, Sisa %d)', $periodLabel, $sisaLalu, $diterima, $beban, $diputus, $sisa);
+        }
 
         return array(
             'status'  => 'ok',
             'format'  => 'lipa1',
-            'items'   => array($item),
-            'summary' => sprintf('%s: Sisa Lalu %d, Diterima %d (Beban %d), Diputus %d, Sisa Akhir %d.', $periodLabel, $sisaLalu, $diterima, $beban, $diputus, $sisa),
-            'message' => sprintf('Berhasil menghitung rekap LIPA 1 %s dari %d baris perkara.', $periodLabel, $totalCases),
+            'items'   => $itemsOut,
+            'summary' => implode('; ', $sumParts) . '.',
+            'message' => sprintf('Berhasil membagi %d perkara unik (%d baris) menjadi %d periode LIPA 1.', count($cases), $totalRows, count($itemsOut)),
         );
     }
 

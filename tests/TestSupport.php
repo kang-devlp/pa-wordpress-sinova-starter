@@ -204,6 +204,48 @@ if (!function_exists('esc_attr')) {
         return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
     }
 }
+if (!function_exists('esc_js')) {
+    function esc_js($text) {
+        $safe = str_replace(array('\\', "'", '"', "\r", "\n"), array('\\\\', "\\'", '\\"', '', '\\n'), (string) $text);
+        return $safe;
+    }
+}
+if (!function_exists('add_query_arg')) {
+    function add_query_arg(...$args) {
+        if (empty($args)) {
+            return '';
+        }
+        if (is_array($args[0])) {
+            $params = $args[0];
+            $url    = (string) ($args[1] ?? '');
+        } else {
+            $params = array((string) $args[0] => (string) ($args[1] ?? ''));
+            $url    = (string) ($args[2] ?? '');
+        }
+        $frag = '';
+        $hashPos = strpos($url, '#');
+        if ($hashPos !== false) {
+            $frag = substr($url, $hashPos);
+            $url  = substr($url, 0, $hashPos);
+        }
+        $base = $url;
+        $qs   = array();
+        $qPos = strpos($url, '?');
+        if ($qPos !== false) {
+            $base = substr($url, 0, $qPos);
+            parse_str(substr($url, $qPos + 1), $qs);
+        }
+        foreach ($params as $k => $v) {
+            if ($v === false) {
+                unset($qs[$k]);
+            } else {
+                $qs[$k] = (string) $v;
+            }
+        }
+        $qStr = http_build_query($qs);
+        return $base . ($qStr !== '' ? ('?' . $qStr) : '') . $frag;
+    }
+}
 if (!function_exists('esc_url')) {
     function esc_url($url) {
         return esc_url_raw($url);

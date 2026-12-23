@@ -2101,4 +2101,242 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $cacheSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-home-page-cache.php');
         $this->assertStringContainsString("'_thumbnail_id'", $cacheSrc);
     }
+
+    public function testMultiMonthLipa1DedupAndStatistikDrillDown(): void {
+        if (!function_exists('pa_portal_parse_statistik_spreadsheet')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+        }
+        if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sipp-list-perkara.php';
+        }
+
+        // 1. Multi-month flat LIPA 1 rows (no banner header) + carry-over from 2025 + duplicate decided in Feb + >300 unique rows
+        $rows = array(
+            array('No.', 'Nomor Perkara', 'Kode Perkara', 'Nama Majelis Hakim', 'Nama PP', 'Penerimaan', 'PMH', 'PHS', 'Sidang I', 'Diputus', 'Jenis Putusan', 'Keterangan'),
+            // Carry-over from 2025, undecided in Jan block
+            array('1', '786/Pdt.G/2025/PA.Pn', 'Cerai Gugat', 'Hakim Ketua: A', 'PP A', '20/11/2025', '04/12/2025', '20/11/2025', '04/12/2025', '', '', ''),
+            // New in Jan, decided in Jan
+            array('2', '1/Pdt.G/2026/PA.Pn', 'Cerai Gugat', 'Hakim Ketua: A', 'PP A', '05/01/2026', '05/01/2026', '05/01/2026', '15/01/2026', '28/01/2026', 'Dikabulkan', ''),
+            // New in Jan, undecided in Jan block
+            array('3', '2/Pdt.G/2026/PA.Pn', 'Cerai Talak', 'Hakim Ketua: B', 'PP B', '06/01/2026', '06/01/2026', '06/01/2026', '16/01/2026', '', '', ''),
+            // Duplicate of 786 in Feb block, NOW decided Dikabulkan
+            array('4', '786/Pdt.G/2025/PA.Pn', 'Cerai Gugat', 'Hakim Ketua: A', 'PP A', '20/11/2025', '04/12/2025', '20/11/2025', '04/12/2025', '10/02/2026', 'Dikabulkan', ''),
+            // Duplicate of 2 in Feb block, still undecided
+            array('5', '2/Pdt.G/2026/PA.Pn', 'Cerai Talak', 'Hakim Ketua: B', 'PP B', '06/01/2026', '06/01/2026', '06/01/2026', '16/01/2026', '', '', ''),
+            // New in Feb
+            array('6', '10/Pdt.P/2026/PA.Pn', 'Dispensasi Kawin', 'Hakim Tunggal: C', 'PP C', '05/02/2026', '05/02/2026', '05/02/2026', '12/02/2026', '20/02/2026', 'Dikabulkan', ''),
+        );
+        $seq = 7;
+        for ($i = 11; $i <= 315; $i++) {
+            $rows[] = array((string) $seq++, $i . '/Pdt.G/2026/PA.Pn', 'Cerai Gugat', 'Hakim Ketua: A', 'PP A', '12/02/2026', '12/02/2026', '12/02/2026', '20/02/2026', '', '', '');
+        }
+
+        // Latest-progress-wins dedup & >300 capacity
+        $lpRes = pa_sipp_list_perkara_parse_spreadsheet($rows);
+        $this->assertSame('ok', $lpRes['status']);
+        $this->assertSame('lipa1', $lpRes['format']);
+        $this->assertSame(309, count($lpRes['items']), 'Parser must keep >300 unique cases (default limit 2500).');
+        $this->assertSame('Januari – Februari 2026', $lpRes['period']);
+        $byNo = array();
+        foreach ($lpRes['items'] as $it) {
+            $byNo[$it['nomor']] = $it;
+        }
+        $this->assertSame('Putus — Dikabulkan', $byNo['786/Pdt.G/2025/PA.Pn']['status'] ?? '');
+        $this->assertSame('2026-02-10', $byNo['786/Pdt.G/2025/PA.Pn']['putus_ymd'] ?? '');
+        $this->assertSame('Dikabulkan', $byNo['786/Pdt.G/2025/PA.Pn']['jenis_putusan'] ?? '');
+        $this->assertSame('Permohonan', $byNo['10/Pdt.P/2026/PA.Pn']['jenis_perkara'] ?? '');
+
+        // Multi-month statistik splitting (no 2025 misdetection from carry-over 786/Pdt.G/2025/PA.Pn)
+        $stRes = pa_portal_parse_statistik_spreadsheet($rows);
+        $this->assertSame('ok', $stRes['status']);
+        $this->assertSame('lipa1', $stRes['format']);
+        $this->assertCount(2, $stRes['items']);
+        $jan = $stRes['items'][0];
+        $feb = $stRes['items'][1];
+        $this->assertSame('Januari 2026', $jan['title']);
+        $this->assertSame(1, (int) $jan['meta']['sisa_lalu']);
+        $this->assertSame(2, (int) $jan['meta']['diterima']);
+        $this->assertSame(3, (int) $jan['meta']['beban']);
+        $this->assertSame(1, (int) $jan['meta']['diputus']);
+        $this->assertSame(2, (int) $jan['meta']['sisa']);
+        $this->assertSame('Februari 2026', $feb['title']);
+        $this->assertSame((int) $jan['meta']['sisa'], (int) $feb['meta']['sisa_lalu']);
+        $this->assertSame(306, (int) $feb['meta']['diterima']);
+        $this->assertSame(2, (int) $feb['meta']['diputus']);
+        $this->assertSame(306, (int) $feb['meta']['sisa']);
+
+        // 2. Render [pa_statistik_perkara] & pa_portal_render_stats_widget() with synthetic DB + imported cases
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+        try {
+            $statDbRows = array(
+                array(
+                    'id'         => 1,
+                    'title'      => $feb['title'],
+                    'subtitle'   => $feb['subtitle'],
+                    'category'   => $feb['category'],
+                    'event_date' => $feb['event_date'],
+                    'meta_json'  => wp_json_encode($feb['meta']),
+                ),
+                array(
+                    'id'         => 2,
+                    'title'      => $jan['title'],
+                    'subtitle'   => $jan['subtitle'],
+                    'category'   => $jan['category'],
+                    'event_date' => $jan['event_date'],
+                    'meta_json'  => wp_json_encode($jan['meta']),
+                ),
+            );
+            $GLOBALS['wpdb'] = new class($statDbRows) {
+                public string $prefix = 'wp_';
+                private array $rows;
+                public function __construct(array $rows) { $this->rows = $rows; }
+                public function get_var($q) { return 'wp_pa_portal_records'; }
+                public function get_results($q, $output = null) { return $this->rows; }
+                public function get_row($q) { return null; }
+                public function query($q) { return true; }
+                public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+                public function prepare($q, ...$a) { return $q; }
+            };
+            $GLOBALS['pa_test_options'] = array(
+                'pa_portal_records_db_ver'   => defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1',
+                'pa_sinova_starter_settings' => array(
+                    'statistik_source_mode' => 'excel_manual',
+                    'sipp_list_source_mode' => 'imported_first',
+                ),
+            );
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            pa_sipp_list_perkara_save_imported($lpRes, 'lipa1-multi.csv');
+
+            $statHtml = do_shortcode('[pa_statistik_perkara]');
+            $this->assertStringContainsString('id="daftar-perkara"', $statHtml);
+            $this->assertStringContainsString('data-st-hover-tip', $statHtml);
+            $this->assertStringContainsString('data-st-drill-bucket="diterima"', $statHtml);
+            $this->assertStringContainsString('315/Pdt.G/2026/PA.Pn', $statHtml);
+            $this->assertStringContainsString('786\/Pdt.G\/2025\/PA.Pn', $statHtml);
+            $this->assertStringNotContainsString('.innerHTML', $statHtml);
+            $this->assertStringNotContainsString('href="#"', $statHtml);
+
+            $wideHtml = pa_portal_render_stats_widget('Keadaan Perkara', 12, 'wide_chart');
+            $this->assertStringContainsString('#daftar-perkara', $wideHtml);
+            $this->assertStringContainsString('perkara_bucket=diterima', $wideHtml);
+
+            $compactHtml = pa_portal_render_stats_widget('Statistik Perkara', 5, 'compact');
+            $this->assertStringContainsString('#daftar-perkara', $compactHtml);
+            $this->assertStringContainsString('perkara_bucket=diputus', $compactHtml);
+        } finally {
+            $GLOBALS['pa_test_options']         = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+            $GLOBALS['wpdb']                    = $prevWpdb;
+        }
+    }
+
+    public function testV332MaCenteredNavbarAndCriticalBugFixes(): void {
+        // 1. Bug #1: pa_portal_render_dirput_widget() must exclude "Dalam Proses (Belum Putus)" on SIPP/LIPA 1 fallback
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevTr   = $GLOBALS['pa_test_transients'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+        try {
+            $GLOBALS['wpdb'] = new class() {
+                public string $prefix = 'wp_';
+                public function get_var($q) { return 'wp_pa_portal_records'; }
+                public function get_results($q, $output = null) { return array(); }
+                public function get_row($q) { return null; }
+                public function query($q) { return true; }
+                public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+                public function prepare($q, ...$a) { return $q; }
+            };
+            $overrideDir = 'https://putusan3.mahkamahagung.go.id/direktori/index/pengadilan/pa-painan.html';
+            $resolvedDir = pa_portal_dirput_resolve_urls($overrideDir);
+            $cacheKey    = md5(((string) ($resolvedDir['rss_url'] ?? '')) . '|' . ((string) ($resolvedDir['directory_url'] ?? '')));
+            $GLOBALS['pa_test_transients']['pa_dirput_feed_fresh_' . substr($cacheKey, 0, 12)] = 1;
+            $GLOBALS['pa_test_options'] = array(
+                'pa_portal_records_db_ver'   => defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1',
+                'pa_sinova_starter_settings' => array(
+                    'satker_name'           => 'Pengadilan Agama Painan',
+                    'sipp_list_source_mode' => 'imported_first',
+                ),
+            );
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            pa_sipp_list_perkara_save_imported(array(
+                'ok'            => true,
+                'source'        => 'lipa1_import',
+                'source_format' => 'lipa1',
+                'has_pihak'     => false,
+                'period'        => 'Januari – Februari 2026',
+                'items'         => array(
+                    array(
+                        'nomor'         => '999/Pdt.G/2026/PA.Pn',
+                        'klasifikasi'   => 'Cerai Gugat',
+                        'pihak'         => 'Majelis I',
+                        'tanggal'       => '20 Feb 2026',
+                        'tanggal_ymd'   => '2026-02-20',
+                        'putus_ymd'     => '',
+                        'putus_tanggal' => '',
+                        'status'        => 'Dalam Proses (Belum Putus)',
+                        'lama'          => '5 hari',
+                        'detail_url'    => '',
+                    ),
+                    array(
+                        'nomor'         => '786/Pdt.G/2025/PA.Pn',
+                        'klasifikasi'   => 'Cerai Gugat',
+                        'pihak'         => 'Majelis II',
+                        'tanggal'       => '15 Jan 2026',
+                        'tanggal_ymd'   => '2026-01-15',
+                        'putus_ymd'     => '2026-02-10',
+                        'putus_tanggal' => '10 Feb 2026',
+                        'status'        => 'Putus — Dikabulkan',
+                        'lama'          => '26 hari',
+                        'detail_url'    => '',
+                    ),
+                ),
+            ), 'lipa1-test.csv');
+
+            $dirputHtml = pa_portal_render_dirput_widget('Direktori Putusan Terbaru', 6, $overrideDir);
+            $this->assertStringContainsString('786/Pdt.G/2025/PA.Pn', $dirputHtml);
+            $this->assertStringContainsString('Putus 10 Feb 2026', $dirputHtml);
+            $this->assertStringNotContainsString('999/Pdt.G/2026/PA.Pn', $dirputHtml);
+        } finally {
+            $GLOBALS['pa_test_options']         = $prevOpts;
+            $GLOBALS['pa_test_transients']      = $prevTr;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+            $GLOBALS['wpdb']                    = $prevWpdb;
+        }
+
+        // 2. Bug #2: [pa_sipp_list_perkara] hydration uses add_query_arg (plain-permalink safe), dynamic info label, & Belum guard
+        $this->assertSame(
+            'https://pa-painan.go.id/?rest_route=%2Fpa-portal%2Fv1%2Fsipp-perkara&limit=5',
+            add_query_arg('limit', 5, 'https://pa-painan.go.id/?rest_route=/pa-portal/v1/sipp-perkara')
+        );
+        $slpSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sipp-list-perkara.php');
+        $this->assertStringContainsString("add_query_arg('limit', (int) \$defaultLimit, rest_url('pa-portal/v1/sipp-perkara'))", $slpSrc);
+        $this->assertStringNotContainsString("rest_url('pa-portal/v1/sipp-perkara?limit=", $slpSrc);
+        $this->assertStringContainsString("Majelis / Ket.", $slpSrc);
+        $this->assertStringContainsString("!/\\bbelum\\b/i.test(stRaw)", $slpSrc);
+
+        // 3. Navbar ma_centered (Logo = Beranda + exact 50% balancing) + Bug #3 (dark active + ancestor + Block Shell context) + Bug #4a (search btn)
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString('.pa-ma-home-hidden', $uiSrc);
+        $this->assertStringContainsString('.menu-item-home:not(.menu-item-has-children)', $uiSrc);
+        $this->assertStringContainsString("'Beranda — ' + brandLabel", $uiSrc);
+        $this->assertStringContainsString('is-home-active', $uiSrc);
+        $this->assertStringContainsString('function balanceMaCenteredWings', $uiSrc);
+        $this->assertStringContainsString('html[data-pa-theme="dark"] body.pa-nav-style-ma_centered.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-item > .menu-link', $uiSrc);
+        $this->assertStringContainsString('html[data-pa-theme="dark"] body.pa-nav-style-ma_centered.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-ancestor > .menu-link', $uiSrc);
+        $this->assertStringContainsString('body.pa-sinova-classic-shell #ast-desktop-header #ast-hf-menu-1 > .current-menu-ancestor > .menu-link', $uiSrc);
+        $this->assertStringContainsString('_wp_menu_item_classes_by_context($menuItems)', $uiSrc);
+        $this->assertStringContainsString("document.querySelectorAll('#pa-cmdk-open, .pa-nav-ma-search-btn')", $uiSrc);
+
+        // 4. Bug #4b (/quick-search case lookup + statistik shortcut + doc URL fallback) & Bug #5 (survey redirect CSP nonce)
+        $feedsSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');
+        $this->assertStringContainsString("'Statistik & Daftar Perkara'", $feedsSrc);
+        $this->assertStringContainsString("pa_portal_resolve_statistik_case_list", $feedsSrc);
+        $this->assertStringContainsString("\$safeDocUrl === ''", $feedsSrc);
+
+        $svSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-survey-updater.php');
+        $this->assertStringContainsString("<script' . \$svNonceAttr . '>location.href=", $svSrc);
+        $this->assertStringNotContainsString('<script>location.href=', $svSrc);
+    }
 }

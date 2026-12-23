@@ -1969,6 +1969,16 @@ function pa_sinova_render_admin_page(): void {
                             pa_sinova_purge_html_cache_files();
                         }
                         $notice = $summaryMsg . (!empty($parsed['summary']) ? (' ' . (string) $parsed['summary']) : '');
+                        $syncPerkara = empty($_POST['also_sync_perkara_present']) ? true : !empty($_POST['also_sync_perkara']);
+                        if ($fmtCode === 'lipa1' && $syncPerkara
+                            && function_exists('pa_sipp_list_perkara_parse_spreadsheet')
+                            && function_exists('pa_sipp_list_perkara_save_imported')) {
+                            $lpParsed = pa_sipp_list_perkara_parse_spreadsheet((array) ($readRes['rows'] ?? array()), 2500, true);
+                            if (($lpParsed['status'] ?? '') === 'ok' && !empty($lpParsed['items'])) {
+                                pa_sipp_list_perkara_save_imported($lpParsed, $orig);
+                                $notice .= sprintf(' Daftar Perkara (%d perkara unik) turut diperbarui otomatis.', count((array) $lpParsed['items']));
+                            }
+                        }
                     }
                 }
             }
@@ -1995,7 +2005,7 @@ function pa_sinova_render_admin_page(): void {
                 if (empty($readRes['ok'])) {
                     $notice = 'Gagal: ' . (string) ($readRes['message'] ?? 'Berkas daftar perkara tidak dapat dibaca.');
                 } else {
-                    $parsed = pa_sipp_list_perkara_parse_spreadsheet((array) ($readRes['rows'] ?? array()), 300, $maskPihak);
+                    $parsed = pa_sipp_list_perkara_parse_spreadsheet((array) ($readRes['rows'] ?? array()), 2500, $maskPihak);
                     if (($parsed['status'] ?? '') !== 'ok' || empty($parsed['items'])) {
                         $notice = 'Gagal: ' . (string) ($parsed['message'] ?? 'Tidak ada baris perkara valid pada berkas.');
                     } else {
@@ -2008,6 +2018,13 @@ function pa_sinova_render_admin_page(): void {
                             !empty($parsed['total']) && (int) $parsed['total'] > count((array) ($savedMeta['items'] ?? array())) ? (' dari ' . (int) $parsed['total'] . ' baris') : '',
                             !empty($parsed['period']) ? (' · Periode ' . (string) $parsed['period']) : ''
                         );
+                        if (!empty($_POST['prefer_imported_mode'])) {
+                            $cur = pa_sinova_get_settings();
+                            $cur['sipp_list_source_mode'] = 'imported_first';
+                            update_option('pa_sinova_starter_settings', $cur, false);
+                            $GLOBALS['pa_sinova_settings_memo'] = null;
+                            $notice .= ' Mode sumber diatur ke Prioritaskan Data Impor.';
+                        }
                         if (!empty($_POST['also_sync_statistik']) && ($parsed['format'] ?? '') === 'lipa1'
                             && function_exists('pa_portal_parse_statistik_spreadsheet')
                             && function_exists('pa_portal_upsert_statistik_excel')) {
@@ -6246,6 +6263,16 @@ function pa_sinova_render_admin_page(): void {
                                             </label>
                                         </td>
                                     </tr>
+                                    <tr>
+                                        <th style="padding:6px 0;">Prioritas Sumber</th>
+                                        <td style="padding:6px 0;">
+                                            <input type="hidden" name="prefer_imported_mode_present" value="1">
+                                            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#0f172a;cursor:pointer;">
+                                                <input type="checkbox" name="prefer_imported_mode" value="1" checked>
+                                                Prioritaskan hasil impor ini sebagai sumber utama Daftar Perkara
+                                            </label>
+                                        </td>
+                                    </tr>
                                 </table>
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
                                     <button type="submit" class="button button-primary">Impor Daftar Perkara</button>
@@ -6956,6 +6983,16 @@ function pa_sinova_render_admin_page(): void {
                                         <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#0f172a;cursor:pointer;">
                                             <input type="checkbox" name="update_same_period" value="1" checked>
                                             Perbarui periode yang sama jika sudah ada
+                                        </label>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th style="padding:6px 0;">Sinkron Ganda</th>
+                                    <td style="padding:6px 0;">
+                                        <input type="hidden" name="also_sync_perkara_present" value="1">
+                                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#0f172a;cursor:pointer;">
+                                            <input type="checkbox" name="also_sync_perkara" value="1" checked>
+                                            Sekaligus perbarui rincian Daftar Perkara di halaman Statistik &amp; Beranda bila berkas berformat LIPA 1
                                         </label>
                                     </td>
                                 </tr>

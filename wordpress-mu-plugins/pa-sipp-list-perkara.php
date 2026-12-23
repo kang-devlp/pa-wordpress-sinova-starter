@@ -84,15 +84,21 @@ if (!function_exists('pa_sipp_list_perkara_parse_html')) {
                     $detailUrl = rtrim($baseUrl, '/') . '/' . ltrim($rel, '/');
                 }
             }
+            $tglRaw = $clean($cells[2]);
+            $tglYmd = ($tglRaw !== '' && function_exists('pa_portal_excel_serial_to_ymd'))
+                ? pa_portal_excel_serial_to_ymd($tglRaw, false)
+                : '';
             $items[] = array(
-                'no'          => $clean($cells[0]),
-                'nomor'       => $nomor,
-                'tanggal'     => $clean($cells[2]),
-                'klasifikasi' => $clean($cells[3]),
-                'pihak'       => $clean($cells[4]),
-                'status'      => $clean($cells[5]),
-                'lama'        => isset($cells[6]) ? $clean($cells[6]) : '',
-                'detail_url'  => esc_url_raw($detailUrl, array('http', 'https')),
+                'no'            => $clean($cells[0]),
+                'nomor'         => $nomor,
+                'tanggal'       => $tglRaw,
+                'tanggal_ymd'   => $tglYmd,
+                'klasifikasi'   => $clean($cells[3]),
+                'jenis_perkara' => (stripos($nomor, 'Pdt.P') !== false) ? 'Permohonan' : 'Gugatan',
+                'pihak'         => $clean($cells[4]),
+                'status'        => $clean($cells[5]),
+                'lama'          => isset($cells[6]) ? $clean($cells[6]) : '',
+                'detail_url'    => esc_url_raw($detailUrl, array('http', 'https')),
             );
             if (count($items) >= $limit) {
                 break;
@@ -182,7 +188,7 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
     /**
      * Urai berkas Daftar Perkara dari ekspor LIPA 1 SIPP (.xls HTML / .xlsx / .csv), cetak_form.xls, atau template Daftar Perkara.
      */
-    function pa_sipp_list_perkara_parse_spreadsheet(array $rows, int $limit = 300, bool $maskParties = true): array {
+    function pa_sipp_list_perkara_parse_spreadsheet(array $rows, int $limit = 2500, bool $maskParties = true): array {
         if (empty($rows)) {
             return array('status' => 'error', 'format' => '', 'items' => array(), 'message' => 'Berkas daftar perkara kosong.');
         }
@@ -194,21 +200,6 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
         $colMap    = array();
         $satker    = '';
         $period    = '';
-
-        for ($ri = 0; $ri < min(12, count($rows)); $ri++) {
-            $r      = is_array($rows[$ri]) ? $rows[$ri] : array();
-            $joined = trim(preg_replace('/\s+/', ' ', implode(' ', $r)));
-            $low    = strtolower($joined);
-            if ($satker === '' && preg_match('/PENGADILAN\s+AGAMA\s+.+/i', $joined)) {
-                $satker = $joined;
-            }
-            if ($period === '' && preg_match('/\b(Januari|Februari|Pebruari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Nopember|Desember)\s+(20\d{2}|19\d{2})\b/i', $joined, $pm)) {
-                $period = ucfirst(strtolower($pm[1])) . ' ' . $pm[2];
-            }
-            if (strpos($low, 'laporan keadaan perkara') !== false || strpos($low, 'jenis putusan') !== false || strpos($low, 'kode perkara') !== false) {
-                $isLipa1 = true;
-            }
-        }
 
         $mapFlatHeaders = static function (array $row): array {
             $m = array();
@@ -319,6 +310,22 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
             );
         }
 
+        // Pindai judul/periode HANYA pada baris sebelum header agar baris data tidak mencemari $period
+        for ($ri = 0; $ri < $headerIdx; $ri++) {
+            $r      = is_array($rows[$ri]) ? $rows[$ri] : array();
+            $joined = trim(preg_replace('/\s+/', ' ', implode(' ', $r)));
+            $low    = strtolower($joined);
+            if ($satker === '' && preg_match('/PENGADILAN\s+AGAMA\s+.+/i', $joined)) {
+                $satker = $joined;
+            }
+            if ($period === '' && preg_match('/\b(Januari|Februari|Pebruari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Nopember|Desember)\s+(20\d{2}|19\d{2})\b/i', $joined, $pm)) {
+                $period = ucfirst(strtolower($pm[1])) . ' ' . $pm[2];
+            }
+            if (strpos($low, 'laporan keadaan perkara') !== false) {
+                $isLipa1 = true;
+            }
+        }
+
         if (isset($rows[$dataStart]) && is_array($rows[$dataStart]) && count($rows[$dataStart]) >= 4) {
             $chk = $rows[$dataStart];
             if (trim((string) ($chk[0] ?? '')) === '1' && trim((string) ($chk[1] ?? '')) === '2' && trim((string) ($chk[2] ?? '')) === '3') {
@@ -328,7 +335,8 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
 
         $hasPihak  = isset($colMap['pihak']);
         $todayYmd  = wp_date('Y-m-d');
-        $seen      = array();
+        $seenIdx   = array();
+        $seenScore = array();
         $items     = array();
         $skipped   = 0;
         $orderSeq  = 0;
@@ -366,10 +374,6 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
             }
 
             $dedupKey = strtolower((string) preg_replace('/\s+/', '', $nomor));
-            if (isset($seen[$dedupKey])) {
-                $skipped++;
-                continue;
-            }
 
             $cellStr = static function (string $key) use ($colMap, $r): string {
                 if (!isset($colMap[$key]) || (int) $colMap[$key] < 0) {
@@ -459,19 +463,64 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
                 $lama = '';
             }
 
-            $seen[$dedupKey] = true;
-            $items[] = array(
-                'no'          => $noUrut,
-                'nomor'       => $nomor,
-                'tanggal'     => pa_sipp_list_perkara_format_id_date($dTerima['ymd'], $dTerima['raw']),
-                'tanggal_ymd' => $dTerima['ymd'],
-                'klasifikasi' => $kode,
-                'pihak'       => $pihak,
-                'status'      => $status,
-                'lama'        => $lama,
-                'detail_url'  => $detailUrl,
-                '_seq'        => $orderSeq++,
+            $isDoneProgress = ($dPutus['ymd'] !== '' || $dPutus['raw'] !== '' || $jenisPutusan !== ''
+                || (!preg_match('/\bbelum\b/i', $status) && (bool) preg_match('/(minutasi|putus|dikabulkan|ditolak|selesai|cabut|gugur|verstek)/i', $status)));
+            $progressScore = 0;
+            if ($isDoneProgress) {
+                $progressScore += 1000;
+            }
+            if ($jenisPutusan !== '') {
+                $progressScore += 200;
+            }
+            if ($dSidang1['ymd'] !== '' || $dSidang1['raw'] !== '') {
+                $progressScore += 100;
+            }
+            if ($dPhs['ymd'] !== '' || $dPhs['raw'] !== '') {
+                $progressScore += 50;
+            }
+            if ($dPmh['ymd'] !== '' || $dPmh['raw'] !== '') {
+                $progressScore += 25;
+            }
+            if ($majelis !== '' || $pihakExp !== '') {
+                $progressScore += 10;
+            }
+            if ($ket !== '') {
+                $progressScore += 5;
+            }
+
+            $newItem = array(
+                'no'            => $noUrut,
+                'nomor'         => $nomor,
+                'tanggal'       => pa_sipp_list_perkara_format_id_date($dTerima['ymd'], $dTerima['raw']),
+                'tanggal_ymd'   => $dTerima['ymd'],
+                'putus_ymd'     => $dPutus['ymd'],
+                'putus_tanggal' => ($dPutus['ymd'] !== '' || $dPutus['raw'] !== '') ? pa_sipp_list_perkara_format_id_date($dPutus['ymd'], $dPutus['raw']) : '',
+                'klasifikasi'   => $kode,
+                'jenis_perkara' => (stripos($nomor, 'Pdt.P') !== false) ? 'Permohonan' : 'Gugatan',
+                'jenis_putusan' => $jenisPutusan,
+                'pihak'         => $pihak,
+                'status'        => $status,
+                'lama'          => $lama,
+                'detail_url'    => $detailUrl,
+                '_seq'          => $orderSeq++,
             );
+
+            if (isset($seenIdx[$dedupKey])) {
+                $skipped++;
+                $exIdx     = $seenIdx[$dedupKey];
+                $prevScore = $seenScore[$dedupKey] ?? 0;
+                $prevPutus = (string) ($items[$exIdx]['putus_ymd'] ?? '');
+                if ($progressScore > $prevScore || ($progressScore === $prevScore && $dPutus['ymd'] >= $prevPutus)) {
+                    $newItem['no']        = $items[$exIdx]['no'];
+                    $items[$exIdx]        = $newItem;
+                    $seenScore[$dedupKey] = $progressScore;
+                }
+                continue;
+            }
+
+            $seenIdx[$dedupKey]   = count($items);
+            $seenScore[$dedupKey] = $progressScore;
+            $items[]              = $newItem;
         }
 
         if (empty($items)) {
@@ -481,6 +530,50 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
                 'items'   => array(),
                 'message' => 'Header terbaca, tetapi tidak ditemukan baris perkara yang valid.',
             );
+        }
+
+        // Jika berkas datar tidak memuat banner periode, simpulkan rentang bulan aktif tahun terbaru
+        if ($period === '') {
+            $maxYr  = 0;
+            $curLim = (int) wp_date('Y') + 1;
+            foreach ($items as $itTmp) {
+                foreach (array((string) ($itTmp['putus_ymd'] ?? ''), (string) ($itTmp['tanggal_ymd'] ?? '')) as $ymdTmp) {
+                    if (preg_match('/^(\d{4})-\d{2}-\d{2}$/', $ymdTmp, $ymTmp)) {
+                        $yy = (int) $ymTmp[1];
+                        if ($yy >= 1990 && $yy <= $curLim && $yy > $maxYr) {
+                            $maxYr = $yy;
+                        }
+                    }
+                }
+            }
+            if ($maxYr > 0) {
+                $actMonths = array();
+                foreach ($items as $itTmp) {
+                    foreach (array((string) ($itTmp['putus_ymd'] ?? ''), (string) ($itTmp['tanggal_ymd'] ?? '')) as $ymdTmp) {
+                        if (preg_match('/^(\d{4})-(\d{2})-\d{2}$/', $ymdTmp, $ymTmp) && (int) $ymTmp[1] === $maxYr) {
+                            $moNum = (int) $ymTmp[2];
+                            if ($moNum >= 1 && $moNum <= 12) {
+                                $actMonths[$moNum] = true;
+                            }
+                        }
+                    }
+                }
+                if (!empty($actMonths)) {
+                    $mKeys = array_keys($actMonths);
+                    sort($mKeys, SORT_NUMERIC);
+                    $idMonths = array(
+                        1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+                        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+                    );
+                    $firstM = $idMonths[$mKeys[0]] ?? '';
+                    $lastM  = $idMonths[$mKeys[count($mKeys) - 1]] ?? '';
+                    if ($firstM !== '') {
+                        $period = ($mKeys[0] === $mKeys[count($mKeys) - 1])
+                            ? ($firstM . ' ' . $maxYr)
+                            : ($firstM . ' – ' . $lastM . ' ' . $maxYr);
+                    }
+                }
+            }
         }
 
         usort($items, static function (array $a, array $b): int {
@@ -504,7 +597,7 @@ if (!function_exists('pa_sipp_list_perkara_parse_spreadsheet')) {
         });
 
         $totalValid = count($items);
-        $items      = array_slice($items, 0, max(1, min(300, $limit)));
+        $items      = array_slice($items, 0, max(1, min(5000, $limit)));
         foreach ($items as &$it) {
             unset($it['_seq']);
         }
@@ -684,12 +777,17 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
             }
         }
 
-        $persisted    = get_option('pa_sipp_lp_persisted_v1', array());
-        $hasPersisted = is_array($persisted) && ($persisted['url_hash'] ?? '') === $urlHash && !empty($persisted['items']);
+        $persisted         = get_option('pa_sipp_lp_persisted_v1', array());
+        $hasPersisted      = is_array($persisted) && ($persisted['url_hash'] ?? '') === $urlHash && !empty($persisted['items']);
+        $preferImportedNow = ($overrideUrl === '' && $sourceMode === 'auto' && $hasImported
+            && (!$hasPersisted || (int) ($imported['timestamp'] ?? 0) >= (int) ($persisted['timestamp'] ?? 0)));
 
         if (!$force && (!$allowSyncFetch || get_transient($errKey))) {
             if (!get_transient($errKey) && function_exists('wp_next_scheduled') && !wp_next_scheduled('pa_sipp_lp_cron_refresh')) {
                 wp_schedule_single_event(time() + 1, 'pa_sipp_lp_cron_refresh');
+            }
+            if ($preferImportedNow) {
+                return $formatImportedResult();
             }
             if ($hasPersisted) {
                 return array(
@@ -739,6 +837,9 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
         }
         if (is_wp_error($resp)) {
             set_transient($errKey, 1, 5 * MINUTE_IN_SECONDS);
+            if ($preferImportedNow) {
+                return $formatImportedResult();
+            }
             if ($hasPersisted) {
                 $fallback = array(
                     'ok'         => true,
@@ -773,6 +874,7 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
                 'url_hash'   => $urlHash,
                 'items'      => $items,
                 'fetched_at' => $nowWib,
+                'timestamp'  => time(),
                 'pending'    => false,
                 'error'      => '',
             );
@@ -783,6 +885,9 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
         }
 
         set_transient($errKey, 1, 5 * MINUTE_IN_SECONDS);
+        if ($preferImportedNow) {
+            return $formatImportedResult();
+        }
         if ($hasPersisted) {
             $fallback = array(
                 'ok'         => true,
@@ -822,7 +927,7 @@ add_action('rest_api_init', static function () {
         'permission_callback' => '__return_true',
         'callback'            => static function ($request) {
             $lim  = (is_object($request) && method_exists($request, 'get_param')) ? (int) $request->get_param('limit') : 25;
-            $lim  = ($lim >= 3 && $lim <= 50) ? $lim : 25;
+            $lim  = ($lim >= 3 && $lim <= 200) ? $lim : 25;
             $data = pa_sipp_list_perkara_fetch('', $lim, true, false);
             return new WP_REST_Response($data, 200);
         },
@@ -1232,18 +1337,22 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                     (function(){
                         var root = document.getElementById(<?php echo wp_json_encode($uid); ?>);
                         if (!root || !window.fetch) return;
-                        var restUrl = <?php echo wp_json_encode(rest_url('pa-portal/v1/sipp-perkara?limit=' . (int) $defaultLimit)); ?>;
+                        var restUrl = <?php echo wp_json_encode(add_query_arg('limit', (int) $defaultLimit, rest_url('pa-portal/v1/sipp-perkara'))); ?>;
                         fetch(restUrl, { credentials: 'same-origin' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
                             if (!d || !Array.isArray(d.items) || !d.items.length) return;
                             var box = root.querySelector('.pa-slp-empty-box');
                             if (!box) return;
+                            var infoLbl = (d.source === 'lipa1_import' && !d.has_pihak) ? 'Majelis / Ket.' : 'Para Pihak';
+                            var hasDet = d.items.some(function(x){ return Boolean(x && x.detail_url && /^https?:\/\//i.test(x.detail_url)); });
+                            var cols = ['Nomor Perkara', 'Klasifikasi', infoLbl, 'Status Perkara', 'Lama'];
+                            if (hasDet) cols.push('Tautan');
                             var wrap = document.createElement('div');
                             wrap.className = 'pa-slp-tbl-wrap';
                             var tbl = document.createElement('table');
                             tbl.className = 'pa-slp-tbl';
                             var thead = document.createElement('thead');
                             var htr = document.createElement('tr');
-                            ['Nomor Perkara','Klasifikasi','Para Pihak','Status Perkara','Lama','Tautan'].forEach(function(lbl, i){
+                            cols.forEach(function(lbl, i){
                                 var th = document.createElement('th');
                                 th.textContent = lbl;
                                 if (i === 5) th.style.textAlign = 'right';
@@ -1260,23 +1369,29 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                                 var td2 = document.createElement('td'); td2.setAttribute('data-label', 'Klasifikasi');
                                 var spK = document.createElement('span'); spK.className = 'pa-slp-klas'; spK.textContent = it.klasifikasi || '';
                                 td2.appendChild(spK);
-                                var td3 = document.createElement('td'); td3.setAttribute('data-label', 'Para Pihak');
+                                var td3 = document.createElement('td'); td3.setAttribute('data-label', infoLbl);
                                 var spP = document.createElement('span'); spP.className = 'pa-slp-pihak'; spP.textContent = it.pihak || '';
                                 td3.appendChild(spP);
                                 var td4 = document.createElement('td'); td4.setAttribute('data-label', 'Status');
-                                var spS = document.createElement('span'); spS.className = 'pa-slp-status' + (/(minutasi|putus|selesai|cabut)/i.test(it.status || '') ? ' is-done' : ''); spS.textContent = it.status || '';
+                                var stRaw = String(it.status || '');
+                                var isDone = !/\bbelum\b/i.test(stRaw) && /(minutasi|putus|dikabulkan|ditolak|selesai|cabut|gugur|verstek)/i.test(stRaw);
+                                var isSid = !isDone && /(sidang|penetapan|pmh|phs)/i.test(stRaw);
+                                var spS = document.createElement('span'); spS.className = 'pa-slp-status' + (isDone ? ' is-done' : (isSid ? ' is-sidang' : '')); spS.textContent = stRaw;
                                 td4.appendChild(spS);
                                 var td5 = document.createElement('td'); td5.setAttribute('data-label', 'Lama');
                                 var spL = document.createElement('span'); spL.className = 'pa-slp-lama'; spL.textContent = it.lama || '—';
                                 td5.appendChild(spL);
-                                var td6 = document.createElement('td'); td6.setAttribute('data-label', 'Tautan'); td6.style.textAlign = 'right';
-                                if (it.detail_url && /^https?:\/\//i.test(it.detail_url)) {
-                                    var a = document.createElement('a'); a.className = 'pa-slp-detil'; a.href = it.detail_url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Detil ↗';
-                                    td6.appendChild(a);
-                                } else {
-                                    td6.textContent = '—';
+                                tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4); tr.appendChild(td5);
+                                if (hasDet) {
+                                    var td6 = document.createElement('td'); td6.setAttribute('data-label', 'Tautan'); td6.style.textAlign = 'right';
+                                    if (it.detail_url && /^https?:\/\//i.test(it.detail_url)) {
+                                        var a = document.createElement('a'); a.className = 'pa-slp-detil'; a.href = it.detail_url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Detil ↗';
+                                        td6.appendChild(a);
+                                    } else {
+                                        td6.textContent = '—';
+                                    }
+                                    tr.appendChild(td6);
                                 }
-                                tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4); tr.appendChild(td5); tr.appendChild(td6);
                                 tbody.appendChild(tr);
                             });
                             tbl.appendChild(thead); tbl.appendChild(tbody);
