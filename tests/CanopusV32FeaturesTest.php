@@ -21,6 +21,14 @@ if (!function_exists('wp_doing_cron')) {
 if (!function_exists('wp_schedule_single_event')) {
     function wp_schedule_single_event($timestamp, $hook, $args = array()) { return true; }
 }
+if (!function_exists('wp_upload_dir')) {
+    function wp_upload_dir() {
+        return array(
+            'basedir' => WP_CONTENT_DIR . '/uploads',
+            'baseurl' => content_url('/uploads'),
+        );
+    }
+}
 if (!function_exists('selected')) {
     function selected($selected, $current = true, $echo = true) {
         $out = ((string) $selected === (string) $current) ? ' selected="selected"' : '';
@@ -2735,5 +2743,76 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString("['SEM2',", $admSrc);
         $this->assertStringNotContainsString("['SM1',", $admSrc);
         $this->assertStringNotContainsString("['SM2',", $admSrc);
+    }
+
+    public function testAstraFullWidthShowcaseYoutubeHeightThumbUpgradeAndCompatCspFonts(): void {
+        // 1. Astra Full-Width showcase container lock, YouTube side height, link underline & news heading guards
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $this->assertStringContainsString('body.ast-page-builder-template .entry-content[data-ast-blocks-layout] > .pa-starter-showcase', $uiSrc);
+        $this->assertStringContainsString('max-width: 1180px !important;', $uiSrc);
+        $this->assertStringContainsString('padding-inline: clamp(12px, 2.4vw, 24px);', $uiSrc);
+        $this->assertStringContainsString('body.ast-page-builder-template .pa-starter-showcase { padding-inline: 12px !important; }', $uiSrc);
+        $this->assertStringContainsString('max-height: clamp(290px, calc(34.2cqi - 34px), 520px);', $uiSrc);
+        $this->assertStringContainsString('.pa-gp-more { font-size: 12px; font-weight: 700; color: var(--pa-green, #056e4f) !important; text-decoration: none !important;', $uiSrc);
+        $this->assertStringContainsString('.pa-stats-panel-foot a { color: var(--pa-green, #056e4f) !important; font-weight: 700; text-decoration: none !important;', $uiSrc);
+        $this->assertStringContainsString("color: #056e4f !important;\n    font-weight: 700;\n    text-decoration: none !important;", $uiSrc);
+        $this->assertStringContainsString('.pa-news-card h3 { margin: 0; font-size: 14.5px; line-height: 1.4; color: #043927 !important; font-weight: 800 !important;', $uiSrc);
+        $this->assertStringContainsString('html[data-pa-theme="dark"] .pa-news-card h3 { color: #f0fdf4 !important; }', $uiSrc);
+
+        // 2. CSP allows Google Fonts ONLY in compat mode (strict mode stays locked)
+        $prevOpts = $GLOBALS['pa_test_options'];
+        $tmpDir   = '';
+        try {
+            update_option('pa_sinova_starter_settings', array('csp_mode' => 'compat'));
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $compatHeaders = pa_starter_security_headers_map(true, 'testnonce');
+            $compatCsp     = (string) ($compatHeaders['Content-Security-Policy'] ?? '');
+            $this->assertStringContainsString("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;", $compatCsp);
+            $this->assertStringContainsString("font-src 'self' data: https://fonts.gstatic.com;", $compatCsp);
+
+            update_option('pa_sinova_starter_settings', array('csp_mode' => 'strict'));
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $strictHeaders = pa_starter_security_headers_map(true, 'testnonce');
+            $strictCsp     = (string) ($strictHeaders['Content-Security-Policy'] ?? '');
+            $this->assertStringNotContainsString('fonts.googleapis.com', $strictCsp);
+            $this->assertStringNotContainsString('fonts.gstatic.com', $strictCsp);
+            $this->assertStringContainsString("font-src 'self' data:;", $strictCsp);
+            $this->assertStringContainsString("style-src 'self' 'unsafe-inline';", $strictCsp);
+
+            // 3. Post-content <500px fallback thumbnail upgrades to full-size local upload when present
+            if (!function_exists('pa_portal_extract_post_thumb')) {
+                require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php';
+            }
+            $up      = wp_upload_dir();
+            $tmpDir  = rtrim((string) $up['basedir'], '/\\') . '/2026/12';
+            if (!is_dir($tmpDir)) {
+                mkdir($tmpDir, 0755, true);
+            }
+            $origFile  = $tmpDir . '/pa-muaralabuh-uji.jpeg';
+            $smallFile = $tmpDir . '/pa-muaralabuh-uji-300x169.jpeg';
+            file_put_contents($origFile, 'full-size-jpeg-placeholder');
+            file_put_contents($smallFile, 'small-thumb-placeholder');
+
+            $smallUrl = rtrim((string) $up['baseurl'], '/') . '/2026/12/pa-muaralabuh-uji-300x169.jpeg';
+            $origUrl  = rtrim((string) $up['baseurl'], '/') . '/2026/12/pa-muaralabuh-uji.jpeg';
+            $wpPost   = new WP_Post((object) array(
+                'ID'           => 9988,
+                'post_content' => '<p><img src="' . $smallUrl . '" alt="Uji"></p>',
+            ));
+            $wpPost->post_content = '<p><img src="' . $smallUrl . '" alt="Uji"></p>';
+            $resolvedThumb = pa_portal_extract_post_thumb($wpPost);
+            $this->assertSame($origUrl, $resolvedThumb);
+        } finally {
+            $GLOBALS['pa_test_options']         = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            if ($tmpDir !== '') {
+                foreach (array('pa-muaralabuh-uji.jpeg', 'pa-muaralabuh-uji-300x169.jpeg') as $fn) {
+                    $p = $tmpDir . '/' . $fn;
+                    if (is_file($p)) {
+                        @unlink($p);
+                    }
+                }
+            }
+        }
     }
 }

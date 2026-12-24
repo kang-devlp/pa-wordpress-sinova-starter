@@ -973,6 +973,7 @@ function pa_portal_extract_post_thumb(WP_Post $post, string $size = 'medium_larg
             $res = esc_url_raw($featured, array('http', 'https'));
         }
     }
+    $fromContent = false;
     if ($res === '' && preg_match('/<img\b[^>]*\bsrc=["\']([^"\']+)["\']/i', (string) $post->post_content, $m)) {
         $src = html_entity_decode(trim((string) $m[1]), ENT_QUOTES, 'UTF-8');
         if (strpos($src, '//') === 0) {
@@ -987,7 +988,38 @@ function pa_portal_extract_post_thumb(WP_Post $post, string $size = 'medium_larg
         }
         $clean = esc_url_raw($src, array('http', 'https'));
         if ($clean !== '' && !preg_match('/^(?:javascript|data):/i', $clean)) {
-            $res = $clean;
+            $res         = $clean;
+            $fromContent = true;
+        }
+    }
+    if ($fromContent && $res !== '' && function_exists('wp_upload_dir')) {
+        $cleanPath = (string) strtok($res, '?');
+        if (preg_match('/-(\d+)x(\d+)\.(jpe?g|png|webp)$/i', $cleanPath, $dimM) && (int) $dimM[1] < 500) {
+            $up      = wp_upload_dir();
+            $baseUrl = rtrim((string) ($up['baseurl'] ?? ''), '/');
+            $baseDir = rtrim((string) ($up['basedir'] ?? ''), '/\\');
+            if ($baseUrl !== '' && $baseDir !== '') {
+                $normRes  = preg_replace('#^https?://#i', '//', $cleanPath);
+                $normBase = preg_replace('#^https?://#i', '//', $baseUrl);
+                if (is_string($normRes) && is_string($normBase) && stripos($normRes, $normBase . '/') === 0) {
+                    $relPath  = ltrim(substr($normRes, strlen($normBase)), '/');
+                    $origRel  = (string) preg_replace('/-\d+x\d+(\.(?:jpe?g|png|webp))$/i', '$1', $relPath);
+                    $sclRel   = (string) preg_replace('/(\.(?:jpe?g|png|webp))$/i', '-scaled$1', $origRel);
+                    $baseReal = realpath($baseDir);
+                    if ($baseReal !== false) {
+                        foreach (array($sclRel, $origRel) as $candRel) {
+                            if ($candRel === '' || $candRel === $relPath) {
+                                continue;
+                            }
+                            $candReal = realpath($baseDir . DIRECTORY_SEPARATOR . $candRel);
+                            if ($candReal !== false && strpos($candReal, $baseReal . DIRECTORY_SEPARATOR) === 0 && is_file($candReal) && is_readable($candReal)) {
+                                $res = $baseUrl . '/' . ltrim($candRel, '/');
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     if ($res !== '' && function_exists('pa_sinova_optimize_local_image_url')) {

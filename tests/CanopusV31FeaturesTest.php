@@ -102,7 +102,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
         $this->assertSame('v3.3.3 — Canopus', pa_sinova_format_version_label('3.3.3'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261224-3', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261224-4', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);

@@ -13,7 +13,7 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 
 ---
 
-## [3.3.3] — Canopus (`build 20261224-3`) · Modul Laporan Tahunan, Pintasan Pengelola 1-Klik, Guard `[LENGKAPI]`, Fix Search Ganda Block Shell, Grid Layanan Adaptif, Tinggi Iframe Otomatis, Optimasi Performa, Fix Dark Mode & Hotfix Unggah PDF CaLK
+## [3.3.3] — Canopus (`build 20261224-4`) · Modul Laporan Tahunan, Pintasan Pengelola 1-Klik, Guard `[LENGKAPI]`, Fix Search Ganda Block Shell, Grid Layanan Adaptif, Tinggi Iframe Otomatis, Optimasi Performa, Fix Dark Mode, Hotfix Unggah PDF CaLK & Kompatibilitas Astra Full-Width
 
 ### Ditambahkan & Diperbaiki
 - **Promosi Modul `laporan-tahunan` (Laporan Tahunan & Program Kerja) (`pa-sinova-hub.php`, `admin/pa-sinova-hub-admin.php`, `00-pa-sinova-config.php`):**
@@ -52,6 +52,12 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
   - Menormalisasi awalan aman BOM UTF-8 / whitespace sebelum `%PDF-[12].\d`, memperluas allowlist MIME `finfo` (`application/pdf`, `application/x-pdf`, `application/acrobat`, `application/vnd.pdf`, `text/pdf`, serta `application/octet-stream` jika struktur trailer PDF valid), dan menyatukan validasi PDF pada REST `/upsert`.
   - Mendeteksi overflow `post_max_size` senyap (`CONTENT_LENGTH > 0` dengan `$_POST` & `$_FILES` kosong), memperjelas pesan error kode `UPLOAD_ERR_*` PHP, memeriksa `$saved === false` saat insert/update DB (membersihkan berkas yatim bila gagal & menghapus PDF lama bila overwrite sukses), membatasi panjang `sub_group` (64) & `title` (255), serta menerima awalan `content_url()`.
   - Menampilkan banner error inline (`#pa-doc-composer-error`) di dalam form unggah, menghitung & menampilkan batas unggah efektif (`min(10 MB, upload_max_filesize, post_max_size, wp_max_upload_size)` + guard submit JS), memperbaiki prefiks `'Gagal:'` pada error kosong, dan memperbaiki typo autofill nama berkas semester `'SM1'`/`'SM2'` → `'SEM1'`/`'SEM2'`.
+- **Kompatibilitas Astra Full-Width / Mode Adopsi Elementor & Poles Beranda (`pa-ui-performance-a11y.php`, `pa-official-feeds-and-data.php`, `00-pa-sinova-config.php`):**
+  - Mengunci spesifisitas `.pa-starter-showcase` (`max-width: 1180px !important`, `width: 100% !important`, `margin: 6px auto 28px !important`, `padding-inline: clamp(12px, 2.4vw, 24px)`, dan `padding-inline: 12px !important` di mobile `<= 640px`) terhadap aturan `body.ast-page-builder-template .entry-content[data-ast-blocks-layout] > *` Astra agar konten beranda tidak melar mentok tepi layar.
+  - Membuat tinggi daftar putar YouTube samping (`.pa-yt-stage.is-side .pa-yt-list`) proporsional terhadap container query (`max-height: clamp(290px, calc(34.2cqi - 34px), 520px)` dengan fallback `360px`) sehingga item tidak terpotong dini maupun menyisakan ruang kosong besar.
+  - Menambahkan `text-decoration: none !important` (dan `underline !important` saat hover/fokus) pada `.pa-gp-more`, `.pa-stats-panel-foot a`, serta `.pa-sipp-card-foot a`, dan mengunci warna/tebal `.pa-news-card h3` agar tidak tertimpa gaya global Astra Customizer (mode gelap tetap `#f0fdf4`).
+  - Meningkatkan `pa_portal_extract_post_thumb()` untuk meng-upgrade otomatis URL fallback gambar `<img src>` berakhiran ukuran kecil (`< 500px`, mis. `-300x169.jpeg`) ke berkas asli atau `-scaled` lokal jika tersedia di `wp_upload_dir()['basedir']` (aman `realpath()`).
+  - Mengizinkan Google Fonts (`https://fonts.googleapis.com` pada `style-src` dan `https://fonts.gstatic.com` pada `font-src`) **khusus** saat CSP mode `compat` (mis. Mode Adopsi dengan Elementor), sambil menjaga CSP mode `strict` tetap tanpa domain font eksternal.
 
 ---
 

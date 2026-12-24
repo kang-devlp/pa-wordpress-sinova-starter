@@ -8,7 +8,7 @@
 defined('ABSPATH') || exit;
 
 defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.3');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261224-3');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261224-4');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -2213,8 +2213,11 @@ function pa_starter_security_headers_map(bool $isPublic = true, ?string $nonce =
     $rvCon = $rvKey !== '' ? ' https://code.responsivevoice.org https://texttospeech.responsivevoice.org' : '';
     $rvMed = $rvKey !== '' ? " media-src 'self' https://code.responsivevoice.org https://texttospeech.responsivevoice.org;" : '';
 
+    $fontSrc  = ($mode === 'compat') ? "font-src 'self' data: https://fonts.gstatic.com;" : "font-src 'self' data:;";
+    $styleSrc = ($mode === 'compat') ? "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;" : "style-src 'self' 'unsafe-inline';";
+
     $csp = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self' https://putusan3.mahkamahagung.go.id; "
-        . "img-src 'self' data: blob: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        . "img-src 'self' data: blob: https:; {$fontSrc} {$styleSrc} "
         . "connect-src 'self' https://challenges.cloudflare.com https://simtepa.mahkamahagung.go.id" . $rvCon . "; " . $rvMed
         . 'frame-src ' . implode(' ', pa_sinova_iframe_origins($extraHtml)) . '; ';
 

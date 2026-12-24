@@ -1,7 +1,7 @@
 {
     "version": "3.3.3",
     "codename": "Canopus",
-    "build": "20261224-3",
+    "build": "20261224-4",
     "released_at": "2026-12-24",
     "requires_php": "8.1",
     "requires_wp": "6.2",
@@ -22,13 +22,14 @@
         "Optimasi performa navigasi SINOVA Hub: lazy audit 3 pilar + cache badge skor, batch-preload 35 kriteria, cek update GitHub non-blocking, dan lazy <select> pada tab Menu & Migrasi",
         "Perbaikan penuh Dark Mode SINOVA Hub untuk semua 6 tema (Alabaster Slate, Warm Paper, Nordic Ink, Monochrome, Obsidian, Zamrud PA), tabel Upload Dokumen, Menu Manager & Survey Updater",
         "Sinkronisasi domain otomatis Direktori Komunitas (previous_domain + deduplikasi site_id + Cek & Sinkronkan Domain Aktif / Ubah Domain di Cloudflare Worker) & deteksi update berbasis build",
-        "Perbaikan unggah PDF CaLK / arsip dokumen: pemindaian skrip PDF sadar-stream (mencegah false-positive urutan byte <?= di dalam stream terkompresi FlateDecode/JPEG), dukungan BOM UTF-8 & MIME PDF lebih luas, deteksi post_max_size senyap & kegagalan simpan DB, banner error inline di dalam form upload, batas ukuran efektif sesuai PHP/WP, serta perbaikan autofill periode SEM1/SEM2"
+        "Perbaikan unggah PDF CaLK / arsip dokumen: pemindaian skrip PDF sadar-stream (mencegah false-positive urutan byte <?= di dalam stream terkompresi FlateDecode/JPEG), dukungan BOM UTF-8 & MIME PDF lebih luas, deteksi post_max_size senyap & kegagalan simpan DB, banner error inline di dalam form upload, batas ukuran efektif sesuai PHP/WP, serta perbaikan autofill periode SEM1/SEM2",
+        "Kompatibilitas Astra Full-Width / Mode Adopsi Elementor: penguncian lebar & padding .pa-starter-showcase agar konten beranda tidak melar mentok layar, tinggi daftar putar YouTube samping adaptif proporsional, isolasi garis bawah tautan & warna heading berita, upgrade otomatis thumbnail berita <500px ke ukuran penuh lokal, serta izin Google Fonts pada CSP mode compat (mode strict tetap ketat)"
     ],
-    "changelog": "v3.3.3 — Canopus (build 20261224-3): Hotfix keandalan unggah PDF CaLK & arsip dokumen (pemindaian skrip PDF sadar-stream anti false-positive <?= pada stream biner terkompresi, normalisasi BOM UTF-8/MIME, guard silent post_max_size & kegagalan DB, banner error inline di form composer, tampilan batas ukuran efektif PHP/WP, & perbaikan autofill SEM1/SEM2); melanjutkan seluruh fitur build 20261224-1/2 (modul 'laporan-tahunan', pintasan pengelola 1-klik, guard [LENGKAPI], fix search ganda Block Shell, grid layanan adaptif, tinggi iframe Otomatis/Bebas 200–3.000 px, optimasi performa navigasi SINOVA Hub, fix Dark Mode 6 tema, & sinkronisasi domain Direktori Komunitas).",
-    "zip_sha256": "ab9655212550ea4dbbb7ea669e16408c6d91b371e1e154ae1652bf6ff17daae5",
+    "changelog": "v3.3.3 — Canopus (build 20261224-4): Perbaikan tampilan Astra Full-Width / Mode Adopsi Elementor (kunci lebar 1180px & padding-inline .pa-starter-showcase termasuk mobile, tinggi playlist YouTube samping proporsional berbasis container query, isolasi underline tautan & warna heading .pa-news-card h3, upgrade fallback thumbnail berita <500px ke berkas asli/scaled lokal, serta izin fonts.googleapis.com / fonts.gstatic.com khusus CSP mode compat); melanjutkan seluruh perbaikan build 20261224-1/2/3 (hotfix unggah PDF CaLK sadar-stream, modul 'laporan-tahunan', pintasan pengelola 1-klik, guard [LENGKAPI], fix search ganda Block Shell, grid layanan adaptif, tinggi iframe Otomatis/Bebas, optimasi performa SINOVA Hub, fix Dark Mode 6 tema, & sinkronisasi domain Direktori Komunitas).",
+    "zip_sha256": "6fd0e97c935eb20ce554f20b21f0fc0350e3cfe94f4fe9faf728d01313def192",
     "files_sha256": {
         "docs/SINOVA-URL-MAP.csv": "c0e1a7af6db3e48dd72d1e8a7fccb4fbeaad6104c8af556c73f84c785ad4812f",
-        "wordpress-mu-plugins/00-pa-sinova-config.php": "38ac9c7f666e25a4915c63a874c128bb7f8b009cee01ae070d94939fbd4887d3",
+        "wordpress-mu-plugins/00-pa-sinova-config.php": "0ed3b7804cb47bb95c0e5e4bc7c55bb3346a40e3c43b6615eca6e248159bedb0",
         "wordpress-mu-plugins/admin/pa-sinova-hub-admin.php": "4882c2d124df8c4fef25c0fc0e8bdda3711641a35873a56844d4391e7205c5a3",
         "wordpress-mu-plugins/assets/cctv-aco.gif": "d81df8a3327c5a7ccf8d78ae864701d8e0cff3bcb5bd68d53be57fa98db5e76c",
         "wordpress-mu-plugins/assets/dummy-berita-1.svg": "fbda31e9cca9dd22a028a3e666643381b5615554e0fd5fd42afd3a9cc6cf984c",
@@ -46,17 +47,17 @@
         "wordpress-mu-plugins/pa-home-page-cache.php": "e9871f4544fad44dbc640c9eab13e35769cd7be49eb83366e562b94c5f6bbaf0",
         "wordpress-mu-plugins/pa-joomla-migration-wizard.php": "ed2a094ced27640d4f8b456e79c3177bbec37382034efa1674a50a33fae7cb0d",
         "wordpress-mu-plugins/pa-menu-manager.php": "353351b11ae5afef1aa9a891e4446e095cff7383a45382c2c1974fa931fb248a",
-        "wordpress-mu-plugins/pa-official-feeds-and-data.php": "e1bc2731cc5efbfaf41c69a1a8fd8fb2b70d0bf97ed0672c66429000d5546732",
+        "wordpress-mu-plugins/pa-official-feeds-and-data.php": "89d01885f7b9e702c8c1d9b4753604e0576cf9d31c95ad6b11d848c68d999e32",
         "wordpress-mu-plugins/pa-security-hardening.php": "634c8a37c050be9cd956323ced06467d88c1f630163886d381dc606d50a62f85",
         "wordpress-mu-plugins/pa-sinova-hub.php": "7854515a69393bf0a10ec505619b54f442ee7df4c415066dce02084970aa652d",
         "wordpress-mu-plugins/pa-sipp-list-perkara.php": "9c5c5027cecaea6574bc191cc433f4c87c5980c9fa3506ac11f315d39d4db194",
         "wordpress-mu-plugins/pa-survey-updater.php": "1af0de9da93131fb70338411f677cf81b3471ef47dc8126c7284976fdf6226cf",
-        "wordpress-mu-plugins/pa-ui-performance-a11y.php": "a81ba54dab282e066f8f29c73cd3326f68e04c9159955ba8611b44b36317534a",
+        "wordpress-mu-plugins/pa-ui-performance-a11y.php": "35caf6c3282fa980f9a756d8167f7625a3a110c7a492dc839915f577d95253b8",
         "wordpress-mu-plugins/pa-visual-builder.php": "978e39513c0dbf5e21a25c16a223641be121ee30a4de01432d925b1a2f346e29",
         "wordpress-plugin-wrapper/pa-sinova-starter.php": "f2541fefa28ebf2bd853b37ecff8996e40e6dfa2f1350738ce6c920ede73d2c5",
         "wordpress-templates/beranda-blocks-starter.html": "55670732f223a67b807bd9793d30333e06351e3632a6626bbdafec6976e5cc3b"
     },
     "sig_algo": "ed25519",
-    "signed_at": "2026-12-24T07:11:33+00:00",
-    "signature_ed25519": "CLpuhu91kRFf75eohTKRTt3+Nk7s5GpBKOz3xeDosZ9X4mfBv64RVQlNQAwhuKZmNdQ0ZL7juf24ZhwBOsNIBw=="
+    "signed_at": "2026-12-24T09:29:33+00:00",
+    "signature_ed25519": "xquYDCiyXVsF3RWv4Y01Qw9w7caXob46N7fy+st2u1wzmPxwo2F4Po05ekTLOZa7MWjTLSJqq4FpPPWARngyCg=="
 }
