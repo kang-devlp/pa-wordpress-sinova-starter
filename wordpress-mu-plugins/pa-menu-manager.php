@@ -1265,6 +1265,41 @@ if (!function_exists('pa_sinova_mm_render_cat_options')) {
     }
 }
 
+if (!function_exists('pa_sinova_mm_render_lazy_page_option')) {
+    /**
+     * Merender opsi awal ringan (default + pilihan aktif saja) untuk lazy hydration via <template>.
+     */
+    function pa_sinova_mm_render_lazy_page_option(array $allPages, int $selectedId = 0): void {
+        echo '<option value="0">— Pilih Laman WP Tujuan —</option>';
+        if ($selectedId > 0) {
+            foreach ($allPages as $pg) {
+                if ((int) $pg->ID === $selectedId) {
+                    $pgSlug = (string) $pg->post_name;
+                    echo '<option value="' . esc_attr((string) $selectedId) . '" selected="selected">' . esc_html((string) $pg->post_title . ($pgSlug !== '' ? ' (/' . $pgSlug . '/)' : '')) . '</option>';
+                    break;
+                }
+            }
+        }
+    }
+}
+
+if (!function_exists('pa_sinova_mm_render_lazy_cat_option')) {
+    /**
+     * Merender opsi awal ringan kategori (default + pilihan aktif saja) untuk lazy hydration via <template>.
+     */
+    function pa_sinova_mm_render_lazy_cat_option(array $allCats, int $selectedId = 0): void {
+        echo '<option value="0">— Pilih Kategori Pos WP Tujuan —</option>';
+        if ($selectedId > 0) {
+            foreach ($allCats as $ct) {
+                if ((int) ($ct->term_id ?? 0) === $selectedId) {
+                    echo '<option value="' . esc_attr((string) $selectedId) . '" selected="selected">' . esc_html((string) $ct->name . ' (' . (int) ($ct->count ?? 0) . ' pos)') . '</option>';
+                    break;
+                }
+            }
+        }
+    }
+}
+
 if (!function_exists('pa_sinova_mm_render_fold_controls')) {
     /**
      * Merender kontrol lipat "Atur Target Laman / Kategori / URL / Mode Iframe" secara konsisten.
@@ -1295,13 +1330,15 @@ if (!function_exists('pa_sinova_mm_render_fold_controls')) {
                     <option value="custom_html" <?php selected($mode, 'custom_html'); ?>>🧩 Custom HTML / Embed</option>
                 </select>
                 <div class="pa-mm-ctl-page" data-row="<?php echo $kid; ?>" hidden>
-                    <select name="mm_target_page[<?php echo $kid; ?>]" style="width:100%;font-size:11.5px;">
-                        <?php pa_sinova_mm_render_page_options($allPages, $isCat ? 0 : $objId); ?>
+                    <?php $selPageId = $isCat ? 0 : $objId; ?>
+                    <select name="mm_target_page[<?php echo $kid; ?>]" data-mm-lazy="pages" data-selected="<?php echo esc_attr((string) $selPageId); ?>" style="width:100%;font-size:11.5px;">
+                        <?php pa_sinova_mm_render_lazy_page_option($allPages, $selPageId); ?>
                     </select>
                 </div>
                 <div class="pa-mm-ctl-cat" data-row="<?php echo $kid; ?>" hidden>
-                    <select name="mm_target_cat[<?php echo $kid; ?>]" style="width:100%;font-size:11.5px;">
-                        <?php pa_sinova_mm_render_cat_options($allCats, $isCat ? $objId : 0); ?>
+                    <?php $selCatId = $isCat ? $objId : 0; ?>
+                    <select name="mm_target_cat[<?php echo $kid; ?>]" data-mm-lazy="cats" data-selected="<?php echo esc_attr((string) $selCatId); ?>" style="width:100%;font-size:11.5px;">
+                        <?php pa_sinova_mm_render_lazy_cat_option($allCats, $selCatId); ?>
                     </select>
                 </div>
                 <div class="pa-mm-ctl-url" data-row="<?php echo $kid; ?>"<?php echo $showUrl ? '' : ' hidden'; ?>>
@@ -1410,11 +1447,12 @@ if (!function_exists('pa_sinova_mm_render_iframe_row')) {
             </td>
             <td>
                 <span id="pa-ifr-def-<?php echo $id; ?>" style="font-size:11.5px;color:#64748b;"<?php echo $meta['mode'] === 'default' ? '' : ' hidden'; ?>>Memakai target bawaan (pilih mode di kiri untuk ganti target)</span>
-                <select name="ifr_target_page[<?php echo $id; ?>]" id="pa-ifr-page-<?php echo $id; ?>" style="width:100%;font-size:12px;" hidden>
-                    <?php pa_sinova_mm_render_page_options($allPages, $isCat ? 0 : (int) ($meta['object_id'] ?? 0)); ?>
+                <?php $selIfrPageId = $isCat ? 0 : (int) ($meta['object_id'] ?? 0); $selIfrCatId = $isCat ? (int) ($meta['object_id'] ?? 0) : 0; ?>
+                <select name="ifr_target_page[<?php echo $id; ?>]" id="pa-ifr-page-<?php echo $id; ?>" data-mm-lazy="pages" data-selected="<?php echo esc_attr((string) $selIfrPageId); ?>" style="width:100%;font-size:12px;" hidden>
+                    <?php pa_sinova_mm_render_lazy_page_option($allPages, $selIfrPageId); ?>
                 </select>
-                <select name="ifr_target_cat[<?php echo $id; ?>]" id="pa-ifr-cat-<?php echo $id; ?>" style="width:100%;font-size:12px;" hidden>
-                    <?php pa_sinova_mm_render_cat_options($allCats, $isCat ? (int) ($meta['object_id'] ?? 0) : 0); ?>
+                <select name="ifr_target_cat[<?php echo $id; ?>]" id="pa-ifr-cat-<?php echo $id; ?>" data-mm-lazy="cats" data-selected="<?php echo esc_attr((string) $selIfrCatId); ?>" style="width:100%;font-size:12px;" hidden>
+                    <?php pa_sinova_mm_render_lazy_cat_option($allCats, $selIfrCatId); ?>
                 </select>
                 <input type="text" name="ifr_url[<?php echo $id; ?>]" id="pa-ifr-url-<?php echo $id; ?>" value="<?php echo esc_attr($meta['url']); ?>" placeholder="<?php echo $level === 1 ? 'https://... atau /slug/' : 'https://capaian.pa-...go.id/... atau /slug/'; ?>" style="width:100%;font-size:12px;"<?php echo in_array($meta['mode'], array('default', 'custom_html', 'switch_page', 'switch_category'), true) ? ' hidden' : ''; ?>>
                 <textarea name="ifr_html[<?php echo $id; ?>]" id="pa-ifr-html-<?php echo $id; ?>" rows="3" placeholder="Tempel Custom HTML / <iframe ...> / [shortcode]" style="width:100%;font-family:monospace;font-size:11.5px;"<?php echo $meta['mode'] === 'custom_html' ? '' : ' hidden'; ?>><?php echo esc_textarea((string) ($meta['html'] ?? '')); ?></textarea>
@@ -1558,6 +1596,8 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
             $pages    = get_pages(array('post_status' => 'publish', 'sort_column' => 'post_title', 'sort_order' => 'ASC'));
             $cats     = get_categories(array('hide_empty' => false, 'orderby' => 'name', 'order' => 'ASC'));
             ?>
+            <template id="pa-mm-tpl-pages"><?php pa_sinova_mm_render_page_options($pages, 0); ?></template>
+            <template id="pa-mm-tpl-cats"><?php pa_sinova_mm_render_cat_options($cats, 0); ?></template>
 
             <div class="pa-mm-segtabs" role="tablist" aria-label="Mode Pengelolaan Menu">
                 <button type="button" role="tab" class="pa-mm-segtab<?php echo $subTab === 'tree' ? ' is-active' : ''; ?>" data-mm-subtab="tree" aria-selected="<?php echo $subTab === 'tree' ? 'true' : 'false'; ?>">🔀 Susun Menu &amp; Sub-Menu (Drag &amp; Drop)</button>
@@ -1823,6 +1863,24 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                     });
                 }
 
+                function hydrateMmSelect(sel){
+                    if (!sel || sel.dataset.mmHydrated === '1') return;
+                    var kind = sel.getAttribute('data-mm-lazy');
+                    var tpl  = document.getElementById(kind === 'cats' ? 'pa-mm-tpl-cats' : 'pa-mm-tpl-pages');
+                    if (!tpl || !tpl.content) return;
+                    var curVal = sel.value || sel.getAttribute('data-selected') || '0';
+                    sel.innerHTML = '';
+                    sel.appendChild(tpl.content.cloneNode(true));
+                    sel.value = curVal;
+                    sel.dataset.mmHydrated = '1';
+                }
+                ['pointerdown', 'mousedown', 'focusin'].forEach(function(evName){
+                    document.addEventListener(evName, function(e){
+                        var hit = (e.target && e.target.closest) ? e.target.closest('select[data-mm-lazy]') : null;
+                        if (hit) hydrateMmSelect(hit);
+                    }, true);
+                });
+
                 function syncMmRow(sel){
                     var row = sel.getAttribute('data-row');
                     var wrap = document.querySelector('.pa-mm-subfold-body[data-mm-row="' + row + '"]');
@@ -1833,8 +1891,14 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                     var ur = wrap.querySelector('.pa-mm-ctl-url');
                     var hh = wrap.querySelector('.pa-mm-ctl-h');
                     var ht = wrap.querySelector('.pa-mm-ctl-html');
-                    if (pg) pg.hidden = (v !== 'switch_page');
-                    if (ct) ct.hidden = (v !== 'switch_category');
+                    if (pg) {
+                        pg.hidden = (v !== 'switch_page');
+                        if (!pg.hidden) hydrateMmSelect(pg.querySelector('select[data-mm-lazy]'));
+                    }
+                    if (ct) {
+                        ct.hidden = (v !== 'switch_category');
+                        if (!ct.hidden) hydrateMmSelect(ct.querySelector('select[data-mm-lazy]'));
+                    }
                     if (ur) ur.hidden = (v !== 'redirect_same' && v !== 'redirect' && v !== 'iframe_only' && v !== 'iframe_top');
                     if (hh) hh.hidden = (v !== 'iframe_only' && v !== 'iframe_top');
                     if (ht) ht.hidden = (v !== 'custom_html');
@@ -2095,8 +2159,14 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                     var p = document.getElementById('pa-ifr-page-' + id);
                     var c = document.getElementById('pa-ifr-cat-' + id);
                     if (d) d.hidden = (v !== 'default');
-                    if (p) p.hidden = (v !== 'switch_page');
-                    if (c) c.hidden = (v !== 'switch_category');
+                    if (p) {
+                        p.hidden = (v !== 'switch_page');
+                        if (!p.hidden) hydrateMmSelect(p);
+                    }
+                    if (c) {
+                        c.hidden = (v !== 'switch_category');
+                        if (!c.hidden) hydrateMmSelect(c);
+                    }
                     if (h) h.hidden = (v !== 'custom_html');
                     if (u) u.hidden = (v === 'default' || v === 'custom_html' || v === 'switch_page' || v === 'switch_category');
                 }

@@ -1674,7 +1674,7 @@ function pa_sinova_validate_remote_asset(string $remoteRel, string $body): array
 /**
  * Cek versi terbaru PA SINOVA Starter Kit langsung dari GitHub resmi (cached 6 jam).
  */
-function pa_sinova_github_check_update(bool $forceRefresh = false): array {
+function pa_sinova_github_check_update(bool $forceRefresh = false, bool $cacheOnly = false): array {
     $repo         = defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter';
     $current      = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '3.1';
     $currentBuild = defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '';
@@ -1685,19 +1685,33 @@ function pa_sinova_github_check_update(bool $forceRefresh = false): array {
         if (is_array($cached) && (!empty($cached['latest']) || (array_key_exists('ok', $cached) && !$cached['ok']))) {
             $cached['current']       = $current;
             $cached['current_build'] = $currentBuild;
-            $cached['has_update']    = (!empty($cached['ok']) && !empty($cached['latest']))
-                ? version_compare((string) $cached['latest'], $current, '>')
+            $cachedBuild           = preg_replace('/[^0-9A-Za-z._-]/', '', (string) ($cached['build'] ?? ''));
+            $cached['has_update']  = (!empty($cached['ok']) && !empty($cached['latest']))
+                ? (
+                    version_compare((string) $cached['latest'], $current, '>')
+                    || ((string) $cached['latest'] === $current && $cachedBuild !== '' && $currentBuild !== '' && version_compare($cachedBuild, $currentBuild, '>'))
+                )
                 : false;
             if (!empty($cached['ok']) && (empty($cached['sig_status']) || !is_array($cached['sig_status']))) {
                 $cached['sig_status'] = pa_sinova_verify_manifest_signature($cached);
             }
             return $cached;
         }
+        if ($cacheOnly) {
+            return array(
+                'ok'            => false,
+                'current'       => $current,
+                'current_build' => $currentBuild,
+                'latest'        => $current,
+                'has_update'    => false,
+                'cache_miss'    => true,
+            );
+        }
     }
 
     $manifestUrl = 'https://raw.githubusercontent.com/' . $repo . '/main/version.json';
     $resp        = wp_remote_get($manifestUrl, array(
-        'timeout'    => 10,
+        'timeout'    => $forceRefresh ? 10 : 3,
         'user-agent' => 'PA-SINOVA-Starter/' . $current . '; ' . home_url('/'),
         'headers'    => array('Accept' => 'application/json'),
     ));
@@ -1735,7 +1749,8 @@ function pa_sinova_github_check_update(bool $forceRefresh = false): array {
     $noticeBadge = sanitize_text_field((string) ($body['notice_badge'] ?? ''));
     $rawHl       = (isset($body['notice_highlights']) && is_array($body['notice_highlights'])) ? array_slice($body['notice_highlights'], 0, 5) : array();
     $noticeHl    = array_values(array_filter(array_map('sanitize_text_field', $rawHl)));
-    $hasUpdate   = version_compare($latest, $current, '>');
+    $hasUpdate   = version_compare($latest, $current, '>')
+        || ($latest === $current && $remoteBuild !== '' && $currentBuild !== '' && version_compare($remoteBuild, $currentBuild, '>'));
     $filesSha    = (isset($body['files_sha256']) && is_array($body['files_sha256'])) ? $body['files_sha256'] : array();
     $sigStatus   = pa_sinova_verify_manifest_signature($body);
 

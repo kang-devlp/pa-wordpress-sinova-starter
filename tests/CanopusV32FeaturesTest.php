@@ -2547,4 +2547,114 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
             $GLOBALS['pa_test_posts'] = $prevPosts3;
         }
     }
+
+    public function testV333HubPerformanceLazyAuditAndDarkModeSpecificity(): void {
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $mmSrc  = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php');
+
+        // 1. Light-mode modern theme selectors must be gated with :not([data-hub-mode="dark"])
+        $this->assertStringContainsString('#pa-adm-shell:not([data-hub-mode="dark"])[data-hub-theme]:not([data-hub-theme="emerald"]) .pa-adm-side', $admSrc);
+        $ungatedCount = preg_match_all('/#pa-adm-shell\[data-hub-theme\]:not\(\[data-hub-theme="emerald"\]\)[^{]*\{([^}]*)\}/', $admSrc, $ungatedMatches);
+        if ($ungatedCount > 0) {
+            foreach ($ungatedMatches[1] as $ruleBody) {
+                $this->assertStringNotContainsString('background', $ruleBody, 'Un-gated light theme rule must not override dark mode background.');
+                $this->assertStringNotContainsString('color', $ruleBody, 'Un-gated light theme rule must not override dark mode text color.');
+            }
+        }
+
+        // 2. Dark mode coverage for Upload pills/badges, sidebar badge, sub-tabs & dynamic module count
+        foreach (array(
+            '.pa-adm-nav-badge',
+            '.pa-doc-src-pill.is-url',
+            '.pa-doc-src-pill.is-pdf',
+            '.pa-doc-badge.is-period',
+            '.pa-mm-parent-card',
+            '.pa-sv-card',
+            'count($uploadCatalog)',
+        ) as $needle) {
+            $this->assertStringContainsString($needle, $admSrc);
+        }
+        $this->assertStringNotContainsString('Semua Arsip (23 Modul)', $admSrc);
+
+        // 3. Lazy audit gating & cached badge + cacheOnly GitHub check
+        $this->assertStringContainsString('pa_sinova_get_cached_audit_badge()', $admSrc);
+        $this->assertStringContainsString("if (\$activeTab === 'compliance')", $admSrc);
+        $this->assertStringContainsString('pa_sinova_github_check_update(false, $updCacheOnly)', $admSrc);
+
+        // 4. Lazy <select> hydration templates in Menu Manager & Migration Section 4
+        $this->assertStringContainsString('<template id="pa-mm-tpl-pages">', $mmSrc);
+        $this->assertStringContainsString('data-mm-lazy="pages"', $mmSrc);
+        $this->assertStringContainsString('function hydrateMmSelect(', $mmSrc);
+        $this->assertStringContainsString('<template id="pa-mig-tpl-pages">', $admSrc);
+        $this->assertStringContainsString('pa-mig-lazy-page', $admSrc);
+
+        // 5. GitHub update check cacheOnly returns immediately without remote HTTP on cache miss
+        $prevManifest = get_transient('pa_sinova_remote_manifest_v1');
+        delete_transient('pa_sinova_remote_manifest_v1');
+        try {
+            $res = pa_sinova_github_check_update(false, true);
+            $this->assertFalse($res['has_update'] ?? true);
+            $this->assertTrue(!empty($res['cache_miss']));
+        } finally {
+            if ($prevManifest !== false) {
+                set_transient('pa_sinova_remote_manifest_v1', $prevManifest, HOUR_IN_SECONDS);
+            }
+        }
+
+        // 6. Batch preload helper exists and degrades gracefully in test stub environment
+        $this->assertTrue(function_exists('pa_sinova_preload_pages_by_slugs'));
+        $queried = null;
+        $pre     = pa_sinova_preload_pages_by_slugs(array('lra', 'laporan-tahunan'), $queried);
+        $this->assertTrue(is_array($pre));
+    }
+
+    public function testV333TelemetryDomainMigrationAndDirectoryWorker(): void {
+        $cfgSrc    = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/00-pa-sinova-config.php');
+        $workerSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/cloudflare-directory-worker/worker.js');
+
+        // 1. WP telemetry sends previous_domain and triggers lock-guarded re-sync on domain/version/build change
+        $this->assertStringContainsString("\$payload['previous_domain'] = \$prevDom;", $cfgSrc);
+        $this->assertStringContainsString('pa_sinova_telemetry_sync_lock', $cfgSrc);
+
+        // 2. Build-aware same-version update detection in pa_sinova_github_check_update()
+        $prevManifest = get_transient('pa_sinova_remote_manifest_v1');
+        set_transient('pa_sinova_remote_manifest_v1', array(
+            'ok'      => true,
+            'latest'  => PA_SINOVA_STARTER_VERSION,
+            'build'   => '20261224-9',
+            'version' => PA_SINOVA_STARTER_VERSION,
+        ), HOUR_IN_SECONDS);
+        try {
+            $updNewerBuild = pa_sinova_github_check_update(false, true);
+            $this->assertTrue(!empty($updNewerBuild['has_update']), 'Newer build on same version must trigger has_update.');
+
+            set_transient('pa_sinova_remote_manifest_v1', array(
+                'ok'      => true,
+                'latest'  => PA_SINOVA_STARTER_VERSION,
+                'build'   => PA_SINOVA_STARTER_BUILD,
+                'version' => PA_SINOVA_STARTER_VERSION,
+            ), HOUR_IN_SECONDS);
+            $updSameBuild = pa_sinova_github_check_update(false, true);
+            $this->assertFalse(!empty($updSameBuild['has_update']), 'Same version and build must not trigger has_update.');
+        } finally {
+            if ($prevManifest !== false) {
+                set_transient('pa_sinova_remote_manifest_v1', $prevManifest, HOUR_IN_SECONDS);
+            } else {
+                delete_transient('pa_sinova_remote_manifest_v1');
+            }
+        }
+
+        // 3. Directory Worker contains dedup, migration, live sync & manual rename endpoints
+        foreach (array(
+            '/dashboard/sync-domains',
+            '/dashboard/rename',
+            'sid:',
+            'previous_domain',
+            'probeSinovaDomain',
+            'getParentDomainCandidates',
+            'SYNC_MAX_SITES_PER_RUN',
+        ) as $needle) {
+            $this->assertStringContainsString($needle, $workerSrc);
+        }
+    }
 }

@@ -15,6 +15,11 @@ const REPO_URL = "https://github.com/kang-devlp/pa-wordpress-sinova-starter";
 const COOKIE_NAME = "pa_sinova_dash";
 const MAX_BODY_BYTES = 4096;
 const RECORD_TTL_SECONDS = 180 * 86400; // 180 hari otomatis kadaluarsa jika tidak aktif
+const SYNC_MAX_SITES_PER_RUN = 15; // Jaga tetap di bawah batas 50 subrequest Workers Free
+const STAGING_SUBDOMAIN_PREFIXES = new Set([
+  "migrasi", "staging", "dev", "baru", "new", "beta", "demo",
+  "test", "web", "portal", "wp", "lama", "old", "simulasi", "trial",
+]);
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -179,19 +184,19 @@ async function isAuthorized(request, env) {
   return false;
 }
 
-async function fetchAllSites(env) {
+async function fetchAllSites(env, includeSiteId = false) {
   const items = [];
   let cursor;
   let pages = 0;
   do {
     const page = await env.SINOVA_KV.list({ prefix: "site:", cursor, limit: 1000 });
     for (const key of page.keys) {
-      let rec = key.metadata && typeof key.metadata === "object" ? key.metadata : null;
+      let rec = (!includeSiteId && key.metadata && typeof key.metadata === "object") ? key.metadata : null;
       if (!rec || !rec.domain) {
         rec = await env.SINOVA_KV.get(key.name, "json");
       }
       if (rec && rec.domain) {
-        items.push({
+        const out = {
           domain: String(rec.domain),
           satker_name: String(rec.satker_name || rec.domain),
           version: String(rec.version || "-"),
@@ -202,7 +207,15 @@ async function fetchAllSites(env) {
           first_seen: String(rec.first_seen || ""),
           last_seen: String(rec.last_seen || ""),
           ping_count: Number(rec.ping_count || 1),
-        });
+          migrated_from: String(rec.migrated_from || ""),
+          live_status: String(rec.live_status || ""),
+          last_checked: String(rec.last_checked || ""),
+          site_id_hash: String(rec.site_id_hash || ""),
+        };
+        if (includeSiteId && rec.site_id) {
+          out.site_id = String(rec.site_id);
+        }
+        items.push(out);
       }
     }
     cursor = page.list_complete ? undefined : page.cursor;
@@ -211,6 +224,188 @@ async function fetchAllSites(env) {
 
   items.sort((a, b) => (b.last_seen || "").localeCompare(a.last_seen || ""));
   return items;
+}
+
+function isStagingSubdomain(domain) {
+  const labels = String(domain || "").split(".").filter(Boolean);
+  return labels.length >= 4 && STAGING_SUBDOMAIN_PREFIXES.has(labels[0]);
+}
+
+function getParentDomainCandidates(domain) {
+  const d = normalizeDomain(domain);
+  const labels = d.split(".").filter(Boolean);
+  if (labels.length < 4 || labels[0] === "www") return [];
+  if (!STAGING_SUBDOMAIN_PREFIXES.has(labels[0]) && !d.endsWith(".go.id")) {
+    return [];
+  }
+  const parent = labels.slice(1).join(".");
+  if (!parent || isLocalDevHost(parent)) return [];
+  return [parent, `www.${parent}`];
+}
+
+function buildMetaRecord(fullRec) {
+  return {
+    domain: String(fullRec.domain),
+    satker_name: String(fullRec.satker_name || fullRec.domain),
+    version: String(fullRec.version || "unknown"),
+    build: String(fullRec.build || ""),
+    php_version: String(fullRec.php_version || "-"),
+    wp_version: String(fullRec.wp_version || "-"),
+    runtime_mode: fullRec.runtime_mode === "mu-plugin" ? "mu-plugin" : "plugin",
+    first_seen: String(fullRec.first_seen || ""),
+    last_seen: String(fullRec.last_seen || ""),
+    ping_count: Number(fullRec.ping_count || 1),
+    migrated_from: String(fullRec.migrated_from || ""),
+    live_status: String(fullRec.live_status || ""),
+    last_checked: String(fullRec.last_checked || ""),
+    site_id_hash: String(fullRec.site_id_hash || ""),
+  };
+}
+
+async function saveSiteRecord(env, domain, fullRec, siteIdHash) {
+  const record = { ...fullRec, domain, site_id_hash: siteIdHash || String(fullRec.site_id_hash || "") };
+  const metaRecord = buildMetaRecord(record);
+  await env.SINOVA_KV.put(`site:${domain}`, JSON.stringify(record), {
+    expirationTtl: RECORD_TTL_SECONDS,
+    metadata: metaRecord,
+  });
+  if (record.site_id_hash) {
+    await env.SINOVA_KV.put(
+      `sid:${record.site_id_hash}`,
+      JSON.stringify({ domain, updated_at: record.last_seen || new Date().toISOString() }),
+      { expirationTtl: RECORD_TTL_SECONDS }
+    );
+  }
+}
+
+function mergeSiteRecords(targetRec, sourceRec, newDomain, migratedFrom) {
+  const tSeen = String(targetRec?.last_seen || "");
+  const sSeen = String(sourceRec?.last_seen || "");
+  const newer = sSeen > tSeen ? sourceRec : targetRec;
+  const tFirst = String(targetRec?.first_seen || "");
+  const sFirst = String(sourceRec?.first_seen || "");
+  const firstSeen = (tFirst && sFirst) ? (tFirst < sFirst ? tFirst : sFirst) : (tFirst || sFirst);
+  const tName = String(targetRec?.satker_name || "");
+  const sName = String(sourceRec?.satker_name || "");
+  const pickName = (tName && tName !== targetRec?.domain) ? tName : (sName && sName !== sourceRec?.domain ? sName : (tName || sName || newDomain));
+  const combinedCount = Number(targetRec?.ping_count || 0) + Number(sourceRec?.ping_count || 0);
+
+  return {
+    domain: newDomain,
+    satker_name: pickName,
+    version: String(newer?.version || "unknown"),
+    build: String(newer?.build || ""),
+    php_version: String(newer?.php_version || "-"),
+    wp_version: String(newer?.wp_version || "-"),
+    runtime_mode: newer?.runtime_mode === "mu-plugin" ? "mu-plugin" : "plugin",
+    first_seen: firstSeen,
+    last_seen: sSeen > tSeen ? sSeen : tSeen,
+    ping_count: Math.max(1, combinedCount),
+    site_id: String(targetRec?.site_id || sourceRec?.site_id || ""),
+    site_id_hash: String(targetRec?.site_id_hash || sourceRec?.site_id_hash || ""),
+    migrated_from: String(migratedFrom || targetRec?.migrated_from || sourceRec?.migrated_from || ""),
+    live_status: String(targetRec?.live_status || ""),
+    last_checked: String(targetRec?.last_checked || ""),
+  };
+}
+
+async function findPriorDomainsForSite(env, siteId, siteIdHash, newDomain, previousDomainHint, hasExistingTarget) {
+  const found = new Set();
+  const sidRec = await env.SINOVA_KV.get(`sid:${siteIdHash}`, "json");
+  if (sidRec && sidRec.domain) {
+    const d = normalizeDomain(sidRec.domain);
+    if (d && d !== newDomain) found.add(d);
+  }
+  if (previousDomainHint && previousDomainHint !== newDomain && !isLocalDevHost(previousDomainHint)) {
+    const prevRec = await env.SINOVA_KV.get(`site:${previousDomainHint}`, "json");
+    if (prevRec && prevRec.site_id && (await timingSafeMatches(siteId, String(prevRec.site_id)))) {
+      found.add(previousDomainHint);
+    }
+  }
+  if (!hasExistingTarget && found.size === 0) {
+    const page = await env.SINOVA_KV.list({ prefix: "site:", limit: 200 });
+    for (const key of page.keys) {
+      const dom = normalizeDomain(key.name.slice(5));
+      if (!dom || dom === newDomain) continue;
+      const metaHash = key.metadata && typeof key.metadata === "object" ? String(key.metadata.site_id_hash || "") : "";
+      if (metaHash) {
+        if (metaHash === siteIdHash) found.add(dom);
+        continue;
+      }
+      const rec = await env.SINOVA_KV.get(key.name, "json");
+      if (rec && rec.site_id && (await timingSafeMatches(siteId, String(rec.site_id)))) {
+        found.add(dom);
+      }
+    }
+  }
+  return Array.from(found);
+}
+
+async function readPartialBodyText(response, maxBytes = 24576) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+    if (total >= maxBytes) {
+      await reader.cancel().catch(() => {});
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(Math.min(total, maxBytes));
+  let offset = 0;
+  for (const chunk of chunks) {
+    const take = Math.min(chunk.byteLength, merged.byteLength - offset);
+    if (take <= 0) break;
+    merged.set(chunk.subarray(0, take), offset);
+    offset += take;
+  }
+  return new TextDecoder().decode(merged);
+}
+
+async function probeSinovaDomain(domain) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const res = await fetch(`https://${domain}/`, {
+      method: "GET",
+      redirect: "follow",
+      headers: { "User-Agent": "PA-SINOVA-Directory-Auditor/1.0" },
+      signal: ctrl.signal,
+    });
+    const finalUrl = res.url || `https://${domain}/`;
+    let finalDomain = domain;
+    try {
+      finalDomain = normalizeDomain(new URL(finalUrl).hostname) || domain;
+    } catch {
+      finalDomain = domain;
+    }
+    const csp = String(res.headers.get("content-security-policy") || "");
+    const headerHit = Boolean(
+      res.headers.get("x-pa-homepage-cache") ||
+      res.headers.get("x-pa-cache-age") ||
+      /simtepa\.mahkamahagung\.go\.id|putusan3\.mahkamahagung\.go\.id/i.test(csp)
+    );
+    let isSinova = headerHit;
+    if (!isSinova && res.ok) {
+      const snippet = await readPartialBodyText(res, 24576);
+      isSinova = /pa-sinova|pa-starter|pa-shell-nav|pa-a11y|wp-content\/plugins\/pa-sinova-starter/i.test(snippet);
+    } else if (res.body) {
+      await res.body.cancel().catch(() => {});
+    }
+    return { reachable: res.ok, status: res.status, finalDomain, isSinova };
+  } catch {
+    return { reachable: false, status: 0, finalDomain: domain, isSinova: false };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function summarizeSites(sites) {
@@ -292,12 +487,25 @@ function renderLoginHtml(errMsg = "") {
 </html>`;
 }
 
-function renderDashboardHtml(sites, summary) {
+function renderDashboardHtml(sites, summary, flashInfo = null) {
   const total = summary.total;
   const pct = Math.min(100, Math.round((total / 6) * 100));
   const targetHit = total > 5;
   const topVer = Object.entries(summary.by_version)[0]?.[0] || "-";
   const topPhp = Object.entries(summary.by_php)[0]?.[0] || "-";
+
+  let flashHtml = "";
+  if (flashInfo && flashInfo.type === "synced" && flashInfo.sync) {
+    const sy = flashInfo.sync;
+    const detList = Array.isArray(sy.details) && sy.details.length
+      ? `<ul style="margin:6px 0 0 18px;padding:0;font-size:12px;">${sy.details.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>`
+      : "";
+    flashHtml = `<div class="flash ok"><strong>Sinkronisasi domain selesai:</strong> ${Number(sy.checked || 0)} satker diperiksa · ${Number(sy.active || 0)} aktif · ${Number(sy.migrated || 0)} dipindah · ${Number(sy.merged_dupes || 0)} duplikat digabung · ${Number(sy.inactive || 0)} perlu cek.${detList}</div>`;
+  } else if (flashInfo && flashInfo.type === "renamed") {
+    flashHtml = `<div class="flash ok"><strong>Domain diperbarui:</strong> <code>${escapeHtml(flashInfo.from)}</code> → <code>${escapeHtml(flashInfo.to)}</code>.</div>`;
+  } else if (flashInfo && flashInfo.type === "rename_err") {
+    flashHtml = `<div class="flash err"><strong>Gagal mengubah domain:</strong> ${escapeHtml(flashInfo.message || "Domain tidak valid.")}</div>`;
+  }
 
   const renderBars = (obj, colorClass) => {
     const entries = Object.entries(obj);
@@ -316,20 +524,32 @@ function renderDashboardHtml(sites, summary) {
       .join("");
   };
 
+  const renderStatusPill = (s) => {
+    if (!s.live_status) return "";
+    if (s.live_status === "active") return '<span class="st-pill is-ok" title="Terverifikasi aktif PA SINOVA">Aktif</span>';
+    if (s.live_status === "non_sinova") return '<span class="st-pill is-warn" title="Domain aktif namun bukan PA SINOVA">Non-SINOVA</span>';
+    return '<span class="st-pill is-off" title="Tidak dapat dijangkau saat pengecekan">Offline</span>';
+  };
+
   const rowsHtml = sites.length
     ? sites
         .map(
-          (s, idx) => `<tr data-search="${escapeHtml((s.satker_name + " " + s.domain + " " + s.version + " " + s.php_version).toLowerCase())}">
+          (s, idx) => `<tr data-search="${escapeHtml((s.satker_name + " " + s.domain + " " + s.migrated_from + " " + s.version + " " + s.php_version).toLowerCase())}">
             <td>${idx + 1}</td>
             <td><strong>${escapeHtml(s.satker_name)}</strong></td>
-            <td><a href="https://${escapeHtml(s.domain)}/" target="_blank" rel="noopener noreferrer">${escapeHtml(s.domain)} ↗</a></td>
+            <td>
+              <a href="https://${escapeHtml(s.domain)}/" target="_blank" rel="noopener noreferrer">${escapeHtml(s.domain)} ↗</a>
+              ${renderStatusPill(s)}
+              ${s.migrated_from ? `<div class="muted" style="margin-top:2px;">ex: ${escapeHtml(s.migrated_from)}</div>` : ""}
+            </td>
             <td><span class="ver-pill">v${escapeHtml(s.version)}</span>${s.build ? ` <small class="muted">${escapeHtml(s.build)}</small>` : ""}</td>
             <td><code>${escapeHtml(s.runtime_mode)}</code></td>
             <td>PHP ${escapeHtml(s.php_version)} · WP ${escapeHtml(s.wp_version)}</td>
             <td>${escapeHtml(formatWib(s.first_seen))}</td>
             <td>${escapeHtml(formatWib(s.last_seen))}</td>
-            <td>
-              <form method="post" action="/dashboard/delete" style="margin:0" onsubmit="return confirm('Hapus ${escapeHtml(s.domain)} dari daftar direktori?');">
+            <td style="white-space:nowrap;">
+              <button type="button" class="btn-ren" data-domain="${escapeHtml(s.domain)}" title="Ubah domain manual">✎</button>
+              <form method="post" action="/dashboard/delete" style="display:inline;margin:0" onsubmit="return confirm('Hapus ${escapeHtml(s.domain)} dari daftar direktori?');">
                 <input type="hidden" name="domain" value="${escapeHtml(s.domain)}">
                 <button type="submit" class="btn-del" title="Hapus entri">✕</button>
               </form>
@@ -353,11 +573,14 @@ function renderDashboardHtml(sites, summary) {
   .top-in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
   .top h1{margin:0;font-size:20px;display:flex;align-items:center;gap:8px}
   .top p{margin:4px 0 0;font-size:12.5px;color:#a7f3d0}
-  .top-acts{display:flex;gap:8px;align-items:center}
+  .top-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .btn{display:inline-flex;align-items:center;gap:5px;padding:7px 13px;border-radius:9px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.12);color:#fff;font-size:12.5px;font-weight:700;text-decoration:none;cursor:pointer}
   .btn:hover{background:rgba(255,255,255,.22)}
   .btn-gold{background:linear-gradient(135deg,#f3d06b,#C9A227);color:#022c22;border-color:#fde68a}
   .main{padding:20px 18px 42px}
+  .flash{border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:12.5px;line-height:1.5}
+  .flash.ok{background:#ecfdf5;border:1px solid #86efac;border-left:4px solid #16a34a;color:#14532d}
+  .flash.err{background:#fef2f2;border:1px solid #fca5a5;border-left:4px solid #dc2626;color:#991b1b}
   .milestone{background:#fff;border:1.5px solid ${targetHit ? "#16a34a" : "#C9A227"};border-left:5px solid ${targetHit ? "#16a34a" : "#C9A227"};border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
   .m-track{width:240px;max-width:100%;height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin-top:6px}
   .m-fill{height:100%;background:${targetHit ? "#16a34a" : "linear-gradient(90deg,#056e4f,#C9A227)"};width:${pct}%}
@@ -382,7 +605,13 @@ function renderDashboardHtml(sites, summary) {
   a{color:#056e4f;font-weight:700;text-decoration:none}
   a:hover{text-decoration:underline}
   .ver-pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#ecfdf5;border:1px solid #86efac;color:#043927;font-weight:800;font-size:11.5px}
+  .st-pill{display:inline-block;margin-left:5px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:800;vertical-align:middle}
+  .st-pill.is-ok{background:#dcfce7;color:#166534;border:1px solid #86efac}
+  .st-pill.is-warn{background:#fef3c7;color:#92400e;border:1px solid #fcd34d}
+  .st-pill.is-off{background:#f1f5f9;color:#475569;border:1px solid #cbd5e1}
   .muted{color:#64748b;font-size:11px}
+  .btn-ren{border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:6px;width:26px;height:26px;cursor:pointer;font-weight:800;margin-right:3px}
+  .btn-ren:hover{background:#ecfdf5;border-color:#056e4f;color:#043927}
   .btn-del{border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:6px;width:26px;height:26px;cursor:pointer;font-weight:800}
   .btn-del:hover{background:#dc2626;color:#fff;border-color:#dc2626}
 </style>
@@ -395,12 +624,14 @@ function renderDashboardHtml(sites, summary) {
         <p>Pemantauan sebaran versi sukarela (Opt-In Murni · Cloudflare Workers + KV Gratis · Tanpa IP/Data Sensitif)</p>
       </div>
       <div class="top-acts">
-        <a href="/dashboard" class="btn btn-gold">↻ Muat Ulang</a>
+        <form method="post" action="/dashboard/sync-domains" style="margin:0"><button type="submit" class="btn btn-gold" title="Deduplikasi site_id dan deteksi otomatis perpindahan subdomain ke domain utama">🔍 Cek &amp; Sinkronkan Domain Aktif</button></form>
+        <a href="/dashboard" class="btn">↻ Muat Ulang</a>
         <form method="post" action="/dashboard/logout" style="margin:0"><button type="submit" class="btn">Keluar</button></form>
       </div>
     </div>
   </header>
   <main class="wrap main">
+    ${flashHtml}
     <section class="milestone">
       <div>
         <strong style="font-size:15px;color:${targetHit ? "#15803d" : "#78350f"}">${targetHit ? `🎉 Target > 5 Satker Tercapai! (${total} Satker Aktif)` : `🎯 Target Penyemangat: ${total} dari 6 Satker (> 5 Satker)`}</strong>
@@ -437,15 +668,35 @@ function renderDashboardHtml(sites, summary) {
       </div>
     </section>
   </main>
+  <form method="post" action="/dashboard/rename" id="pa-ren-form" style="display:none">
+    <input type="hidden" name="old_domain" id="pa-ren-old">
+    <input type="hidden" name="new_domain" id="pa-ren-new">
+  </form>
   <script>
     (function(){
       var inp = document.getElementById('pa-filter');
       var rows = Array.from(document.querySelectorAll('#pa-rows tr[data-search]'));
-      if (!inp || !rows.length) return;
-      inp.addEventListener('input', function(){
-        var q = (inp.value || '').trim().toLowerCase();
-        rows.forEach(function(tr){
-          tr.style.display = (!q || tr.getAttribute('data-search').indexOf(q) !== -1) ? '' : 'none';
+      if (inp && rows.length) {
+        inp.addEventListener('input', function(){
+          var q = (inp.value || '').trim().toLowerCase();
+          rows.forEach(function(tr){
+            tr.style.display = (!q || tr.getAttribute('data-search').indexOf(q) !== -1) ? '' : 'none';
+          });
+        });
+      }
+      var renForm = document.getElementById('pa-ren-form');
+      var renOld = document.getElementById('pa-ren-old');
+      var renNew = document.getElementById('pa-ren-new');
+      document.querySelectorAll('.btn-ren').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          var cur = btn.getAttribute('data-domain') || '';
+          var nxt = window.prompt('Masukkan domain utama baru untuk ' + cur + ':', cur.replace(/^(migrasi|staging|dev|baru|new|beta|demo|test)\./i, ''));
+          if (!nxt || !nxt.trim() || nxt.trim().toLowerCase() === cur.toLowerCase()) return;
+          if (renOld && renNew && renForm) {
+            renOld.value = cur;
+            renNew.value = nxt.trim();
+            renForm.submit();
+          }
         });
       });
     })();
@@ -487,13 +738,38 @@ export default {
           return jsonResponse({ ok: false, error: "Invalid site_id" }, 400);
         }
 
+        const siteIdHash = await sha256Hex(siteId);
+        const previousDomainHint = normalizeDomain(body.previous_domain);
         const key = `site:${domain}`;
         const existing = await env.SINOVA_KV.get(key, "json");
         const nowIso = new Date().toISOString();
         const modeRaw = cleanText(body.runtime_mode, 16);
         const runtimeMode = modeRaw === "mu-plugin" ? "mu-plugin" : "plugin";
 
-        const metaRecord = {
+        const priorDomains = await findPriorDomainsForSite(
+          env,
+          siteId,
+          siteIdHash,
+          domain,
+          previousDomainHint,
+          Boolean(existing)
+        );
+        let mergedFirstSeen = existing && existing.first_seen ? String(existing.first_seen) : nowIso;
+        let mergedPingCount = (existing && Number(existing.ping_count)) ? Number(existing.ping_count) : 0;
+        let migratedFrom = existing && existing.migrated_from ? String(existing.migrated_from) : "";
+
+        for (const oldDom of priorDomains) {
+          const oldRec = await env.SINOVA_KV.get(`site:${oldDom}`, "json");
+          if (oldRec) {
+            const oldFirst = oldRec.first_seen ? String(oldRec.first_seen) : "";
+            if (oldFirst && oldFirst < mergedFirstSeen) mergedFirstSeen = oldFirst;
+            mergedPingCount += Number(oldRec.ping_count || 1);
+            migratedFrom = oldDom;
+            await env.SINOVA_KV.delete(`site:${oldDom}`);
+          }
+        }
+
+        const fullRecord = {
           domain,
           satker_name: cleanText(body.satker_name, 120) || domain,
           version: cleanText(body.version, 24) || "unknown",
@@ -501,19 +777,34 @@ export default {
           php_version: cleanText(body.php_version, 16) || "-",
           wp_version: cleanText(body.wp_version, 16) || "-",
           runtime_mode: runtimeMode,
-          first_seen: existing && existing.first_seen ? String(existing.first_seen) : nowIso,
+          first_seen: mergedFirstSeen,
           last_seen: nowIso,
-          ping_count: (existing && Number(existing.ping_count)) ? Number(existing.ping_count) + 1 : 1,
+          ping_count: mergedPingCount + 1,
+          site_id: siteId,
+          site_id_hash: siteIdHash,
+          migrated_from: migratedFrom,
+          live_status: "active",
+          last_checked: existing && existing.last_checked ? String(existing.last_checked) : "",
         };
 
-        const fullRecord = { ...metaRecord, site_id: siteId };
-        await env.SINOVA_KV.put(key, JSON.stringify(fullRecord), {
-          expirationTtl: RECORD_TTL_SECONDS,
-          metadata: metaRecord,
-        });
+        await saveSiteRecord(env, domain, fullRecord, siteIdHash);
 
-        console.log(JSON.stringify({ event: "satker_ping", domain, version: metaRecord.version, build: metaRecord.build, php: metaRecord.php_version }));
-        return jsonResponse({ ok: true, registered: true, domain, version: metaRecord.version, last_seen: nowIso });
+        console.log(JSON.stringify({
+          event: "satker_ping",
+          domain,
+          migrated_from: migratedFrom || undefined,
+          version: fullRecord.version,
+          build: fullRecord.build,
+          php: fullRecord.php_version,
+        }));
+        return jsonResponse({
+          ok: true,
+          registered: true,
+          domain,
+          migrated_from: migratedFrom || undefined,
+          version: fullRecord.version,
+          last_seen: nowIso,
+        });
       }
 
       if (path === "/v1/unregister" && request.method === "POST") {
@@ -532,6 +823,7 @@ export default {
           return jsonResponse({ ok: false, error: "Forbidden" }, 403);
         }
         await env.SINOVA_KV.delete(key);
+        await env.SINOVA_KV.delete(`sid:${await sha256Hex(siteId)}`);
         console.log(JSON.stringify({ event: "satker_unregister", domain }));
         return jsonResponse({ ok: true, unregistered: true, domain });
       }
@@ -574,12 +866,198 @@ export default {
         const params = new URLSearchParams(raw);
         const domain = normalizeDomain(params.get("domain"));
         if (domain) {
+          const existing = await env.SINOVA_KV.get(`site:${domain}`, "json");
           await env.SINOVA_KV.delete(`site:${domain}`);
+          if (existing && existing.site_id) {
+            await env.SINOVA_KV.delete(`sid:${await sha256Hex(String(existing.site_id))}`);
+          }
           console.log(JSON.stringify({ event: "dashboard_delete", domain }));
         }
         return new Response(null, {
           status: 303,
           headers: { Location: "/dashboard", ...SECURITY_HEADERS },
+        });
+      }
+
+      if (path === "/dashboard/rename" && request.method === "POST") {
+        if (!(await isAuthorized(request, env))) {
+          return htmlResponse(renderLoginHtml("Sesi habis, silakan masuk ulang."), 401);
+        }
+        const raw = await readBoundedText(request, 2048);
+        const params = new URLSearchParams(raw);
+        const oldDomain = normalizeDomain(params.get("old_domain"));
+        const newDomain = normalizeDomain(params.get("new_domain"));
+        if (!oldDomain || !newDomain || isLocalDevHost(newDomain) || oldDomain === newDomain) {
+          return new Response(null, {
+            status: 303,
+            headers: { Location: "/dashboard?rename_err=invalid", ...SECURITY_HEADERS },
+          });
+        }
+        const oldRec = await env.SINOVA_KV.get(`site:${oldDomain}`, "json");
+        if (!oldRec) {
+          return new Response(null, {
+            status: 303,
+            headers: { Location: "/dashboard?rename_err=not_found", ...SECURITY_HEADERS },
+          });
+        }
+        const targetRec = await env.SINOVA_KV.get(`site:${newDomain}`, "json");
+        const merged = targetRec
+          ? mergeSiteRecords(targetRec, oldRec, newDomain, oldDomain)
+          : { ...oldRec, domain: newDomain, migrated_from: oldDomain, live_status: "", last_checked: "" };
+        const sidHash = merged.site_id ? await sha256Hex(String(merged.site_id)) : String(merged.site_id_hash || "");
+        await saveSiteRecord(env, newDomain, merged, sidHash);
+        await env.SINOVA_KV.delete(`site:${oldDomain}`);
+        console.log(JSON.stringify({ event: "dashboard_rename", from: oldDomain, to: newDomain }));
+        return new Response(null, {
+          status: 303,
+          headers: {
+            Location: `/dashboard?renamed=1&from=${encodeURIComponent(oldDomain)}&to=${encodeURIComponent(newDomain)}`,
+            ...SECURITY_HEADERS,
+          },
+        });
+      }
+
+      if (path === "/dashboard/sync-domains" && request.method === "POST") {
+        if (!(await isAuthorized(request, env))) {
+          return htmlResponse(renderLoginHtml("Sesi habis, silakan masuk ulang."), 401);
+        }
+        const nowIso = new Date().toISOString();
+        const allFull = await fetchAllSites(env, true);
+        const byDomain = new Map();
+        for (const s of allFull) byDomain.set(s.domain, s);
+
+        let mergedDupes = 0;
+        let migrated = 0;
+        let active = 0;
+        let inactive = 0;
+        const details = [];
+
+        // Step A: Deduplicate entries sharing the same site_id
+        const bySiteId = new Map();
+        for (const rec of byDomain.values()) {
+          if (!rec.site_id) continue;
+          const sid = String(rec.site_id);
+          if (!bySiteId.has(sid)) bySiteId.set(sid, []);
+          bySiteId.get(sid).push(rec);
+        }
+        for (const [sid, group] of bySiteId.entries()) {
+          if (group.length < 2) continue;
+          group.sort((a, b) => {
+            const sa = isStagingSubdomain(a.domain) ? 1 : 0;
+            const sb = isStagingSubdomain(b.domain) ? 1 : 0;
+            if (sa !== sb) return sa - sb;
+            return (b.last_seen || "").localeCompare(a.last_seen || "");
+          });
+          let canonical = group[0];
+          const sidHash = await sha256Hex(sid);
+          for (let i = 1; i < group.length; i++) {
+            const dup = group[i];
+            canonical = mergeSiteRecords(canonical, dup, canonical.domain, dup.domain);
+            await env.SINOVA_KV.delete(`site:${dup.domain}`);
+            byDomain.delete(dup.domain);
+            mergedDupes++;
+            details.push(`Duplikat digabung: ${dup.domain} → ${canonical.domain}`);
+          }
+          await saveSiteRecord(env, canonical.domain, canonical, sidHash);
+          byDomain.set(canonical.domain, canonical);
+        }
+
+        // Step B: Live HTTP probe (oldest/unchecked first, capped to respect Worker subrequest budget)
+        const toProbe = Array.from(byDomain.values())
+          .sort((a, b) => (a.last_checked || "").localeCompare(b.last_checked || ""))
+          .slice(0, SYNC_MAX_SITES_PER_RUN);
+
+        const batchSize = 6;
+        for (let i = 0; i < toProbe.length; i += batchSize) {
+          const chunk = toProbe.slice(i, i + batchSize);
+          await Promise.all(
+            chunk.map(async (rec) => {
+              const curDomain = rec.domain;
+              const liveRec = byDomain.get(curDomain);
+              if (!liveRec) return;
+              const sidHash = liveRec.site_id ? await sha256Hex(String(liveRec.site_id)) : String(liveRec.site_id_hash || "");
+              const probe = await probeSinovaDomain(curDomain);
+
+              if (
+                probe.reachable &&
+                probe.isSinova &&
+                probe.finalDomain &&
+                !isLocalDevHost(probe.finalDomain) &&
+                probe.finalDomain !== curDomain
+              ) {
+                const targetDom = probe.finalDomain;
+                const existingTarget = byDomain.get(targetDom) || (await env.SINOVA_KV.get(`site:${targetDom}`, "json"));
+                const updated = existingTarget
+                  ? mergeSiteRecords(existingTarget, liveRec, targetDom, curDomain)
+                  : { ...liveRec, domain: targetDom, migrated_from: curDomain };
+                updated.live_status = "active";
+                updated.last_checked = nowIso;
+                await saveSiteRecord(env, targetDom, updated, sidHash);
+                await env.SINOVA_KV.delete(`site:${curDomain}`);
+                byDomain.delete(curDomain);
+                byDomain.set(targetDom, updated);
+                migrated++;
+                active++;
+                details.push(`Redirect: ${curDomain} → ${targetDom}`);
+                return;
+              }
+
+              if (!probe.reachable || !probe.isSinova) {
+                const parents = getParentDomainCandidates(curDomain);
+                for (const cand of parents) {
+                  const pProbe = await probeSinovaDomain(cand);
+                  if (pProbe.reachable && pProbe.isSinova) {
+                    const targetDom = (pProbe.finalDomain && !isLocalDevHost(pProbe.finalDomain)) ? pProbe.finalDomain : cand;
+                    const existingTarget = byDomain.get(targetDom) || (await env.SINOVA_KV.get(`site:${targetDom}`, "json"));
+                    const updated = existingTarget
+                      ? mergeSiteRecords(existingTarget, liveRec, targetDom, curDomain)
+                      : { ...liveRec, domain: targetDom, migrated_from: curDomain };
+                    updated.live_status = "active";
+                    updated.last_checked = nowIso;
+                    await saveSiteRecord(env, targetDom, updated, sidHash);
+                    await env.SINOVA_KV.delete(`site:${curDomain}`);
+                    byDomain.delete(curDomain);
+                    byDomain.set(targetDom, updated);
+                    migrated++;
+                    active++;
+                    details.push(`Pindah domain: ${curDomain} → ${targetDom}`);
+                    return;
+                  }
+                }
+              }
+
+              if (probe.reachable && probe.isSinova) {
+                liveRec.live_status = "active";
+                active++;
+              } else if (probe.reachable && !probe.isSinova) {
+                liveRec.live_status = "non_sinova";
+                inactive++;
+                details.push(`Non-SINOVA: ${curDomain} (HTTP ${probe.status})`);
+              } else {
+                liveRec.live_status = "unreachable";
+                inactive++;
+                details.push(`Offline/gagal: ${curDomain}`);
+              }
+              liveRec.last_checked = nowIso;
+              await saveSiteRecord(env, curDomain, liveRec, sidHash);
+            })
+          );
+        }
+
+        const syncSummary = {
+          checked: toProbe.length,
+          migrated,
+          merged_dupes: mergedDupes,
+          active,
+          inactive,
+          at: nowIso,
+          details: details.slice(0, 20),
+        };
+        await env.SINOVA_KV.put("meta:last_sync", JSON.stringify(syncSummary), { expirationTtl: 3600 });
+        console.log(JSON.stringify({ event: "dashboard_sync_domains", ...syncSummary }));
+        return new Response(null, {
+          status: 303,
+          headers: { Location: "/dashboard?synced=1", ...SECURITY_HEADERS },
         });
       }
 
@@ -612,9 +1090,26 @@ export default {
         if (!(await isAuthorized(request, env))) {
           return htmlResponse(renderLoginHtml());
         }
+        let flashInfo = null;
+        if (url.searchParams.get("synced") === "1") {
+          const syncRec = await env.SINOVA_KV.get("meta:last_sync", "json");
+          if (syncRec) flashInfo = { type: "synced", sync: syncRec };
+        } else if (url.searchParams.get("renamed") === "1") {
+          flashInfo = {
+            type: "renamed",
+            from: normalizeDomain(url.searchParams.get("from") || ""),
+            to: normalizeDomain(url.searchParams.get("to") || ""),
+          };
+        } else if (url.searchParams.get("rename_err")) {
+          const errCode = url.searchParams.get("rename_err");
+          flashInfo = {
+            type: "rename_err",
+            message: errCode === "not_found" ? "Entri domain asal tidak ditemukan." : "Domain baru tidak valid atau sama dengan domain lama.",
+          };
+        }
         const sites = await fetchAllSites(env);
         const summary = summarizeSites(sites);
-        return htmlResponse(renderDashboardHtml(sites, summary));
+        return htmlResponse(renderDashboardHtml(sites, summary, flashInfo));
       }
 
       return jsonResponse({ ok: false, error: "Not found" }, 404);

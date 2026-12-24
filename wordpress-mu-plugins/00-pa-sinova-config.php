@@ -8,7 +8,7 @@
 defined('ABSPATH') || exit;
 
 defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.3');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261224-1');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261224-2');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -430,8 +430,10 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         return array('ok' => false, 'reason' => 'no_endpoint');
     }
 
-    $cfg = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
-    $payload = array(
+    $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $lastPing = get_option('pa_sinova_telemetry_last_ping', array());
+    $prevDom  = is_array($lastPing) ? strtolower(trim((string) ($lastPing['domain'] ?? ''))) : '';
+    $payload  = array(
         'site_id'      => pa_sinova_telemetry_site_id(),
         'domain'       => $host,
         'satker_name'  => trim((string) ($cfg['satker_name'] ?? '')) ?: (get_bloginfo('name') ?: $host),
@@ -441,6 +443,9 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'wp_version'   => get_bloginfo('version') ?: '-',
         'runtime_mode' => (defined('PA_SINOVA_RUNTIME_MODE') && PA_SINOVA_RUNTIME_MODE === 'plugin') ? 'plugin' : 'mu-plugin',
     );
+    if ($prevDom !== '' && $prevDom !== $host && !pa_sinova_telemetry_is_local_host($prevDom)) {
+        $payload['previous_domain'] = $prevDom;
+    }
 
     $resp = wp_remote_post($endpoint . '/v1/ping', array(
         'timeout'    => $blocking ? 6 : 3,
@@ -465,6 +470,7 @@ function pa_sinova_telemetry_send_ping(bool $blocking = false): array {
         'at'      => pa_sinova_format_now_local('d/m/Y H:i'),
         'ok'      => $ok,
         'version' => $payload['version'],
+        'build'   => $payload['build'],
         'domain'  => $host,
     ), false);
 
@@ -504,6 +510,23 @@ add_action('admin_init', static function () {
     if (pa_sinova_telemetry_is_enabled()) {
         if (!wp_next_scheduled('pa_sinova_weekly_telemetry_ping')) {
             wp_schedule_event(time() + HOUR_IN_SECONDS, 'weekly', 'pa_sinova_weekly_telemetry_ping');
+        }
+        $curHost = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
+        $curHost = (string) preg_replace('/:\d+$/', '', $curHost);
+        if (!pa_sinova_telemetry_is_local_host($curHost)) {
+            $lastPing = get_option('pa_sinova_telemetry_last_ping', array());
+            $prevDom  = is_array($lastPing) ? strtolower(trim((string) ($lastPing['domain'] ?? ''))) : '';
+            $prevVer  = is_array($lastPing) ? (string) ($lastPing['version'] ?? '') : '';
+            $prevBld  = is_array($lastPing) ? (string) ($lastPing['build'] ?? '') : '';
+            $curVer   = defined('PA_SINOVA_STARTER_VERSION') ? (string) PA_SINOVA_STARTER_VERSION : '';
+            $curBld   = defined('PA_SINOVA_STARTER_BUILD') ? (string) PA_SINOVA_STARTER_BUILD : '';
+            $changed  = ($prevDom !== '' && $prevDom !== $curHost)
+                || ($prevVer !== '' && $prevVer !== $curVer)
+                || ($prevBld !== '' && $curBld !== '' && $prevBld !== $curBld);
+            if ($changed && !get_transient('pa_sinova_telemetry_sync_lock')) {
+                set_transient('pa_sinova_telemetry_sync_lock', '1', 10 * MINUTE_IN_SECONDS);
+                pa_sinova_telemetry_send_ping(false);
+            }
         }
     } elseif (wp_next_scheduled('pa_sinova_weekly_telemetry_ping')) {
         wp_clear_scheduled_hook('pa_sinova_weekly_telemetry_ping');
@@ -3054,6 +3077,65 @@ function pa_sinova_find_existing_page(string $slug): ?WP_Post {
         }
     }
     return null;
+}
+
+/**
+ * Batch-preload published pages by slug in a single SQL query and warm post + postmeta caches.
+ *
+ * @param array<int,string> $slugs
+ * @param bool|null         $queried Set to true when the batch database query executed.
+ * @return array<string,WP_Post> Map of lowercase post_name => earliest published WP_Post.
+ */
+function pa_sinova_preload_pages_by_slugs(array $slugs, ?bool &$queried = null): array {
+    $queried = false;
+    $norm    = array();
+    foreach ($slugs as $raw) {
+        $s = strtolower(trim((string) $raw));
+        if ($s === '' || strpos($s, '/') !== false) {
+            continue;
+        }
+        $norm[$s] = $s;
+    }
+    if (empty($norm)) {
+        return array();
+    }
+
+    global $wpdb;
+    if (
+        !isset($wpdb)
+        || !is_object($wpdb)
+        || empty($wpdb->posts)
+        || !method_exists($wpdb, 'get_results')
+        || !method_exists($wpdb, 'prepare')
+        || !function_exists('update_post_caches')
+        || !class_exists('WP_Post')
+    ) {
+        return array();
+    }
+
+    $vals    = array_values($norm);
+    $ph      = implode(',', array_fill(0, count($vals), '%s'));
+    $sql     = $wpdb->prepare(
+        "SELECT * FROM `{$wpdb->posts}` WHERE post_type = 'page' AND post_status = 'publish' AND post_name IN ({$ph}) ORDER BY ID ASC",
+        ...$vals
+    );
+    $rows    = $wpdb->get_results($sql);
+    $queried = true;
+    $bySlug  = array();
+    $posts   = array();
+    foreach ((array) $rows as $row) {
+        $post = ($row instanceof WP_Post) ? $row : new WP_Post($row);
+        $key  = strtolower((string) ($post->post_name ?? ''));
+        if ($key === '' || isset($bySlug[$key])) {
+            continue;
+        }
+        $bySlug[$key] = $post;
+        $posts[]      = $post;
+    }
+    if (!empty($posts)) {
+        update_post_caches($posts, 'page', false, true);
+    }
+    return $bySlug;
 }
 
 /**

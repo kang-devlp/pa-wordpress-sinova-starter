@@ -13,7 +13,7 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 
 ---
 
-## [3.3.3] — Canopus (`build 20261224-1`) · Modul Laporan Tahunan, Pintasan Pengelola 1-Klik, Guard `[LENGKAPI]`, Fix Search Ganda Block Shell, Grid Layanan Adaptif & Tinggi Iframe Otomatis
+## [3.3.3] — Canopus (`build 20261224-2`) · Modul Laporan Tahunan, Pintasan Pengelola 1-Klik, Guard `[LENGKAPI]`, Fix Search Ganda Block Shell, Grid Layanan Adaptif, Tinggi Iframe Otomatis, Optimasi Performa & Fix Dark Mode SINOVA Hub
 
 ### Ditambahkan & Diperbaiki
 - **Promosi Modul `laporan-tahunan` (Laporan Tahunan & Program Kerja) (`pa-sinova-hub.php`, `admin/pa-sinova-hub-admin.php`, `00-pa-sinova-config.php`):**
@@ -35,9 +35,18 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
   - Tombol pencarian cepat seluler `.pa-mobile-quick-search-wrap` yang disisipkan `initPaMobileMenuUX()` ke dalam `.pa-shell-nav-row` kini disembunyikan di desktop (`>= 961px`) dan saat drawer mobile tertutup (`display: none !important`), serta hanya tampil saat menu mobile dibuka (`.is-menu-open` / `:has(> .pa-shell-menu.is-open)`), lengkap dengan kontras gaya `clean_flat`. Memperbaiki dua kotak pencarian yang muncul bersamaan pada situs berbasis Block Theme (mis. `twentytwentyfive`).
 - **Grid Adaptif Simetris Pintasan Layanan Utama (`pa-ui-performance-a11y.php`):**
   - Menambahkan atribut `data-svc-count` pada gaya `cards`/`emerald_band` (`.pa-services-grid-8`) dan `clean_civic` Sirius (`.pa-scc-grid`) sehingga 2, 3, 4, 6, 8, 9, 12 kartu tampil penuh rata kanan–kiri (mis. 3 kartu otomatis 3 kolom 100%, tanpa kolom ke-4 kosong), sedangkan jumlah tanggung (1, 5, 7, 10, 11) dibuat rata tengah proporsional dengan lebar kartu seragam. Tooltip tepi diselaraskan (`3n+1` rata kiri, `3n` rata kanan) dan baris ganjil terakhir `civic_ledger` direntang penuh.
-- **Mode Tinggi Sematan Iframe: Otomatis & Bebas 200–3.000 px (`00-pa-sinova-config.php`, `pa-ui-performance-a11y.php`, `admin/pa-sinova-hub-admin.php`, `pa-visual-builder.php`):**
-  - Batas tinggi blok `iframe_embed`, `custom`, shortcode `[pa_iframe]` (`height_mode="auto"`), dan Visual Builder `iframe` diperluas dari 900/1000 px menjadi **200–3.000 px**, disertai pilihan **Otomatis Menyesuaikan Konten** vs **Atur Bebas Manual** di SINOVA Hub (blok lama tanpa `height_mode` tetap `fixed` agar tata letak satker tidak berubah mendadak).
-  - `initPaAutoIframes()` (tanpa `.innerHTML`, aman Strict CSP Trusted Types) mengukur iframe satu domain dengan `ResizeObserver` dan menerima sinyal `postMessage` (`pa-sinova-iframe-resize`, Instagram `MEASURE`, WordPress oEmbed `height`, `iFrameSizer`); embed Instagram dalam mode otomatis memakai tinggi dasar `620px` agar tidak terpotong. Panduan & snippet 1-baris untuk portal subdomain satker tersedia di dialog editor blok.
+- **Optimasi Performa Navigasi SINOVA Hub (`00-pa-sinova-config.php`, `pa-sinova-hub.php`, `pa-security-hardening.php`, `admin/pa-sinova-hub-admin.php`, `pa-menu-manager.php`):**
+  - Menunda eksekusi `pa_sinova_full_audit_report()` (audit 3 pilar + FIM SHA-256) agar hanya berjalan pada tab `compliance` dan handler ekspor; tab lain membaca transient skor ringan `pa_sinova_audit_badge_v1` (TTL 30 menit, di-invalidasi otomatis setiap `POST` Hub dan `pa_sinova_flush_caches_for_slug()`).
+  - Menambahkan `pa_sinova_preload_pages_by_slugs()` untuk memuat sekaligus seluruh halaman target 35 kriteria & SK KMA dalam 1 kueri SQL + `update_post_caches()`.
+  - Menambahkan mode `$cacheOnly` pada `pa_sinova_github_check_update()` (serta timeout pasif `3s`) agar perpindahan tab admin tidak pernah tertahan request HTTP GitHub.
+  - Menerapkan *lazy `<select>` hydration* berbasis `<template>` tunggal pada tab **Menu & Sub-Menu** (`pa-menu-manager.php`) dan **Migrasi & Adopsi Bagian 4** sehingga ukuran DOM halaman turun drastis pada satker dengan ratusan laman.
+- **Perbaikan Kontras & Spesifisitas Dark Mode SINOVA Hub (`admin/pa-sinova-hub-admin.php`):**
+  - Mengunci aturan 5 tema modern terang dengan `:not([data-hub-mode="dark"])` agar tidak lagi mengalahkan aturan `[data-hub-mode="dark"]` pada `Alabaster Slate`, `Warm Paper`, `Nordic Ink`, `Monochrome Minimal`, dan `Midnight Obsidian`.
+  - Melengkapi styling Dark Mode untuk badge navigasi, toolbar & tooltip sidebar terlipat, kartu KPI & tabel Upload Dokumen (`.pa-doc-src-pill.is-pdf/.is-url`, `.pa-doc-badge`, slot cards, bulk bar), dialog & Grid Builder, sub-tab **Menu Manager** (`.pa-mm-*`, `.pa-ifr-*`) dan **Survey Updater** (`.pa-sv-*`), serta safety-net inline style semantik tanpa menimpa swatch tema/dot kategori/predikat hero. Memperbaiki label sidebar statis menjadi dinamis `count($uploadCatalog) Modul`.
+- **Sinkronisasi Domain Direktori & Deteksi Build Hotfix (`00-pa-sinova-config.php`, `pa-security-hardening.php`, `cloudflare-directory-worker/worker.js`):**
+  - Ping telemetri opt-in kini mengirim `previous_domain` dan langsung menyinkronkan ulang (lock 10 menit) saat domain situs, versi, atau `build` berubah.
+  - `pa_sinova_github_check_update()` kini juga mendeteksi `build` yang lebih baru pada versi numerik yang sama.
+  - `cloudflare-directory-worker/worker.js` menambahkan indeks terbalik `sid:<sha256>` untuk deduplikasi/migrasi otomatis `site_id`, tombol **Cek & Sinkronkan Domain Aktif** (`POST /dashboard/sync-domains`, maks. 15 satker/klik, deteksi redirect & perpindahan subdomain `migrasi.*` → domain utama), serta aksi **Ubah Domain Manual** (`POST /dashboard/rename`).
 
 ---
 

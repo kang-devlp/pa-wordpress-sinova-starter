@@ -408,6 +408,9 @@ function pa_sinova_flush_caches_for_slug(string $slug): void {
     if (function_exists('wp_cache_flush')) {
         wp_cache_flush();
     }
+    if (function_exists('delete_transient')) {
+        delete_transient('pa_sinova_audit_badge_v1');
+    }
     if (function_exists('pa_home_page_cache_mark_stale')) {
         pa_home_page_cache_mark_stale();
     }
@@ -2324,6 +2327,17 @@ function pa_sinova_wp_compliance_report(): array {
     $wPts      = 0;
     $customMap = pa_sinova_get_custom_map();
 
+    $neededSlugs = array('disabilitas');
+    foreach ($specs as $spItem) {
+        if (!empty($spItem[3])) {
+            $neededSlugs[] = (string) $spItem[3];
+        }
+    }
+    $pagesQueried   = false;
+    $preloadedPages = function_exists('pa_sinova_preload_pages_by_slugs')
+        ? pa_sinova_preload_pages_by_slugs($neededSlugs, $pagesQueried)
+        : array();
+
     foreach ($specs as $sp) {
         list($code, $group, $label, $slug, $mode) = $sp;
         $mapped = (isset($customMap[$code]) && is_array($customMap[$code])) ? $customMap[$code] : array();
@@ -2338,7 +2352,12 @@ function pa_sinova_wp_compliance_report(): array {
             }
         }
         if (!$pageObj instanceof WP_Post) {
-            $pageObj = pa_sinova_find_existing_page($slug);
+            $slugKey = strtolower((string) $slug);
+            if ($pagesQueried && strpos($slugKey, '/') === false) {
+                $pageObj = $preloadedPages[$slugKey] ?? null;
+            } else {
+                $pageObj = pa_sinova_find_existing_page($slug);
+            }
         }
 
         if ($mapUrl !== '') {
@@ -2568,7 +2587,9 @@ function pa_sinova_wp_compliance_report(): array {
     $wPct = round(($wPts / 110) * 100, 1);
     $tPct = round((($bPts + $wPts) / 350) * 100, 1);
 
-    $disabPage = pa_sinova_find_existing_page('disabilitas');
+    $disabPage = $pagesQueried
+        ? ($preloadedPages['disabilitas'] ?? null)
+        : pa_sinova_find_existing_page('disabilitas');
 
     return array(
         'items'              => $items,
@@ -2646,10 +2667,14 @@ function pa_sinova_full_audit_report(): array {
     $host    = strtolower((string) parse_url($homeUrl, PHP_URL_HOST));
 
     // --- PILAR 1 (Bobot 60%): Kepatuhan 35 Kriteria + SK KMA 2-144/2022 + Kebaruan Konten ---
-    $kmaSlugs  = array('informasi-serta-merta', 'informasi-tersedia-setiap-saat', 'layanan-pengaduan');
-    $kmaReady  = 0;
+    $kmaSlugs   = array('informasi-serta-merta', 'informasi-tersedia-setiap-saat', 'layanan-pengaduan');
+    $kmaQueried = false;
+    $kmaPages   = function_exists('pa_sinova_preload_pages_by_slugs')
+        ? pa_sinova_preload_pages_by_slugs($kmaSlugs, $kmaQueried)
+        : array();
+    $kmaReady   = 0;
     foreach ($kmaSlugs as $ks) {
-        $p = pa_sinova_find_existing_page($ks);
+        $p = $kmaQueried ? ($kmaPages[strtolower($ks)] ?? null) : pa_sinova_find_existing_page($ks);
         if ($p instanceof WP_Post && $p->post_status === 'publish') {
             $kmaReady++;
         }
