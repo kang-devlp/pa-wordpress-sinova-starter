@@ -17,8 +17,9 @@ const MAX_BODY_BYTES = 4096;
 const RECORD_TTL_SECONDS = 180 * 86400; // 180 hari otomatis kadaluarsa jika tidak aktif
 const SYNC_MAX_SITES_PER_RUN = 15; // Jaga tetap di bawah batas 50 subrequest Workers Free
 const STAGING_SUBDOMAIN_PREFIXES = new Set([
-  "migrasi", "staging", "dev", "baru", "new", "beta", "demo",
-  "test", "web", "portal", "wp", "lama", "old", "simulasi", "trial",
+  "migrasi", "staging", "dev", "baru", "new", "new-web", "beta", "demo",
+  "test", "web", "website", "portal", "wp", "wd", "abw", "blog",
+  "latihan", "nova", "sinova", "lama", "old", "simulasi", "trial",
 ]);
 
 const SECURITY_HEADERS = {
@@ -228,7 +229,9 @@ async function fetchAllSites(env, includeSiteId = false) {
 
 function isStagingSubdomain(domain) {
   const labels = String(domain || "").split(".").filter(Boolean);
-  return labels.length >= 4 && STAGING_SUBDOMAIN_PREFIXES.has(labels[0]);
+  if (labels.length < 4) return false;
+  if (STAGING_SUBDOMAIN_PREFIXES.has(labels[0])) return true;
+  return String(domain || "").endsWith(".go.id") && labels[0] !== "www" && labels[0] !== "ppid";
 }
 
 function getParentDomainCandidates(domain) {
@@ -377,7 +380,7 @@ async function probeSinovaDomain(domain) {
     const res = await fetch(`https://${domain}/`, {
       method: "GET",
       redirect: "follow",
-      headers: { "User-Agent": "PA-SINOVA-Directory-Auditor/1.0" },
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; PA-SINOVA-Directory/1.0; +https://github.com/kang-devlp/pa-wordpress-sinova-starter)" },
       signal: ctrl.signal,
     });
     const finalUrl = res.url || `https://${domain}/`;
@@ -690,7 +693,7 @@ function renderDashboardHtml(sites, summary, flashInfo = null) {
       document.querySelectorAll('.btn-ren').forEach(function(btn){
         btn.addEventListener('click', function(){
           var cur = btn.getAttribute('data-domain') || '';
-          var nxt = window.prompt('Masukkan domain utama baru untuk ' + cur + ':', cur.replace(/^(migrasi|staging|dev|baru|new|beta|demo|test)\./i, ''));
+          var nxt = window.prompt('Masukkan domain utama baru untuk ' + cur + ':', cur.replace(/^(migrasi|staging|dev|baru|new|new-web|beta|demo|test|web|website|portal|wp|wd|abw|blog|latihan|nova|sinova|lama|old|simulasi|trial)\./i, ''));
           if (!nxt || !nxt.trim() || nxt.trim().toLowerCase() === cur.toLowerCase()) return;
           if (renOld && renNew && renForm) {
             renOld.value = cur;
