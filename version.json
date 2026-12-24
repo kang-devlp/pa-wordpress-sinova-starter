@@ -1,7 +1,7 @@
 {
     "version": "3.3.3",
     "codename": "Canopus",
-    "build": "20261224-2",
+    "build": "20261224-3",
     "released_at": "2026-12-24",
     "requires_php": "8.1",
     "requires_wp": "6.2",
@@ -21,14 +21,15 @@
         "Tinggi sematan iframe (Inovasi, Instagram, portal subdomain) kini bisa Otomatis menyesuaikan konten atau diatur bebas 200–3.000 px, termasuk di Visual Builder dan shortcode [pa_iframe]",
         "Optimasi performa navigasi SINOVA Hub: lazy audit 3 pilar + cache badge skor, batch-preload 35 kriteria, cek update GitHub non-blocking, dan lazy <select> pada tab Menu & Migrasi",
         "Perbaikan penuh Dark Mode SINOVA Hub untuk semua 6 tema (Alabaster Slate, Warm Paper, Nordic Ink, Monochrome, Obsidian, Zamrud PA), tabel Upload Dokumen, Menu Manager & Survey Updater",
-        "Sinkronisasi domain otomatis Direktori Komunitas (previous_domain + deduplikasi site_id + Cek & Sinkronkan Domain Aktif / Ubah Domain di Cloudflare Worker) & deteksi update berbasis build"
+        "Sinkronisasi domain otomatis Direktori Komunitas (previous_domain + deduplikasi site_id + Cek & Sinkronkan Domain Aktif / Ubah Domain di Cloudflare Worker) & deteksi update berbasis build",
+        "Perbaikan unggah PDF CaLK / arsip dokumen: pemindaian skrip PDF sadar-stream (mencegah false-positive urutan byte <?= di dalam stream terkompresi FlateDecode/JPEG), dukungan BOM UTF-8 & MIME PDF lebih luas, deteksi post_max_size senyap & kegagalan simpan DB, banner error inline di dalam form upload, batas ukuran efektif sesuai PHP/WP, serta perbaikan autofill periode SEM1/SEM2"
     ],
-    "changelog": "v3.3.3 — Canopus (build 20261224-2): Mempromosikan 'laporan-tahunan' menjadi modul dokumen Explorer resmi; bar pintasan kontekstual 1-klik & guard privasi publik [LENGKAPI]; pemindai tautan tombol lama anti-spam; fix pencarian ganda Block Shell, grid layanan adaptif simetris, mode tinggi iframe Otomatis/Bebas 200–3.000 px; optimasi performa klik menu SINOVA Hub (lazy audit 3 pilar + cache skor, batch-preload halaman, cacheOnly GitHub check, lazy <select> pada Menu Manager & Migrasi); perbaikan spesifisitas & kontras Dark Mode untuk seluruh 6 tema dan sub-tab; serta sinkronisasi domain Direktori Komunitas (previous_domain, deduplikasi site_id, audit domain aktif/rename di Worker) & deteksi build hotfix pada checker update GitHub.",
-    "zip_sha256": "930598ed6ff6a4516e6e2611358f238cc09161ba88383c4b21af1c9f144a3e97",
+    "changelog": "v3.3.3 — Canopus (build 20261224-3): Hotfix keandalan unggah PDF CaLK & arsip dokumen (pemindaian skrip PDF sadar-stream anti false-positive <?= pada stream biner terkompresi, normalisasi BOM UTF-8/MIME, guard silent post_max_size & kegagalan DB, banner error inline di form composer, tampilan batas ukuran efektif PHP/WP, & perbaikan autofill SEM1/SEM2); melanjutkan seluruh fitur build 20261224-1/2 (modul 'laporan-tahunan', pintasan pengelola 1-klik, guard [LENGKAPI], fix search ganda Block Shell, grid layanan adaptif, tinggi iframe Otomatis/Bebas 200–3.000 px, optimasi performa navigasi SINOVA Hub, fix Dark Mode 6 tema, & sinkronisasi domain Direktori Komunitas).",
+    "zip_sha256": "ab9655212550ea4dbbb7ea669e16408c6d91b371e1e154ae1652bf6ff17daae5",
     "files_sha256": {
         "docs/SINOVA-URL-MAP.csv": "c0e1a7af6db3e48dd72d1e8a7fccb4fbeaad6104c8af556c73f84c785ad4812f",
-        "wordpress-mu-plugins/00-pa-sinova-config.php": "619b69958976a34d6c21adcc28473d533595fc27696e0badbb9a1f6d7e8687e9",
-        "wordpress-mu-plugins/admin/pa-sinova-hub-admin.php": "d8f00c75a66c515ceb2665e74f446bde419e9c656bb8018b301df9a73a5a988b",
+        "wordpress-mu-plugins/00-pa-sinova-config.php": "38ac9c7f666e25a4915c63a874c128bb7f8b009cee01ae070d94939fbd4887d3",
+        "wordpress-mu-plugins/admin/pa-sinova-hub-admin.php": "4882c2d124df8c4fef25c0fc0e8bdda3711641a35873a56844d4391e7205c5a3",
         "wordpress-mu-plugins/assets/cctv-aco.gif": "d81df8a3327c5a7ccf8d78ae864701d8e0cff3bcb5bd68d53be57fa98db5e76c",
         "wordpress-mu-plugins/assets/dummy-berita-1.svg": "fbda31e9cca9dd22a028a3e666643381b5615554e0fd5fd42afd3a9cc6cf984c",
         "wordpress-mu-plugins/assets/dummy-berita-2.svg": "8b2a853ed7d1982b55c2ed7521d262204b1e448e8744ffc5ea2e6ecf52eb5449",
@@ -47,7 +48,7 @@
         "wordpress-mu-plugins/pa-menu-manager.php": "353351b11ae5afef1aa9a891e4446e095cff7383a45382c2c1974fa931fb248a",
         "wordpress-mu-plugins/pa-official-feeds-and-data.php": "e1bc2731cc5efbfaf41c69a1a8fd8fb2b70d0bf97ed0672c66429000d5546732",
         "wordpress-mu-plugins/pa-security-hardening.php": "634c8a37c050be9cd956323ced06467d88c1f630163886d381dc606d50a62f85",
-        "wordpress-mu-plugins/pa-sinova-hub.php": "d4acdfe5dcaf4141619818338680e10368a70cdea8682b12231605c34138f1b7",
+        "wordpress-mu-plugins/pa-sinova-hub.php": "7854515a69393bf0a10ec505619b54f442ee7df4c415066dce02084970aa652d",
         "wordpress-mu-plugins/pa-sipp-list-perkara.php": "9c5c5027cecaea6574bc191cc433f4c87c5980c9fa3506ac11f315d39d4db194",
         "wordpress-mu-plugins/pa-survey-updater.php": "1af0de9da93131fb70338411f677cf81b3471ef47dc8126c7284976fdf6226cf",
         "wordpress-mu-plugins/pa-ui-performance-a11y.php": "a81ba54dab282e066f8f29c73cd3326f68e04c9159955ba8611b44b36317534a",
@@ -56,6 +57,6 @@
         "wordpress-templates/beranda-blocks-starter.html": "55670732f223a67b807bd9793d30333e06351e3632a6626bbdafec6976e5cc3b"
     },
     "sig_algo": "ed25519",
-    "signed_at": "2026-12-24T04:51:36+00:00",
-    "signature_ed25519": "5Nik6GQ8xSE3b1sNyjmt+Y7s0K25k64zsuVCf/mLfNhykgyZhERvdjLbLsxnc7yuKfQlcB50WsWJT6QiX3Y9BQ=="
+    "signed_at": "2026-12-24T07:11:33+00:00",
+    "signature_ed25519": "CLpuhu91kRFf75eohTKRTt3+Nk7s5GpBKOz3xeDosZ9X4mfBv64RVQlNQAwhuKZmNdQ0ZL7juf24ZhwBOsNIBw=="
 }

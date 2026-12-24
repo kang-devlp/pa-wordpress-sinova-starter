@@ -13,7 +13,7 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
 
 ---
 
-## [3.3.3] — Canopus (`build 20261224-2`) · Modul Laporan Tahunan, Pintasan Pengelola 1-Klik, Guard `[LENGKAPI]`, Fix Search Ganda Block Shell, Grid Layanan Adaptif, Tinggi Iframe Otomatis, Optimasi Performa & Fix Dark Mode SINOVA Hub
+## [3.3.3] — Canopus (`build 20261224-3`) · Modul Laporan Tahunan, Pintasan Pengelola 1-Klik, Guard `[LENGKAPI]`, Fix Search Ganda Block Shell, Grid Layanan Adaptif, Tinggi Iframe Otomatis, Optimasi Performa, Fix Dark Mode & Hotfix Unggah PDF CaLK
 
 ### Ditambahkan & Diperbaiki
 - **Promosi Modul `laporan-tahunan` (Laporan Tahunan & Program Kerja) (`pa-sinova-hub.php`, `admin/pa-sinova-hub-admin.php`, `00-pa-sinova-config.php`):**
@@ -47,6 +47,11 @@ Seluruh rilis **Template Web PA WordPress | SINOVA Edition** (`pa-sinova-starter
   - Ping telemetri opt-in kini mengirim `previous_domain` dan langsung menyinkronkan ulang (lock 10 menit) saat domain situs, versi, atau `build` berubah.
   - `pa_sinova_github_check_update()` kini juga mendeteksi `build` yang lebih baru pada versi numerik yang sama.
   - `cloudflare-directory-worker/worker.js` menambahkan indeks terbalik `sid:<sha256>` untuk deduplikasi/migrasi otomatis `site_id`, tombol **Cek & Sinkronkan Domain Aktif** (`POST /dashboard/sync-domains`, maks. 15 satker/klik, deteksi redirect & perpindahan subdomain `migrasi.*` → domain utama), serta aksi **Ubah Domain Manual** (`POST /dashboard/rename`).
+- **Hotfix Keandalan Unggah PDF CaLK & Arsip Dokumen (`00-pa-sinova-config.php`, `pa-sinova-hub.php`, `admin/pa-sinova-hub-admin.php`):**
+  - Menambahkan `pa_sinova_pdf_has_active_script()` (pemindaian linear `strpos()` sadar-stream `stream`…`endstream`) dan `pa_sinova_validate_pdf_bytes()` untuk mencegah penolakan *false-positive* akibat urutan 3-byte `<?=` yang muncul secara acak di dalam stream biner terkompresi (`FlateDecode` / `DCTDecode` / JPEG / font), sekaligus tetap memblokir ketat payload `<?php`, `<?=`, dan `<script>` di luar stream maupun poliglot skrip di dalam stream.
+  - Menormalisasi awalan aman BOM UTF-8 / whitespace sebelum `%PDF-[12].\d`, memperluas allowlist MIME `finfo` (`application/pdf`, `application/x-pdf`, `application/acrobat`, `application/vnd.pdf`, `text/pdf`, serta `application/octet-stream` jika struktur trailer PDF valid), dan menyatukan validasi PDF pada REST `/upsert`.
+  - Mendeteksi overflow `post_max_size` senyap (`CONTENT_LENGTH > 0` dengan `$_POST` & `$_FILES` kosong), memperjelas pesan error kode `UPLOAD_ERR_*` PHP, memeriksa `$saved === false` saat insert/update DB (membersihkan berkas yatim bila gagal & menghapus PDF lama bila overwrite sukses), membatasi panjang `sub_group` (64) & `title` (255), serta menerima awalan `content_url()`.
+  - Menampilkan banner error inline (`#pa-doc-composer-error`) di dalam form unggah, menghitung & menampilkan batas unggah efektif (`min(10 MB, upload_max_filesize, post_max_size, wp_max_upload_size)` + guard submit JS), memperbaiki prefiks `'Gagal:'` pada error kosong, dan memperbaiki typo autofill nama berkas semester `'SM1'`/`'SM2'` → `'SEM1'`/`'SEM2'`.
 
 ---
 

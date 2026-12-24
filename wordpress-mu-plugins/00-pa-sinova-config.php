@@ -8,7 +8,7 @@
 defined('ABSPATH') || exit;
 
 defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.3');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261224-2');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261224-3');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -6065,37 +6065,181 @@ function pa_sinova_totp_qr_svg(string $payload): string {
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' . $vb . ' ' . $vb . '" width="196" height="196" shape-rendering="crispEdges" role="img" aria-label="Kode QR Autentikator TOTP"><rect width="' . $vb . '" height="' . $vb . '" fill="#ffffff"/><path d="' . $paths . '" fill="#0f172a"/></svg>';
 }
 
+/**
+ * Linear stream-aware scan for active PHP/script payloads in PDF bytes.
+ * Prevents false positives from random 3-byte `<?=` sequences inside compressed binary streams.
+ */
+function pa_sinova_pdf_has_active_script(string $pdf): bool {
+    $len       = strlen($pdf);
+    $strictPat = '/(<\?php|<\?=|<script\b)/i';
+    $dictPat   = '/\/(?:Filter|FlateDecode|DCTDecode|JPXDecode|JBIG2Decode|CCITTFaxDecode|LZWDecode|RunLengthDecode|ASCII85Decode|ASCIIHexDecode)\b|\/Subtype\s*\/(?:Image|Type1C|CIDFontType0C|OpenType)\b/i';
+    $scanFrom  = 0;
+    $searchPos = 0;
+
+    while (($sPos = strpos($pdf, 'stream', $searchPos)) !== false) {
+        if ($sPos > 0 && preg_match('/[A-Za-z0-9_\/]/', $pdf[$sPos - 1]) === 1) {
+            $searchPos = $sPos + 6;
+            continue;
+        }
+        $after = $sPos + 6;
+        while ($after < $len && ($pdf[$after] === ' ' || $pdf[$after] === "\t")) {
+            $after++;
+        }
+        if ($after < $len && $pdf[$after] === "\r") {
+            $dataStart = ($after + 1 < $len && $pdf[$after + 1] === "\n") ? ($after + 2) : ($after + 1);
+        } elseif ($after < $len && $pdf[$after] === "\n") {
+            $dataStart = $after + 1;
+        } else {
+            $searchPos = $sPos + 6;
+            continue;
+        }
+
+        $ePos = strpos($pdf, 'endstream', $dataStart);
+        if ($ePos === false) {
+            return preg_match($strictPat, substr($pdf, $scanFrom)) === 1;
+        }
+
+        if ($sPos > $scanFrom && preg_match($strictPat, substr($pdf, $scanFrom, $sPos - $scanFrom)) === 1) {
+            return true;
+        }
+
+        $dictStart     = max($scanFrom, $sPos - 2048);
+        $dictWin       = substr($pdf, $dictStart, $sPos - $dictStart);
+        $hasBinaryDict = preg_match($dictPat, $dictWin) === 1;
+        $streamBody    = substr($pdf, $dataStart, $ePos - $dataStart);
+        $isBinary      = $hasBinaryDict || (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x80-\xFF]/', substr($streamBody, 0, 512)) === 1);
+
+        if (!$isBinary) {
+            if ($streamBody !== '' && preg_match($strictPat, $streamBody) === 1) {
+                return true;
+            }
+        } else {
+            if (stripos($streamBody, '<?php') !== false && preg_match('/<\?php(?:[\s(\/]|$)/i', $streamBody) === 1) {
+                return true;
+            }
+            if (stripos($streamBody, '<script') !== false && preg_match('/<script(?:\s[^>\x00-\x08\x0B\x0C\x0E-\x1F]{0,200})?>/i', $streamBody) === 1) {
+                return true;
+            }
+            if (strpos($streamBody, '<?=') !== false && preg_match('/<\?=[ \t\r\n]*[A-Za-z0-9_$\'"(\[][\x09\x0A\x0D\x20-\x7E]{0,250}\?>/', $streamBody) === 1) {
+                return true;
+            }
+        }
+
+        $scanFrom  = $ePos + 9;
+        $searchPos = $scanFrom;
+    }
+
+    if ($scanFrom < $len && preg_match($strictPat, substr($pdf, $scanFrom)) === 1) {
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * Validate raw PDF bytes (size, BOM/whitespace normalization, header, MIME, stream-aware script scan).
+ *
+ * @return array{ok:bool,bytes:string,code:string,error:string}
+ */
+function pa_sinova_validate_pdf_bytes(string $raw): array {
+    if ($raw === '') {
+        return array(
+            'ok'    => false,
+            'bytes' => '',
+            'code'  => 'empty',
+            'error' => 'Gagal: Berkas PDF kosong atau gagal dibaca.',
+        );
+    }
+    if (strlen($raw) > 10 * 1024 * 1024) {
+        return array(
+            'ok'    => false,
+            'bytes' => '',
+            'code'  => 'too_large',
+            'error' => 'Gagal: Ukuran berkas PDF melebihi batas maksimal 10 MB.',
+        );
+    }
+
+    $off    = 0;
+    $rawLen = strlen($raw);
+    while ($off < $rawLen) {
+        if ($raw[$off] === ' ' || $raw[$off] === "\t" || $raw[$off] === "\r" || $raw[$off] === "\n") {
+            $off++;
+        } elseif ($off + 3 <= $rawLen && $raw[$off] === "\xEF" && $raw[$off + 1] === "\xBB" && $raw[$off + 2] === "\xBF") {
+            $off += 3;
+        } else {
+            break;
+        }
+    }
+    $clean = ($off > 0) ? substr($raw, $off) : $raw;
+
+    if (substr($clean, 0, 5) !== '%PDF-' || preg_match('/\A%PDF-[12]\.\d/', $clean) !== 1) {
+        return array(
+            'ok'    => false,
+            'bytes' => '',
+            'code'  => 'bad_header',
+            'error' => 'Gagal: Berkas unggahan bukan PDF asli (header %PDF- tidak valid).',
+        );
+    }
+
+    if (class_exists('finfo')) {
+        $fi           = new finfo(FILEINFO_MIME_TYPE);
+        $mime         = strtolower((string) $fi->buffer($clean));
+        $allowedMimes = array('application/pdf', 'application/x-pdf', 'application/acrobat', 'application/vnd.pdf', 'text/pdf');
+        $mimeOk       = in_array($mime, $allowedMimes, true);
+        if (!$mimeOk && $mime === 'application/octet-stream') {
+            $mimeOk = (strpos($clean, '%%EOF') !== false || preg_match('/\b(?:endobj|xref|startxref)\b/', $clean) === 1);
+        }
+        if (!$mimeOk) {
+            return array(
+                'ok'    => false,
+                'bytes' => '',
+                'code'  => 'bad_mime',
+                'error' => 'Gagal: Tipe MIME berkas (' . $mime . ') bukan PDF yang valid.',
+            );
+        }
+    }
+
+    if (pa_sinova_pdf_has_active_script($clean)) {
+        return array(
+            'ok'    => false,
+            'bytes' => '',
+            'code'  => 'unsafe_script',
+            'error' => 'Gagal: Konten berkas PDF ditolak filter keamanan (terdeteksi pola skrip aktif).',
+        );
+    }
+
+    return array(
+        'ok'    => true,
+        'bytes' => $clean,
+        'code'  => 'ok',
+        'error' => '',
+    );
+}
+
 /** Validate raw PDF bytes (header, MIME, anti-script, <=10MB) and persist to sinova-docs storage. */
 function pa_sinova_store_verified_pdf_bytes(string $raw, string $slug, int $year, string $per, string &$errNotice): ?array {
-    $mimeOk = true;
-    if ($raw !== '' && class_exists('finfo')) {
-        $fi     = new finfo(FILEINFO_MIME_TYPE);
-        $mime   = strtolower((string) $fi->buffer($raw));
-        $mimeOk = in_array($mime, array('application/pdf', 'application/x-pdf'), true);
-    }
-    if (
-        $raw === ''
-        || strlen($raw) > 10 * 1024 * 1024
-        || substr($raw, 0, 5) !== '%PDF-'
-        || !$mimeOk
-        || preg_match('/(<\?php|<\?=|<script\b)/i', $raw)
-    ) {
-        $errNotice = 'Gagal: Berkas unggahan harus PDF asli dan aman (tanpa skrip aktif), maksimal 10 MB.';
+    $val = pa_sinova_validate_pdf_bytes($raw);
+    if (empty($val['ok'])) {
+        $errNotice = (string) ($val['error'] ?? 'Gagal: Berkas unggahan harus PDF asli dan aman, maksimal 10 MB.');
         return null;
     }
 
-    $safeSlug = sanitize_key($slug) ?: 'dokumen';
-    $destDir  = WP_CONTENT_DIR . "/uploads/sinova-docs/{$year}/{$safeSlug}";
-    wp_mkdir_p($destDir);
+    $cleanBytes = (string) $val['bytes'];
+    $safeSlug   = sanitize_key($slug) ?: 'dokumen';
+    $destDir    = WP_CONTENT_DIR . "/uploads/sinova-docs/{$year}/{$safeSlug}";
+    if (!is_dir($destDir) && !wp_mkdir_p($destDir)) {
+        $errNotice = 'Gagal: Tidak dapat membuat direktori unggahan PDF di server.';
+        return null;
+    }
     $randHex = function_exists('random_bytes') ? bin2hex(random_bytes(4)) : substr(md5((string) mt_rand() . microtime(true)), 0, 8);
-    $fname   = "{$safeSlug}-{$year}-" . strtolower(sanitize_key($per) ?: 'doc') . '-' . substr(hash('sha256', $raw), 0, 8) . '-' . $randHex . '.pdf';
-    if (file_put_contents("{$destDir}/{$fname}", $raw, LOCK_EX) === false) {
+    $fname   = "{$safeSlug}-{$year}-" . strtolower(sanitize_key($per) ?: 'doc') . '-' . substr(hash('sha256', $cleanBytes), 0, 8) . '-' . $randHex . '.pdf';
+    if (file_put_contents("{$destDir}/{$fname}", $cleanBytes, LOCK_EX) === false) {
         $errNotice = 'Gagal: Tidak dapat menyimpan berkas PDF ke direktori unggahan.';
         return null;
     }
     return array(
         'url'     => content_url("uploads/sinova-docs/{$year}/{$safeSlug}/{$fname}"),
-        'file_kb' => (int) ceil(strlen($raw) / 1024),
+        'file_kb' => (int) ceil(strlen($cleanBytes) / 1024),
     );
 }
 

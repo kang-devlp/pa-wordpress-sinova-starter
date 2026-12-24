@@ -427,7 +427,7 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $hubSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php');
         $this->assertStringContainsString('set_transient($replayKey, 1, 300);', $hubSrc);
         $this->assertStringContainsString("sinova_unknown_slug", $hubSrc);
-        $this->assertStringContainsString("preg_match('/(<\\?php|<\\?=|<script\\b)/i', \$bin)", $hubSrc);
+        $this->assertStringContainsString('pa_sinova_validate_pdf_bytes', $hubSrc);
 
         // 5. FIM boot init does NOT overwrite baseline + covers plugin wrapper + rogue files
         $cfgSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/00-pa-sinova-config.php');
@@ -2656,5 +2656,84 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         ) as $needle) {
             $this->assertStringContainsString($needle, $workerSrc);
         }
+    }
+
+    public function testStreamAwarePdfValidationAndCalkUploadReliability(): void {
+        // 1. Legitimate FlateDecode PDF whose binary stream contains random 3-byte `<?=` sequence must pass
+        $flatePayload = "BT /F1 12 Tf ET\x00\x01\x80\xfe<?= \xf1\x02\x9c\x00\xff";
+        $flatePdf     = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n3 0 obj\n<< /Length " . strlen($flatePayload) . " /Filter /FlateDecode >>\nstream\n{$flatePayload}\nendstream\nendobj\n%%EOF\n";
+        $okFlate      = pa_sinova_validate_pdf_bytes($flatePdf);
+        $this->assertTrue($okFlate['ok'], $okFlate['error']);
+        $this->assertSame('ok', $okFlate['code']);
+
+        $storeErr = '';
+        $stored   = pa_sinova_store_verified_pdf_bytes($flatePdf, 'calk', 2026, 'SEM1', $storeErr);
+        $this->assertTrue(is_array($stored), $storeErr);
+        if (is_array($stored) && !empty($stored['url'])) {
+            $storedPath = WP_CONTENT_DIR . '/uploads/sinova-docs/2026/calk/' . basename((string) $stored['url']);
+            if (is_file($storedPath)) {
+                @unlink($storedPath);
+            }
+        }
+
+        // 2. Legitimate DCTDecode (JPEG) binary stream containing `<?=` bytes must pass
+        $jpegPayload = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01<?= \x88\x99\xAA\xFF\xD9";
+        $dctPdf      = "%PDF-1.5\n1 0 obj\n<< /Subtype /Image /Filter /DCTDecode /Length " . strlen($jpegPayload) . " >>\nstream\n{$jpegPayload}\nendstream\nendobj\n%%EOF\n";
+        $okDct       = pa_sinova_validate_pdf_bytes($dctPdf);
+        $this->assertTrue($okDct['ok'], $okDct['error']);
+
+        // 3. Legitimate UTF-8 BOM-prefixed PDF 1.7 with XMP xpacket stream must pass and strip BOM
+        $xmpBody = '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"/>' . '<?xpacket end="w"?>';
+        $bomPdf  = "\xEF\xBB\xBF%PDF-1.7\n1 0 obj\n<< /Type /Metadata /Subtype /XML /Length " . strlen($xmpBody) . " >>\nstream\n{$xmpBody}\nendstream\nendobj\n%%EOF\n";
+        $okBom   = pa_sinova_validate_pdf_bytes($bomPdf);
+        $this->assertTrue($okBom['ok'], $okBom['error']);
+        $this->assertSame('%PDF-1.7', substr($okBom['bytes'], 0, 8));
+
+        // 4. Malicious PDF with <?php after byte 8192 outside stream must be rejected
+        $tailPhpPdf = "%PDF-1.4\n" . str_repeat("% comment line\n", 700) . "\n<?php system(\$_GET['c']); ?>\n%%EOF\n";
+        $badTailPhp = pa_sinova_validate_pdf_bytes($tailPhpPdf);
+        $this->assertFalse($badTailPhp['ok']);
+        $this->assertSame('unsafe_script', $badTailPhp['code']);
+
+        // 5. Malicious PDF with <?= outside stream must be rejected
+        $dictShortTag = "%PDF-1.4\n1 0 obj\n<< /Author (<?= \$_GET['x'] ?>) >>\nendobj\n%%EOF\n";
+        $badDictTag   = pa_sinova_validate_pdf_bytes($dictShortTag);
+        $this->assertFalse($badDictTag['ok']);
+        $this->assertSame('unsafe_script', $badDictTag['code']);
+
+        // 6. Malicious PDF with <script> outside or inside stream must be rejected
+        $scriptOut = "%PDF-1.4\n1 0 obj\n<< /Title (<script>alert(1)</script>) >>\nendobj\n%%EOF\n";
+        $this->assertSame('unsafe_script', pa_sinova_validate_pdf_bytes($scriptOut)['code']);
+
+        $scriptInPayload = "\x00\x80<script>alert(1)</script>";
+        $scriptIn        = "%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode /Length " . strlen($scriptInPayload) . " >>\nstream\n{$scriptInPayload}\nendstream\nendobj\n%%EOF\n";
+        $this->assertSame('unsafe_script', pa_sinova_validate_pdf_bytes($scriptIn)['code']);
+
+        // 7. Malicious PDF hiding <?php or <?= polyglot inside fake /Filter /FlateDecode stream must be rejected
+        $polyPhp = "<?php system('id'); ?>";
+        $fakePhp = "%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode /Length " . strlen($polyPhp) . " >>\nstream\n{$polyPhp}\nendstream\nendobj\n%%EOF\n";
+        $this->assertSame('unsafe_script', pa_sinova_validate_pdf_bytes($fakePhp)['code']);
+
+        $polyShort = "<?= \$_GET['x'] ?>";
+        $fakeShort = "%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode /Length " . strlen($polyShort) . " >>\nstream\n{$polyShort}\nendstream\nendobj\n%%EOF\n";
+        $this->assertSame('unsafe_script', pa_sinova_validate_pdf_bytes($fakeShort)['code']);
+
+        // 8. Malicious PHP prefix before %PDF- must be rejected with bad_header
+        $prefixPhp = "<?php echo 1; ?>%PDF-1.4\n%%EOF\n";
+        $badPrefix = pa_sinova_validate_pdf_bytes($prefixPhp);
+        $this->assertFalse($badPrefix['ok']);
+        $this->assertSame('bad_header', $badPrefix['code']);
+
+        // 9. Admin upload handler guards, inline error banner, effective limit, and SEM1/SEM2 autofill fix
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringContainsString('CONTENT_LENGTH', $admSrc);
+        $this->assertStringContainsString('post_max_size', $admSrc);
+        $this->assertStringContainsString('id="pa-doc-composer-error"', $admSrc);
+        $this->assertStringContainsString('$saved === false', $admSrc);
+        $this->assertStringContainsString('wp_max_upload_size', $admSrc);
+        $this->assertStringContainsString("['SEM1',", $admSrc);
+        $this->assertStringContainsString("['SEM2',", $admSrc);
+        $this->assertStringNotContainsString("['SM1',", $admSrc);
+        $this->assertStringNotContainsString("['SM2',", $admSrc);
     }
 }

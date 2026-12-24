@@ -816,21 +816,38 @@ add_action('rest_api_init', static function () {
                 if (!is_string($bin) || $bin === '') {
                     return new WP_Error('sinova_pdf_decode', 'Berkas PDF wajib disertakan & valid.', array('status' => 422));
                 }
-                $len = strlen($bin);
-                if ($len > 10 * 1024 * 1024) {
-                    return new WP_Error('sinova_pdf_size', 'Ukuran PDF melebihi 10 MB.', array('status' => 422));
-                }
-                $mimeOk = true;
-                if (class_exists('finfo')) {
-                    $fi     = new finfo(FILEINFO_MIME_TYPE);
-                    $mime   = strtolower((string) $fi->buffer($bin));
-                    $mimeOk = in_array($mime, array('application/pdf', 'application/x-pdf'), true);
-                }
-                if (substr($bin, 0, 5) !== '%PDF-' || !$mimeOk) {
-                    return new WP_Error('sinova_pdf_magic', 'Berkas bukan PDF asli.', array('status' => 422));
-                }
-                if (preg_match('/(<\?php|<\?=|<script\b)/i', $bin)) {
-                    return new WP_Error('sinova_pdf_unsafe', 'Konten ditolak filter keamanan.', array('status' => 422));
+                if (function_exists('pa_sinova_validate_pdf_bytes')) {
+                    $pdfCheck = pa_sinova_validate_pdf_bytes($bin);
+                    if (empty($pdfCheck['ok'])) {
+                        $errCode = (string) ($pdfCheck['code'] ?? '');
+                        $errMsg  = (string) ($pdfCheck['error'] ?? 'Berkas PDF tidak valid.');
+                        if ($errCode === 'too_large') {
+                            return new WP_Error('sinova_pdf_size', $errMsg, array('status' => 422));
+                        }
+                        if ($errCode === 'unsafe_script') {
+                            return new WP_Error('sinova_pdf_unsafe', $errMsg, array('status' => 422));
+                        }
+                        return new WP_Error('sinova_pdf_magic', $errMsg, array('status' => 422));
+                    }
+                    $bin = (string) $pdfCheck['bytes'];
+                    $len = strlen($bin);
+                } else {
+                    $len = strlen($bin);
+                    if ($len > 10 * 1024 * 1024) {
+                        return new WP_Error('sinova_pdf_size', 'Ukuran PDF melebihi 10 MB.', array('status' => 422));
+                    }
+                    $mimeOk = true;
+                    if (class_exists('finfo')) {
+                        $fi     = new finfo(FILEINFO_MIME_TYPE);
+                        $mime   = strtolower((string) $fi->buffer($bin));
+                        $mimeOk = in_array($mime, array('application/pdf', 'application/x-pdf'), true);
+                    }
+                    if (substr($bin, 0, 5) !== '%PDF-' || !$mimeOk) {
+                        return new WP_Error('sinova_pdf_magic', 'Berkas bukan PDF asli.', array('status' => 422));
+                    }
+                    if (preg_match('/(<\?php|<\?=|<script\b)/i', $bin)) {
+                        return new WP_Error('sinova_pdf_unsafe', 'Konten ditolak filter keamanan.', array('status' => 422));
+                    }
                 }
 
                 $destDir = WP_CONTENT_DIR . "/uploads/sinova-docs/{$year}/{$slug}";

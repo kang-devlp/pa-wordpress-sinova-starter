@@ -308,6 +308,38 @@ function pa_sinova_render_admin_page(): void {
         return true;
     };
 
+    $pdfUploadErrMsg = static function (int $errCode): string {
+        $maxIni = (string) (ini_get('upload_max_filesize') ?: 'batas server');
+        switch ($errCode) {
+            case UPLOAD_ERR_INI_SIZE:
+                return sprintf('Gagal: Ukuran berkas PDF melebihi batas server PHP (upload_max_filesize: %s). Perkecil ukuran PDF atau gunakan tautan Google Drive / HTTPS.', $maxIni);
+            case UPLOAD_ERR_FORM_SIZE:
+                return 'Gagal: Ukuran berkas PDF melebihi batas maksimum formulir unggah.';
+            case UPLOAD_ERR_PARTIAL:
+                return 'Gagal: Berkas PDF hanya terunggah sebagian (koneksi terputus). Silakan ulangi unggahan.';
+            case UPLOAD_ERR_NO_TMP_DIR:
+                return 'Gagal: Direktori sementara server (upload_tmp_dir) tidak tersedia. Hubungi pengelola hosting.';
+            case UPLOAD_ERR_CANT_WRITE:
+                return 'Gagal: Server tidak dapat menulis berkas unggahan sementara ke disk. Periksa izin & kuota hosting.';
+            case UPLOAD_ERR_EXTENSION:
+                return 'Gagal: Unggahan berkas PDF dihentikan oleh ekstensi PHP pada server.';
+            default:
+                return sprintf('Gagal: Berkas PDF gagal diunggah ke server (kode %d, batas PHP upload_max_filesize: %s).', $errCode, $maxIni);
+        }
+    };
+
+    if (
+        ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+        && empty($_POST)
+        && empty($_FILES)
+        && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0
+    ) {
+        $notice = sprintf(
+            'Gagal: Ukuran kiriman melebihi batas server PHP (post_max_size: %s). Perkecil ukuran PDF atau gunakan tautan Google Drive / HTTPS.',
+            (string) (ini_get('post_max_size') ?: 'batas server')
+        );
+    }
+
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['pa_sinova_action'])) {
         check_admin_referer('pa_sinova_starter_nonce');
         $action = sanitize_key((string) $_POST['pa_sinova_action']);
@@ -2447,15 +2479,17 @@ function pa_sinova_render_admin_page(): void {
                 if ($sub === '') {
                     $sub = 'DOKUMEN';
                 }
+                $sub     = function_exists('mb_substr') ? mb_substr($sub, 0, 64, 'UTF-8') : substr($sub, 0, 64);
                 $per     = strtoupper(sanitize_key((string) ($_POST['doc_period'] ?? 'JAN')));
                 $title   = sanitize_text_field(wp_unslash((string) ($_POST['doc_title'] ?? '')));
+                $title   = function_exists('mb_substr') ? mb_substr($title, 0, 255, 'UTF-8') : substr($title, 0, 255);
                 $extUrl  = esc_url_raw(wp_unslash((string) ($_POST['doc_url'] ?? '')));
                 $srcType = 'external';
                 $fileKb  = null;
 
                 $pdfErr = (int) ($_FILES['doc_pdf']['error'] ?? UPLOAD_ERR_NO_FILE);
                 if ($pdfErr !== UPLOAD_ERR_NO_FILE && $pdfErr !== UPLOAD_ERR_OK) {
-                    $notice = 'Gagal: Berkas PDF gagal diunggah ke server (periksa batas ukuran PHP upload_max_filesize).';
+                    $notice = $pdfUploadErrMsg($pdfErr);
                 } elseif (!empty($_FILES['doc_pdf']['tmp_name']) && is_uploaded_file($_FILES['doc_pdf']['tmp_name'])) {
                     $rawPdf = (string) file_get_contents($_FILES['doc_pdf']['tmp_name']);
                     $stored = pa_sinova_store_verified_pdf_bytes($rawPdf, $slug, $year, $per, $notice);
@@ -2468,17 +2502,20 @@ function pa_sinova_render_admin_page(): void {
                     }
                 }
 
-                if ($notice === '' && $extUrl !== '' && (stripos($extUrl, 'https://') === 0 || stripos($extUrl, home_url()) === 0)) {
+                $urlAllowed = ($extUrl !== '' && (stripos($extUrl, 'https://') === 0 || stripos($extUrl, home_url()) === 0 || stripos($extUrl, content_url()) === 0));
+                if ($notice === '' && $urlAllowed) {
                     $order = (int) ($periods[$per]['order'] ?? 1);
                     if ($title === '') {
                         $title = trim("{$sub} " . ($periods[$per]['label'] ?? $per) . " {$year}");
+                        $title = function_exists('mb_substr') ? mb_substr($title, 0, 255, 'UTF-8') : substr($title, 0, 255);
                     }
-                    $now = current_time('mysql');
-                    $existingId = (int) $wpdb->get_var($wpdb->prepare(
-                        "SELECT id FROM `{$table}` WHERE page_slug = %s AND year = %d AND sub_group = %s AND period_key = %s",
+                    $now         = current_time('mysql');
+                    $existingRow = $wpdb->get_row($wpdb->prepare(
+                        "SELECT id, source_type, doc_url FROM `{$table}` WHERE page_slug = %s AND year = %d AND sub_group = %s AND period_key = %s",
                         $slug, $year, $sub, $per
-                    ));
-                    $data = array(
+                    ), ARRAY_A);
+                    $existingId  = is_array($existingRow) ? (int) ($existingRow['id'] ?? 0) : 0;
+                    $data        = array(
                         'page_slug'    => $slug,
                         'year'         => $year,
                         'sub_group'    => $sub,
@@ -2493,31 +2530,47 @@ function pa_sinova_render_admin_page(): void {
                         'updated_at'   => $now,
                     );
                     if ($existingId > 0) {
-                        $wpdb->update($table, $data, array('id' => $existingId));
+                        $saved = $wpdb->update($table, $data, array('id' => $existingId));
                     } else {
                         $data['created_at'] = $now;
-                        $wpdb->insert($table, $data);
+                        $saved = $wpdb->insert($table, $data);
                     }
-                    pa_sinova_flush_caches_for_slug($slug);
-                    $nextPer = $per;
-                    $modInfoTmp = function_exists('pa_sinova_module_config') ? pa_sinova_module_config($slug) : array();
-                    $modPerMap  = function_exists('pa_sinova_module_periods') && !empty($modInfoTmp) ? array_keys(pa_sinova_module_periods($modInfoTmp)) : array();
-                    if (!empty($modPerMap)) {
-                        $curIdx = array_search($per, $modPerMap, true);
-                        if ($curIdx !== false && isset($modPerMap[$curIdx + 1])) {
-                            $nextPer = (string) $modPerMap[$curIdx + 1];
+                    if ($saved === false) {
+                        if ($srcType === 'wp_pdf' && function_exists('pa_sinova_safe_unlink_local_pdf')) {
+                            pa_sinova_safe_unlink_local_pdf($extUrl);
                         }
+                        $notice = 'Gagal: Data dokumen gagal disimpan ke database. Silakan coba lagi atau periksa log database server.';
+                    } else {
+                        if (
+                            $existingId > 0
+                            && ($existingRow['source_type'] ?? '') === 'wp_pdf'
+                            && !empty($existingRow['doc_url'])
+                            && (string) $existingRow['doc_url'] !== $extUrl
+                            && function_exists('pa_sinova_safe_unlink_local_pdf')
+                        ) {
+                            pa_sinova_safe_unlink_local_pdf((string) $existingRow['doc_url']);
+                        }
+                        pa_sinova_flush_caches_for_slug($slug);
+                        $nextPer    = $per;
+                        $modInfoTmp = function_exists('pa_sinova_module_config') ? pa_sinova_module_config($slug) : array();
+                        $modPerMap  = function_exists('pa_sinova_module_periods') && !empty($modInfoTmp) ? array_keys(pa_sinova_module_periods($modInfoTmp)) : array();
+                        if (!empty($modPerMap)) {
+                            $curIdx = array_search($per, $modPerMap, true);
+                            if ($curIdx !== false && isset($modPerMap[$curIdx + 1])) {
+                                $nextPer = (string) $modPerMap[$curIdx + 1];
+                            }
+                        }
+                        $lastUploadedDoc = array(
+                            'slug'        => $slug,
+                            'year'        => $year,
+                            'sub'         => $sub,
+                            'period'      => $per,
+                            'next_period' => $nextPer,
+                        );
+                        $notice = "Dokumen {$slug} ({$per} {$year}) berhasil disimpan & dipublikasikan.";
                     }
-                    $lastUploadedDoc = array(
-                        'slug'        => $slug,
-                        'year'        => $year,
-                        'sub'         => $sub,
-                        'period'      => $per,
-                        'next_period' => $nextPer,
-                    );
-                    $notice = "Dokumen {$slug} ({$per} {$year}) berhasil disimpan & dipublikasikan.";
                 } elseif ($notice === '') {
-                    $notice = 'Silakan unggah berkas PDF atau masukkan tautan HTTPS yang valid.';
+                    $notice = 'Gagal: Silakan unggah berkas PDF atau masukkan tautan HTTPS yang valid.';
                 }
             }
         } elseif ($action === 'update_doc' && in_array('upload', $allowedTabs, true) && function_exists('pa_sinova_ensure_table')) {
@@ -2542,8 +2595,10 @@ function pa_sinova_render_admin_page(): void {
                 if ($sub === '') {
                     $sub = 'DOKUMEN';
                 }
+                $sub   = function_exists('mb_substr') ? mb_substr($sub, 0, 64, 'UTF-8') : substr($sub, 0, 64);
                 $per   = strtoupper(sanitize_key((string) ($_POST['doc_period'] ?? $origRow['period_key'])));
                 $title = sanitize_text_field(wp_unslash((string) ($_POST['doc_title'] ?? '')));
+                $title = function_exists('mb_substr') ? mb_substr($title, 0, 255, 'UTF-8') : substr($title, 0, 255);
                 $dupId = (int) $wpdb->get_var($wpdb->prepare(
                     "SELECT id FROM `{$table}` WHERE page_slug = %s AND year = %d AND sub_group = %s AND period_key = %s AND id != %d",
                     $slug, $year, $sub, $per, $editId
@@ -2552,16 +2607,17 @@ function pa_sinova_render_admin_page(): void {
                     $notice    = "Gagal: Slot ({$slug}, {$year}, {$sub}, {$per}) sudah dipakai dokumen ID #{$dupId}. Pilih modul/tahun/sub-kelompok/periode lain.";
                     $editDocId = $editId;
                 } else {
-                    $newUrl         = (string) ($origRow['doc_url'] ?? '');
-                    $srcType        = (string) ($origRow['source_type'] ?? 'external');
-                    $fileKb         = $origRow['file_size_kb'];
-                    $oldPdfToDelete = '';
-                    $sourceOk       = true;
-                    $rawUrl         = trim(wp_unslash((string) ($_POST['doc_url'] ?? '')));
-                    $pdfErr         = (int) ($_FILES['doc_pdf']['error'] ?? UPLOAD_ERR_NO_FILE);
+                    $newUrl            = (string) ($origRow['doc_url'] ?? '');
+                    $srcType           = (string) ($origRow['source_type'] ?? 'external');
+                    $fileKb            = $origRow['file_size_kb'];
+                    $oldPdfToDelete    = '';
+                    $newUploadedPdfUrl = '';
+                    $sourceOk          = true;
+                    $rawUrl            = trim(wp_unslash((string) ($_POST['doc_url'] ?? '')));
+                    $pdfErr            = (int) ($_FILES['doc_pdf']['error'] ?? UPLOAD_ERR_NO_FILE);
 
                     if ($pdfErr !== UPLOAD_ERR_NO_FILE && $pdfErr !== UPLOAD_ERR_OK) {
-                        $notice    = 'Gagal: Berkas PDF pengganti gagal diunggah ke server.';
+                        $notice    = $pdfUploadErrMsg($pdfErr);
                         $sourceOk  = false;
                         $editDocId = $editId;
                     } elseif (!empty($_FILES['doc_pdf']['tmp_name']) && is_uploaded_file($_FILES['doc_pdf']['tmp_name'])) {
@@ -2571,16 +2627,17 @@ function pa_sinova_render_admin_page(): void {
                             if (($origRow['source_type'] ?? '') === 'wp_pdf' && (string) ($origRow['doc_url'] ?? '') !== $stored['url']) {
                                 $oldPdfToDelete = (string) $origRow['doc_url'];
                             }
-                            $newUrl  = $stored['url'];
-                            $srcType = 'wp_pdf';
-                            $fileKb  = $stored['file_kb'];
+                            $newUrl            = $stored['url'];
+                            $newUploadedPdfUrl = (string) $stored['url'];
+                            $srcType           = 'wp_pdf';
+                            $fileKb            = $stored['file_kb'];
                         } else {
                             $sourceOk  = false;
                             $editDocId = $editId;
                         }
                     } elseif ($rawUrl !== '' && $rawUrl !== (string) ($origRow['doc_url'] ?? '')) {
                         $candUrl = esc_url_raw($rawUrl);
-                        if ($candUrl === '' || (stripos($candUrl, 'https://') !== 0 && stripos($candUrl, home_url()) !== 0)) {
+                        if ($candUrl === '' || (stripos($candUrl, 'https://') !== 0 && stripos($candUrl, home_url()) !== 0 && stripos($candUrl, content_url()) !== 0)) {
                             $notice    = 'Gagal: Tautan URL pengganti harus menggunakan protokol HTTPS yang valid.';
                             $sourceOk  = false;
                             $editDocId = $editId;
@@ -2598,8 +2655,9 @@ function pa_sinova_render_admin_page(): void {
                         $order = (int) ($periods[$per]['order'] ?? 1);
                         if ($title === '') {
                             $title = trim("{$sub} " . ($periods[$per]['label'] ?? $per) . " {$year}");
+                            $title = function_exists('mb_substr') ? mb_substr($title, 0, 255, 'UTF-8') : substr($title, 0, 255);
                         }
-                        $wpdb->update($table, array(
+                        $saved = $wpdb->update($table, array(
                             'page_slug'    => $slug,
                             'year'         => $year,
                             'sub_group'    => $sub,
@@ -2612,15 +2670,23 @@ function pa_sinova_render_admin_page(): void {
                             'updated_by'   => wp_get_current_user()->display_name ?: 'WP Admin',
                             'updated_at'   => current_time('mysql'),
                         ), array('id' => $editId));
-                        if ($oldPdfToDelete !== '' && function_exists('pa_sinova_safe_unlink_local_pdf')) {
-                            pa_sinova_safe_unlink_local_pdf($oldPdfToDelete);
+                        if ($saved === false) {
+                            if ($newUploadedPdfUrl !== '' && function_exists('pa_sinova_safe_unlink_local_pdf')) {
+                                pa_sinova_safe_unlink_local_pdf($newUploadedPdfUrl);
+                            }
+                            $editDocId = $editId;
+                            $notice    = 'Gagal: Perubahan dokumen gagal disimpan ke database. Silakan coba lagi atau periksa log database server.';
+                        } else {
+                            if ($oldPdfToDelete !== '' && function_exists('pa_sinova_safe_unlink_local_pdf')) {
+                                pa_sinova_safe_unlink_local_pdf($oldPdfToDelete);
+                            }
+                            pa_sinova_flush_caches_for_slug((string) $origRow['page_slug']);
+                            if ($slug !== (string) $origRow['page_slug']) {
+                                pa_sinova_flush_caches_for_slug($slug);
+                            }
+                            $editDocId = 0;
+                            $notice    = "Perubahan dokumen #{$editId} ({$slug} · {$per} {$year}) berhasil disimpan & dipublikasikan.";
                         }
-                        pa_sinova_flush_caches_for_slug((string) $origRow['page_slug']);
-                        if ($slug !== (string) $origRow['page_slug']) {
-                            pa_sinova_flush_caches_for_slug($slug);
-                        }
-                        $editDocId = 0;
-                        $notice    = "Perubahan dokumen #{$editId} ({$slug} · {$per} {$year}) berhasil disimpan & dipublikasikan.";
                     } elseif ($sourceOk) {
                         $notice    = 'Gagal: Sumber berkas PDF atau URL dokumen tidak boleh kosong.';
                         $editDocId = $editId;
@@ -5055,6 +5121,45 @@ function pa_sinova_render_admin_page(): void {
                 : ($isEditingDoc && ($editDoc['source_type'] ?? '') !== 'wp_pdf' ? 'url' : ($formUrl !== '' ? 'url' : 'pdf'));
             $composerOpen = $isEditingDoc || isset($_GET['doc_slug']) || is_array($lastUploadedDoc) || ($notice !== '' && (stripos($notice, 'Gagal:') === 0 || stripos($notice, 'Silakan') === 0));
 
+            $parseIniBytes = static function ($val): int {
+                $s = trim((string) $val);
+                if ($s === '') {
+                    return 0;
+                }
+                if (function_exists('wp_convert_hr_to_bytes')) {
+                    return (int) wp_convert_hr_to_bytes($s);
+                }
+                $num  = (float) $s;
+                $unit = strtolower(substr($s, -1));
+                if ($unit === 'g') {
+                    return (int) round($num * 1024 * 1024 * 1024);
+                }
+                if ($unit === 'm') {
+                    return (int) round($num * 1024 * 1024);
+                }
+                if ($unit === 'k') {
+                    return (int) round($num * 1024);
+                }
+                return (int) round($num);
+            };
+            $effMaxPdfBytes  = 10 * 1024 * 1024;
+            $limitCandidates = array(
+                $parseIniBytes(ini_get('upload_max_filesize')),
+                $parseIniBytes(ini_get('post_max_size')),
+            );
+            if (function_exists('wp_max_upload_size')) {
+                $limitCandidates[] = (int) wp_max_upload_size();
+            }
+            foreach ($limitCandidates as $candBytes) {
+                if ($candBytes > 0 && $candBytes < $effMaxPdfBytes) {
+                    $effMaxPdfBytes = $candBytes;
+                }
+            }
+            $effMaxPdfMb    = $effMaxPdfBytes / (1024 * 1024);
+            $effMaxPdfLabel = ($effMaxPdfBytes >= 1024 * 1024)
+                ? (rtrim(rtrim(number_format($effMaxPdfMb, 1, '.', ''), '0'), '.') . ' MB')
+                : (max(1, (int) round($effMaxPdfBytes / 1024)) . ' KB');
+
             // Ringkasan statistik keseluruhan arsip (ringan, 1 query teragregasi)
             $allowedWhereSql = '';
             $allowedArgs     = array();
@@ -5211,6 +5316,11 @@ function pa_sinova_render_admin_page(): void {
                             <span style="background:#ecfdf5;color:#056e4f;border:1px solid #86efac;border-radius:999px;padding:3px 11px;font-size:11.5px;font-weight:800;">Mode Edit · ID #<?php echo esc_html((string) $editDoc['id']); ?></span>
                         <?php endif; ?>
                     </div>
+                    <?php if ($notice !== '' && preg_match('/^Gagal(?::|\s)/i', $notice) === 1) : ?>
+                        <div id="pa-doc-composer-error" role="alert" style="margin:0 0 12px;padding:10px 13px;border-radius:8px;background:#fef2f2;border:1px solid #fca5a5;border-left:4px solid #dc2626;color:#991b1b;font-size:12.5px;font-weight:700;">
+                            <?php echo esc_html($notice); ?>
+                        </div>
+                    <?php endif; ?>
                     <?php if ($isEditingDoc) : ?>
                         <div class="pa-doc-edit-banner">
                             <div>
@@ -5296,17 +5406,20 @@ function pa_sinova_render_admin_page(): void {
                                 <label><?php echo $isEditingDoc ? 'Ganti Berkas / Tautan Sumber (Opsional)' : 'Sumber Dokumen (Pilih salah satu)'; ?></label>
                                 <div class="pa-doc-src-box">
                                     <div class="pa-doc-src-tabs" role="tablist" aria-label="Pilih Sumber Dokumen">
-                                        <button type="button" role="tab" class="pa-doc-src-tab<?php echo $defaultSrcMode === 'pdf' ? ' is-active' : ''; ?>" data-src-tab="pdf" aria-selected="<?php echo $defaultSrcMode === 'pdf' ? 'true' : 'false'; ?>">📄 Upload PDF Lokal (Maks 10 MB)</button>
+                                        <button type="button" role="tab" class="pa-doc-src-tab<?php echo $defaultSrcMode === 'pdf' ? ' is-active' : ''; ?>" data-src-tab="pdf" aria-selected="<?php echo $defaultSrcMode === 'pdf' ? 'true' : 'false'; ?>">📄 Upload PDF Lokal (Maks <?php echo esc_html($effMaxPdfLabel); ?>)</button>
                                         <button type="button" role="tab" class="pa-doc-src-tab<?php echo $defaultSrcMode === 'url' ? ' is-active' : ''; ?>" data-src-tab="url" aria-selected="<?php echo $defaultSrcMode === 'url' ? 'true' : 'false'; ?>">🔗 Tautan Google Drive / HTTPS</button>
                                     </div>
                                     <div id="pa-doc-src-panel-pdf"<?php echo $defaultSrcMode === 'pdf' ? '' : ' hidden'; ?>>
                                         <label class="pa-doc-dropzone" id="pa-doc-dropzone">
                                             <input type="file" name="doc_pdf" id="pa-doc-file-input" accept="application/pdf,.pdf">
                                             <span class="pa-doc-drop-title">Klik atau seret (drag &amp; drop) file PDF ke kotak ini</span>
-                                            <span class="pa-doc-drop-sub">Judul, tahun &amp; periode otomatis terdeteksi dari nama berkas · Maks 10 MB</span>
+                                            <span class="pa-doc-drop-sub">Judul, tahun &amp; periode otomatis terdeteksi dari nama berkas · Maks <?php echo esc_html($effMaxPdfLabel); ?></span>
                                             <span id="pa-doc-file-pill" class="pa-doc-file-pill" hidden></span>
                                         </label>
                                         <div id="pa-doc-autofill-msg" class="pa-doc-autofill-pill" hidden></div>
+                                        <?php if ($effMaxPdfBytes < 10 * 1024 * 1024) : ?>
+                                            <p style="margin:6px 0 0;font-size:11.5px;color:#b45309;">Batas unggah server PHP saat ini <strong><?php echo esc_html($effMaxPdfLabel); ?></strong>. Untuk berkas PDF lebih besar, gunakan tab <em>Tautan Google Drive / HTTPS</em>.</p>
+                                        <?php endif; ?>
                                     </div>
                                     <div id="pa-doc-src-panel-url"<?php echo $defaultSrcMode === 'url' ? '' : ' hidden'; ?>>
                                         <input type="url" name="doc_url" id="pa-doc-url-input" value="<?php echo esc_attr($formUrl); ?>" placeholder="https://drive.google.com/file/d/.../view atau URL HTTPS PDF resmi">
@@ -5716,6 +5829,8 @@ function pa_sinova_render_admin_page(): void {
                             var modMeta       = <?php echo wp_json_encode($slugMetaForJs); ?>;
                             var allPeriods    = <?php echo wp_json_encode($periodLabelsForJs); ?>;
                             var existingSlots = <?php echo wp_json_encode($existingSlotKeysForJs); ?>;
+                            var maxPdfBytes   = <?php echo (int) $effMaxPdfBytes; ?>;
+                            var maxPdfLabel   = <?php echo wp_json_encode($effMaxPdfLabel); ?>;
                             var compToggle    = document.getElementById('pa-doc-toggle-composer');
                             var compPanel     = document.getElementById('pa-doc-composer');
                             var compIco       = document.getElementById('pa-doc-toggle-ico');
@@ -5955,7 +6070,7 @@ function pa_sinova_render_admin_page(): void {
                                     ['NOV', /\b(november|nopember|nov)\b/], ['DES', /\b(desember|des|dec)\b/],
                                     ['TW1', /\b(tw\s*1|triwulan\s*(1|i)\b)/], ['TW2', /\b(tw\s*2|triwulan\s*(2|ii)\b)/],
                                     ['TW3', /\b(tw\s*3|triwulan\s*(3|iii)\b)/], ['TW4', /\b(tw\s*4|triwulan\s*(4|iv)\b)/],
-                                    ['SM1', /\b(sm\s*1|sem\s*1|semester\s*(1|i)\b)/], ['SM2', /\b(sm\s*2|sem\s*2|semester\s*(2|ii)\b)/]
+                                    ['SEM1', /\b(sm\s*1|sem\s*1|semester\s*(1|i))\b/], ['SEM2', /\b(sm\s*2|sem\s*2|semester\s*(2|ii))\b/]
                                 ];
                                 for (var pi = 0; pi < pRules.length; pi++) {
                                     if (pRules[pi][1].test(low) && perSel) {
@@ -5991,9 +6106,9 @@ function pa_sinova_render_admin_page(): void {
                                 var mb = f.size / (1024 * 1024);
                                 var szTxt = mb >= 1 ? mb.toFixed(2) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB';
                                 filePill.hidden = false;
-                                if (f.size > 10 * 1024 * 1024) {
+                                if (f.size > maxPdfBytes) {
                                     filePill.classList.add('is-err');
-                                    filePill.textContent = '⚠ ' + f.name + ' (' + szTxt + ') melebihi batas 10 MB';
+                                    filePill.textContent = '⚠ ' + f.name + ' (' + szTxt + ') melebihi batas ' + maxPdfLabel;
                                 } else {
                                     filePill.classList.remove('is-err');
                                     filePill.textContent = '✔ ' + f.name + ' (' + szTxt + ')';
@@ -6001,6 +6116,19 @@ function pa_sinova_render_admin_page(): void {
                                 }
                             }
                             if (fileInput) fileInput.addEventListener('change', refreshFilePill);
+                            var docUploadForm = compPanel ? compPanel.querySelector('form') : null;
+                            if (docUploadForm && fileInput) {
+                                docUploadForm.addEventListener('submit', function(e){
+                                    var f = (fileInput.files && fileInput.files.length) ? fileInput.files[0] : null;
+                                    if (f && f.size > maxPdfBytes) {
+                                        e.preventDefault();
+                                        refreshFilePill();
+                                        if (filePill && filePill.scrollIntoView) {
+                                            filePill.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                        }
+                                    }
+                                });
+                            }
                             if (dropzone) {
                                 dropzone.addEventListener('dragenter', function(e){ e.preventDefault(); dropzone.classList.add('is-dragover'); });
                                 dropzone.addEventListener('dragover', function(e){ e.preventDefault(); dropzone.classList.add('is-dragover'); });

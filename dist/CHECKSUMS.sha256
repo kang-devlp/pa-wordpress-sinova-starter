@@ -1,7 +1,7 @@
-930598ed6ff6a4516e6e2611358f238cc09161ba88383c4b21af1c9f144a3e97  dist/pa-sinova-starter.zip
+ab9655212550ea4dbbb7ea669e16408c6d91b371e1e154ae1652bf6ff17daae5  dist/pa-sinova-starter.zip
 c0e1a7af6db3e48dd72d1e8a7fccb4fbeaad6104c8af556c73f84c785ad4812f  docs/SINOVA-URL-MAP.csv
-619b69958976a34d6c21adcc28473d533595fc27696e0badbb9a1f6d7e8687e9  wordpress-mu-plugins/00-pa-sinova-config.php
-d8f00c75a66c515ceb2665e74f446bde419e9c656bb8018b301df9a73a5a988b  wordpress-mu-plugins/admin/pa-sinova-hub-admin.php
+38ac9c7f666e25a4915c63a874c128bb7f8b009cee01ae070d94939fbd4887d3  wordpress-mu-plugins/00-pa-sinova-config.php
+4882c2d124df8c4fef25c0fc0e8bdda3711641a35873a56844d4391e7205c5a3  wordpress-mu-plugins/admin/pa-sinova-hub-admin.php
 d81df8a3327c5a7ccf8d78ae864701d8e0cff3bcb5bd68d53be57fa98db5e76c  wordpress-mu-plugins/assets/cctv-aco.gif
 fbda31e9cca9dd22a028a3e666643381b5615554e0fd5fd42afd3a9cc6cf984c  wordpress-mu-plugins/assets/dummy-berita-1.svg
 8b2a853ed7d1982b55c2ed7521d262204b1e448e8744ffc5ea2e6ecf52eb5449  wordpress-mu-plugins/assets/dummy-berita-2.svg
@@ -20,7 +20,7 @@ ed2a094ced27640d4f8b456e79c3177bbec37382034efa1674a50a33fae7cb0d  wordpress-mu-p
 353351b11ae5afef1aa9a891e4446e095cff7383a45382c2c1974fa931fb248a  wordpress-mu-plugins/pa-menu-manager.php
 e1bc2731cc5efbfaf41c69a1a8fd8fb2b70d0bf97ed0672c66429000d5546732  wordpress-mu-plugins/pa-official-feeds-and-data.php
 634c8a37c050be9cd956323ced06467d88c1f630163886d381dc606d50a62f85  wordpress-mu-plugins/pa-security-hardening.php
-d4acdfe5dcaf4141619818338680e10368a70cdea8682b12231605c34138f1b7  wordpress-mu-plugins/pa-sinova-hub.php
+7854515a69393bf0a10ec505619b54f442ee7df4c415066dce02084970aa652d  wordpress-mu-plugins/pa-sinova-hub.php
 9c5c5027cecaea6574bc191cc433f4c87c5980c9fa3506ac11f315d39d4db194  wordpress-mu-plugins/pa-sipp-list-perkara.php
 1af0de9da93131fb70338411f677cf81b3471ef47dc8126c7284976fdf6226cf  wordpress-mu-plugins/pa-survey-updater.php
 a81ba54dab282e066f8f29c73cd3326f68e04c9159955ba8611b44b36317534a  wordpress-mu-plugins/pa-ui-performance-a11y.php
