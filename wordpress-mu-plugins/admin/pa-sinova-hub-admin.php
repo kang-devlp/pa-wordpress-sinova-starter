@@ -4538,7 +4538,6 @@ function pa_sinova_render_admin_page(): void {
                         <?php foreach (array(
                             'zona-integritas'                => 'Zona Integritas (WBK / WBBM)',
                             'informasi-tersedia-setiap-saat' => 'Daftar Informasi Publik (Setiap Saat)',
-                            'laporan-tahunan'                => 'Laporan Tahunan & Program Kerja',
                         ) as $stSlug => $stTitle) :
                             $stUrl = pa_sinova_resolve_page_url($stSlug);
                         ?>
@@ -8946,7 +8945,16 @@ function pa_sinova_render_admin_page(): void {
 
                     <div id="pa-ed-sec-custom" hidden>
                         <div class="pa-dlg-field"><label for="pa-ed-embed">URL Sematan Iframe (HTTPS — SIPP/Drive/Maps/YouTube)</label><input type="url" id="pa-ed-embed" placeholder="https://..."></div>
-                        <div class="pa-dlg-field"><label for="pa-ed-embed-h">Tinggi Sematan (px)</label><input type="number" id="pa-ed-embed-h" min="260" max="900" value="420"></div>
+                        <div class="pa-dlg-grid4" style="grid-template-columns:1.35fr 1fr;">
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-embed-hmode">Mode Tinggi Sematan</label>
+                                <select id="pa-ed-embed-hmode">
+                                    <option value="auto">Otomatis Menyesuaikan Konten (Tanpa Scroll jika Didukung)</option>
+                                    <option value="fixed">Atur Bebas Manual (200 – 3.000 px)</option>
+                                </select>
+                            </div>
+                            <div class="pa-dlg-field"><label id="pa-ed-embed-h-lbl" for="pa-ed-embed-h">Tinggi Sematan (px)</label><input type="number" id="pa-ed-embed-h" min="200" max="3000" value="420"></div>
+                        </div>
                         <div class="pa-dlg-field">
                             <label for="pa-ed-body">Isi Teks / HTML Kustom Bebas <?php echo pa_sinova_info_tip('Administrator dapat menempel HTML kustom bebas (kartu, tabel, tombol, CSS inline, atau embed iframe HTTPS). Jika menyertakan kode skrip JS, gunakan Mode CSP Compat di tab Keamanan.', 'Info HTML Kustom'); ?></label>
                             <textarea id="pa-ed-body" rows="5" placeholder="Tulis pengumuman, informasi layanan, atau tempel HTML kustom Anda di sini..."></textarea>
@@ -8959,10 +8967,25 @@ function pa_sinova_render_admin_page(): void {
 
                     <div id="pa-ed-sec-iframe" hidden>
                         <div class="pa-dlg-field"><label for="pa-ed-if-url">URL Sematan Iframe (HTTPS)</label><input type="url" id="pa-ed-if-url" placeholder="https://sipp.pa-satker.go.id/... atau https://drive.google.com/..."></div>
-                        <div class="pa-dlg-grid4" style="grid-template-columns:1fr 1fr;">
-                            <div class="pa-dlg-field"><label for="pa-ed-if-h">Tinggi Iframe (px)</label><input type="number" id="pa-ed-if-h" min="260" max="900" value="440"></div>
-                            <div class="pa-dlg-field" style="display:flex;align-items:flex-end;padding-bottom:6px;"><label><input type="checkbox" id="pa-ed-if-fs" value="1" checked> Tampilkan tautan Layar Penuh</label></div>
+                        <div class="pa-dlg-grid4" style="grid-template-columns:1.35fr 1fr;">
+                            <div class="pa-dlg-field">
+                                <label for="pa-ed-if-hmode">Mode Tinggi Iframe</label>
+                                <select id="pa-ed-if-hmode">
+                                    <option value="auto">Otomatis Menyesuaikan Konten (Tanpa Scroll jika Didukung)</option>
+                                    <option value="fixed">Atur Bebas Manual (200 – 3.000 px)</option>
+                                </select>
+                            </div>
+                            <div class="pa-dlg-field"><label id="pa-ed-if-h-lbl" for="pa-ed-if-h">Tinggi Iframe Bebas (200–3000 px)</label><input type="number" id="pa-ed-if-h" min="200" max="3000" value="440"></div>
                         </div>
+                        <details id="pa-ed-if-auto-help" style="margin:6px 0 8px;font-size:11.5px;color:#475569;">
+                            <summary style="cursor:pointer;font-weight:600;color:#056e4f;">Panduan Tinggi Otomatis (Portal Subdomain &amp; Instagram)</summary>
+                            <div style="margin-top:6px;padding:8px 10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;line-height:1.5;">
+                                <p style="margin:0 0 6px;">Mode <strong>Otomatis</strong> langsung menyesuaikan tinggi penuh tanpa scroll untuk halaman satu domain &amp; embed yang mengirim sinyal ukuran (seperti postingan Instagram). Untuk embed profil Instagram (<code>/username/embed</code>), tinggi awal otomatis minimal <code>620px</code>.</p>
+                                <p style="margin:0 0 4px;">Untuk portal aplikasi satker di subdomain terpisah (mis. <code>portal.pa-...</code>) yang belum mengirim sinyal tinggi, tempel skrip ringan berikut sebelum <code>&lt;/body&gt;</code> pada aplikasi tersebut, atau isi Tinggi Awal/Cadangan sesuai panjang halaman (misal <code>1100</code>–<code>1600</code> px):</p>
+                                <code style="display:block;padding:6px 8px;background:#fff;border:1px solid #e2e8f0;border-radius:4px;font-size:10.5px;word-break:break-all;user-select:all;">&lt;script&gt;(function(){function s(){var h=Math.max(document.body.scrollHeight,document.documentElement.offsetHeight);parent.postMessage({type:'pa-sinova-iframe-resize',height:h},'*');}window.addEventListener('load',s);window.addEventListener('resize',s);window.addEventListener('message',function(e){if(e.data&amp;&amp;e.data.type==='pa-sinova-request-height')s();});if(window.ResizeObserver)new ResizeObserver(s).observe(document.body);})();&lt;/script&gt;</code>
+                            </div>
+                        </details>
+                        <div class="pa-dlg-field" style="padding:2px 0 6px;"><label><input type="checkbox" id="pa-ed-if-fs" value="1" checked> Tampilkan tautan Layar Penuh</label></div>
                         <div class="pa-dlg-field"><label for="pa-ed-if-cap">Keterangan Singkat (Opsional)</label><input type="text" id="pa-ed-if-cap" placeholder="Misal: Jadwal Antrean PTSP Live"></div>
                     </div>
 
@@ -9358,6 +9381,18 @@ function pa_sinova_render_admin_page(): void {
                         }
                     } else if (b.type === 'custom') {
                         document.getElementById('pa-ed-sec-custom').hidden = false;
+                        var emMode = b.config.height_mode ? b.config.height_mode : (b.config.embed_url ? 'fixed' : 'auto');
+                        var emModeSel = document.getElementById('pa-ed-embed-hmode');
+                        var emHLbl    = document.getElementById('pa-ed-embed-h-lbl');
+                        if (emModeSel) {
+                            emModeSel.value = emMode;
+                            if (!emModeSel.onchange) {
+                                emModeSel.onchange = function(){
+                                    if (emHLbl) emHLbl.textContent = (emModeSel.value === 'auto') ? 'Tinggi Awal / Cadangan (200–3000 px)' : 'Tinggi Sematan Bebas (200–3000 px)';
+                                };
+                            }
+                            if (emHLbl) emHLbl.textContent = (emMode === 'auto') ? 'Tinggi Awal / Cadangan (200–3000 px)' : 'Tinggi Sematan Bebas (200–3000 px)';
+                        }
                         document.getElementById('pa-ed-embed').value = b.config.embed_url || '';
                         document.getElementById('pa-ed-embed-h').value = b.config.height || 420;
                         document.getElementById('pa-ed-body').value = b.config.body || '';
@@ -9365,6 +9400,18 @@ function pa_sinova_render_admin_page(): void {
                         document.getElementById('pa-ed-ctaurl').value = b.config.cta_url || '';
                     } else if (b.type === 'iframe_embed') {
                         document.getElementById('pa-ed-sec-iframe').hidden = false;
+                        var ifMode = b.config.height_mode ? b.config.height_mode : (b.config.embed_url ? 'fixed' : 'auto');
+                        var ifModeSel = document.getElementById('pa-ed-if-hmode');
+                        var ifHLbl    = document.getElementById('pa-ed-if-h-lbl');
+                        if (ifModeSel) {
+                            ifModeSel.value = ifMode;
+                            if (!ifModeSel.onchange) {
+                                ifModeSel.onchange = function(){
+                                    if (ifHLbl) ifHLbl.textContent = (ifModeSel.value === 'auto') ? 'Tinggi Awal / Cadangan (200–3000 px)' : 'Tinggi Iframe Bebas (200–3000 px)';
+                                };
+                            }
+                            if (ifHLbl) ifHLbl.textContent = (ifMode === 'auto') ? 'Tinggi Awal / Cadangan (200–3000 px)' : 'Tinggi Iframe Bebas (200–3000 px)';
+                        }
                         document.getElementById('pa-ed-if-url').value = b.config.embed_url || '';
                         document.getElementById('pa-ed-if-h').value = b.config.height || 440;
                         document.getElementById('pa-ed-if-fs').checked = (b.config.show_fullscreen !== '0');
@@ -9796,14 +9843,16 @@ function pa_sinova_render_admin_page(): void {
                     } else if (b.type === 'stats') {
                         b.config.stats_style = document.getElementById('pa-ed-stats-style').value || 'auto';
                     } else if (b.type === 'custom') {
-                        b.config.embed_url = document.getElementById('pa-ed-embed').value.trim();
-                        b.config.height    = clamp(parseInt(document.getElementById('pa-ed-embed-h').value, 10) || 420, 260, 900);
-                        b.config.body      = document.getElementById('pa-ed-body').value;
-                        b.config.cta_label = document.getElementById('pa-ed-ctalbl').value.trim();
-                        b.config.cta_url   = document.getElementById('pa-ed-ctaurl').value.trim();
+                        b.config.embed_url   = document.getElementById('pa-ed-embed').value.trim();
+                        b.config.height_mode = (document.getElementById('pa-ed-embed-hmode').value === 'auto') ? 'auto' : 'fixed';
+                        b.config.height      = clamp(parseInt(document.getElementById('pa-ed-embed-h').value, 10) || 420, 200, 3000);
+                        b.config.body        = document.getElementById('pa-ed-body').value;
+                        b.config.cta_label   = document.getElementById('pa-ed-ctalbl').value.trim();
+                        b.config.cta_url     = document.getElementById('pa-ed-ctaurl').value.trim();
                     } else if (b.type === 'iframe_embed') {
                         b.config.embed_url       = document.getElementById('pa-ed-if-url').value.trim();
-                        b.config.height          = clamp(parseInt(document.getElementById('pa-ed-if-h').value, 10) || 440, 260, 900);
+                        b.config.height_mode     = (document.getElementById('pa-ed-if-hmode').value === 'auto') ? 'auto' : 'fixed';
+                        b.config.height          = clamp(parseInt(document.getElementById('pa-ed-if-h').value, 10) || 440, 200, 3000);
                         b.config.show_fullscreen = document.getElementById('pa-ed-if-fs').checked ? '1' : '0';
                         b.config.caption         = document.getElementById('pa-ed-if-cap').value.trim();
                     } else if (b.type === 'aco_cctv') {

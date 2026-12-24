@@ -1472,11 +1472,9 @@ function pa_sinova_render_services_clean_civic(array $svcItems, string $title, s
                 <?php if ($svcSub !== '') : ?><p><?php echo esc_html($svcSub); ?></p><?php endif; ?>
             </div>
         <?php endif; ?>
-        <div class="pa-scc-grid">
-            <?php foreach (array_slice($svcItems, 0, 8) as $it) :
-                if (!is_array($it)) {
-                    continue;
-                }
+        <?php $sccSlice = array_values(array_filter(array_slice($svcItems, 0, 12), 'is_array')); ?>
+        <div class="pa-scc-grid" data-svc-count="<?php echo count($sccSlice); ?>">
+            <?php foreach ($sccSlice as $it) :
                 $itUrlRaw = trim((string) ($it['url'] ?? ''));
                 $itSlug   = sanitize_key((string) ($it['slug'] ?? ''));
                 $itHref   = ($itUrlRaw !== '' && $itUrlRaw !== '#') ? $itUrlRaw : ($itSlug !== '' ? (string) $u($itSlug) : '#');
@@ -2197,7 +2195,7 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         <section class="pa-section-block pa-hg-flush pa-svc-style-<?php echo esc_attr($svcStyle); ?>" aria-label="<?php echo esc_attr($title ?: 'Layanan Utama'); ?>">
             <h2 class="pa-starter-heading"><?php echo esc_html(strtoupper($title ?: 'LAYANAN PERADILAN & INFORMASI PERKARA')); ?> <span class="pa-hint-i" aria-hidden="true">i</span></h2>
             <p class="pa-starter-sub"><?php echo esc_html($svcSub); ?></p>
-            <div class="pa-services-grid <?php echo $w <= 8 ? 'pa-services-grid-compact' : 'pa-services-grid-8'; ?>">
+            <div class="pa-services-grid <?php echo $w <= 8 ? 'pa-services-grid-compact' : 'pa-services-grid-8'; ?>" data-svc-count="<?php echo count($svcItems); ?>">
                 <?php foreach ($svcItems as $it) :
                     $itUrlRaw = trim((string) ($it['url'] ?? ''));
                     $itSlug   = sanitize_key((string) ($it['slug'] ?? ''));
@@ -2514,7 +2512,8 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                 $embedUrl = $ec['url'];
             }
         }
-        $eHeight = max(260, min(900, (int) ($bCfg['height'] ?? 440)));
+        $eHeight = max(200, min(3000, (int) ($bCfg['height'] ?? 440)));
+        $hMode   = (($bCfg['height_mode'] ?? 'fixed') === 'auto') ? 'auto' : 'fixed';
         $caption = trim((string) ($bCfg['caption'] ?? ''));
         $showFs  = (string) ($bCfg['show_fullscreen'] ?? '1') !== '0';
         ob_start();
@@ -2531,10 +2530,10 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
             <?php endif; ?>
             <?php if ($embedUrl !== '') : ?>
                 <?php if (function_exists('pa_sinova_render_smart_iframe')) : ?>
-                    <?php echo pa_sinova_render_smart_iframe($embedUrl, $title ?: 'Sematan Iframe', $eHeight, false); ?>
+                    <?php echo pa_sinova_render_smart_iframe($embedUrl, $title ?: 'Sematan Iframe', $eHeight, false, $hMode); ?>
                 <?php else : ?>
                     <div class="pa-sipp-frame-wrap" style="border-radius:10px;overflow:hidden;border:1px solid #d5e6dc;">
-                        <iframe class="pa-sipp-frame" src="<?php echo esc_url($embedUrl); ?>" title="<?php echo esc_attr($title ?: 'Sematan Iframe'); ?>" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen style="height:clamp(260px, 55vh, <?php echo (int) $eHeight; ?>px)"></iframe>
+                        <iframe class="pa-sipp-frame" src="<?php echo esc_url($embedUrl); ?>" title="<?php echo esc_attr($title ?: 'Sematan Iframe'); ?>" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen<?php echo $hMode === 'auto' ? ' data-pa-iframe-auto="1" data-pa-fallback-h="' . (int) $eHeight . '"' : ''; ?> style="height:<?php echo (int) $eHeight; ?>px;"></iframe>
                     </div>
                 <?php endif; ?>
             <?php else :
@@ -2673,7 +2672,8 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
                 $embedUrl = $ec['url'];
             }
         }
-        $eHeight = max(260, min(900, (int) ($bCfg['height'] ?? 420)));
+        $eHeight = max(200, min(3000, (int) ($bCfg['height'] ?? 420)));
+        $hMode   = (($bCfg['height_mode'] ?? 'fixed') === 'auto') ? 'auto' : 'fixed';
         $body    = (string) ($bCfg['body'] ?? '');
         $ctaLbl  = trim((string) ($bCfg['cta_label'] ?? ''));
         $ctaUrl  = esc_url_raw((string) ($bCfg['cta_url'] ?? ''), array('http', 'https'));
@@ -2698,10 +2698,10 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
             <?php endif; ?>
             <?php if ($embedUrl !== '') : ?>
                 <?php if (function_exists('pa_sinova_render_smart_iframe')) : ?>
-                    <?php echo pa_sinova_render_smart_iframe($embedUrl, $title ?: 'Sematan Konten', $eHeight, false); ?>
+                    <?php echo pa_sinova_render_smart_iframe($embedUrl, $title ?: 'Sematan Konten', $eHeight, false, $hMode); ?>
                 <?php else : ?>
                     <div class="pa-sipp-frame-wrap" style="border-radius:10px;overflow:hidden;border:1px solid #d5e6dc;">
-                        <iframe class="pa-sipp-frame" src="<?php echo esc_url($embedUrl); ?>" title="<?php echo esc_attr($title ?: 'Sematan Konten'); ?>" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen style="height:clamp(280px, 55vh, <?php echo (int) $eHeight; ?>px)"></iframe>
+                        <iframe class="pa-sipp-frame" src="<?php echo esc_url($embedUrl); ?>" title="<?php echo esc_attr($title ?: 'Sematan Konten'); ?>" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen<?php echo $hMode === 'auto' ? ' data-pa-iframe-auto="1" data-pa-fallback-h="' . (int) $eHeight . '"' : ''; ?> style="height:<?php echo (int) $eHeight; ?>px;"></iframe>
                     </div>
                 <?php endif; ?>
             <?php endif; ?>
@@ -2886,6 +2886,95 @@ add_filter('the_content', static function ($content) {
     }
     return $content . $html;
 }, 25);
+
+// Pengaman otomatis /laporan-tahunan/ bila isi DB masih memuat placeholder [LENGKAPI...] lama
+add_filter('the_content', static function ($content) {
+    if (is_admin() || !is_page('laporan-tahunan') || !is_main_query() || !in_the_loop()) {
+        return $content;
+    }
+    if (!is_string($content) || stripos($content, '[LENGKAPI') === false || stripos($content, '[pa_sinova_docs') !== false) {
+        return $content;
+    }
+    return pa_ui_safe_shortcode('pa_sinova_docs', '[pa_sinova_docs slug="laporan-tahunan"]');
+}, 8);
+
+// Pengaman otomatis /alamat-dan-kontak/ bila isi DB masih memuat placeholder [LENGKAPI...] lama
+add_filter('the_content', static function ($content) {
+    if (is_admin() || !is_page('alamat-dan-kontak') || !is_main_query() || !in_the_loop()) {
+        return $content;
+    }
+    if (!is_string($content) || stripos($content, '[LENGKAPI') === false) {
+        return $content;
+    }
+    $cfg     = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $address = trim((string) ($cfg['address'] ?? ''));
+    $phone   = trim((string) ($cfg['phone'] ?? ''));
+    $email   = trim((string) ($cfg['email'] ?? ''));
+    if ($address === '' && $phone === '') {
+        return $content;
+    }
+    $satker = function_exists('pa_sinova_satker_name') ? pa_sinova_satker_name() : (get_bloginfo('name') ?: 'Pengadilan Agama');
+    $rows   = '<h2>Identitas &amp; Alamat Kantor</h2><p><strong>' . esc_html($satker) . '</strong></p><ul>';
+    if ($address !== '') {
+        $rows .= '<li><strong>Alamat:</strong> ' . esc_html($address) . '</li>';
+    }
+    if ($phone !== '') {
+        $rows .= '<li><strong>Telepon / WhatsApp:</strong> ' . esc_html($phone) . '</li>';
+    }
+    if ($email !== '') {
+        $rows .= '<li><strong>Email Resmi:</strong> ' . esc_html($email) . '</li>';
+    }
+    $rows .= '</ul>';
+    return $rows;
+}, 8);
+
+// Filter privasi [LENGKAPI...] untuk masyarakat umum & panel pintasan 1-klik khusus Admin/Operator login
+add_filter('the_content', static function ($content) {
+    if (is_admin() || !is_page() || is_front_page() || !is_main_query() || !in_the_loop()) {
+        return $content;
+    }
+    if (!is_string($content) || !function_exists('pa_sinova_transform_content_for_audience')) {
+        return $content;
+    }
+    $post = get_post();
+    return pa_sinova_transform_content_for_audience($content, ($post instanceof WP_Post) ? $post : null);
+}, 14);
+
+// Pintasan kontekstual 1-klik di WP Admin Bar frontend (khusus Admin/Operator login)
+add_action('admin_bar_menu', static function ($wp_admin_bar) {
+    if (is_admin() || !function_exists('pa_sinova_current_user_can_manage_portal')) {
+        return;
+    }
+    if (is_front_page()) {
+        if (!pa_sinova_current_user_can_manage_portal()) {
+            return;
+        }
+        $wp_admin_bar->add_node(array(
+            'id'    => 'pa-sinova-context-bar',
+            'title' => '⚡ Kelola Beranda SINOVA',
+            'href'  => admin_url('admin.php?page=pa-sinova-starter&tab=homepage'),
+        ));
+        return;
+    }
+    if (!is_page()) {
+        return;
+    }
+    $post = get_post();
+    if (!$post instanceof WP_Post || !pa_sinova_current_user_can_manage_portal((int) $post->ID)) {
+        return;
+    }
+    if (!function_exists('pa_sinova_resolve_page_admin_shortcuts')) {
+        return;
+    }
+    $sc = pa_sinova_resolve_page_admin_shortcuts($post);
+    if (!empty($sc['primary']['url']) && !empty($sc['primary']['label'])) {
+        $wp_admin_bar->add_node(array(
+            'id'    => 'pa-sinova-context-bar',
+            'title' => '⚡ ' . (string) $sc['primary']['label'],
+            'href'  => (string) $sc['primary']['url'],
+        ));
+    }
+}, 86);
 
 // Pengaman tampilan publik halaman /direktori-putusan/ bila isi DB masih memuat placeholder [LENGKAPI...] lama
 add_filter('the_content', static function ($content) {
@@ -5244,6 +5333,25 @@ body.pa-sinova-classic-shell #ast-hf-mobile-menu .sub-menu .ast-menu-toggle {
     color: #ffffff !important;
 }
 .pa-mobile-quick-search svg { color: #E5C158; flex-shrink: 0; }
+.pa-shell-nav-row > .pa-mobile-quick-search-wrap {
+    display: none !important;
+}
+@media (max-width: 960px) {
+    .pa-shell-nav-row.is-menu-open > .pa-mobile-quick-search-wrap,
+    .pa-shell-nav-row:has(> .pa-shell-menu.is-open) > .pa-mobile-quick-search-wrap {
+        display: block !important;
+        margin: 6px 0 2px !important;
+    }
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-nav-row > .pa-mobile-quick-search-wrap .pa-mobile-quick-search {
+        background: #f0f7f4 !important;
+        background-color: #f0f7f4 !important;
+        border-color: #cbe2d7;
+        color: #043927 !important;
+    }
+    html:not([data-pa-theme="dark"]) body.pa-nav-style-clean_flat .pa-shell-nav-row > .pa-mobile-quick-search-wrap .pa-mobile-quick-search svg {
+        color: #056e4f;
+    }
+}
 
 /* Mega Menu Formal & Sub-Menu Bertingkat Responsif (Collapsible on Hover/Focus/Click) */
 .pa-mega-panel {
@@ -7034,6 +7142,9 @@ body.pa-custom-colors .pa-registry {
 .pa-ledger__arrow { flex: 0 0 auto; font-size: 1rem; color: #123d30; transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
 .pa-ledger__row:hover .pa-ledger__arrow,
 .pa-ledger__row:focus-visible .pa-ledger__arrow { transform: translateX(4px); color: #056e4f; }
+@media (min-width: 721px) {
+    .pa-ledger__row:last-child:nth-child(odd) { grid-column: 1 / -1; border-right: 0; }
+}
 @media (max-width: 720px) {
     .pa-ledger__head { padding: 18px 16px; }
     .pa-ledger__grid { grid-template-columns: 1fr; }
@@ -7186,6 +7297,46 @@ body.pa-custom-colors .pa-registry {
 .pa-hg-narrow .pa-welcome-grid,
 .pa-hg-medium .pa-welcome-grid { grid-template-columns: 1fr; }
 .pa-services-grid-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 961px) {
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="1"] {
+        grid-template-columns: minmax(0, 540px);
+        justify-content: center;
+    }
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="2"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="3"],
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="6"],
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="9"] {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="5"] {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="5"] > .pa-service-card {
+        grid-column: span 2;
+    }
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="5"] > .pa-service-card:nth-child(4) {
+        grid-column: 2 / span 2;
+    }
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="7"],
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="10"],
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="11"] {
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="7"] > .pa-service-card,
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="10"] > .pa-service-card,
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="11"] > .pa-service-card {
+        grid-column: span 2;
+    }
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="7"] > .pa-service-card:nth-child(5),
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="11"] > .pa-service-card:nth-child(9) {
+        grid-column: 2 / span 2;
+    }
+    .pa-section-block:not(.pa-svc-style-dock_strip):not(.pa-svc-style-editorial_list) .pa-services-grid.pa-services-grid-8[data-svc-count="10"] > .pa-service-card:nth-child(9) {
+        grid-column: 3 / span 2;
+    }
+}
 @media (max-width: 960px) {
     .pa-home-grid-12 { grid-template-columns: 1fr; gap: 18px; }
     .pa-hg-slot { grid-column: 1 / -1 !important; grid-row: auto !important; }
@@ -8552,10 +8703,16 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
     #pa-btn-top[data-pa-tip]::after,
     .pa-news-all[data-pa-tip]::after { left: auto; right: 0; transform: translate(0, 4px); }
     #pa-a11y-dock button:first-child[data-pa-tip]::after,
-    .pa-services-grid > [data-pa-tip]:nth-child(4n+1)::after,
+    .pa-services-grid:not([data-svc-count="3"]):not([data-svc-count="6"]):not([data-svc-count="9"]) > [data-pa-tip]:nth-child(4n+1)::after,
+    .pa-services-grid[data-svc-count="3"] > [data-pa-tip]:nth-child(3n+1)::after,
+    .pa-services-grid[data-svc-count="6"] > [data-pa-tip]:nth-child(3n+1)::after,
+    .pa-services-grid[data-svc-count="9"] > [data-pa-tip]:nth-child(3n+1)::after,
     .pa-shortcut-grid > [data-pa-tip]:nth-child(3n+1)::after,
     .pa-hero-banner.is-split .pa-hero-actions > [data-pa-tip]:first-child::after { left: 0; transform: translate(0, 4px); }
-    .pa-services-grid > [data-pa-tip]:nth-child(4n)::after,
+    .pa-services-grid:not([data-svc-count="3"]):not([data-svc-count="6"]):not([data-svc-count="9"]) > [data-pa-tip]:nth-child(4n)::after,
+    .pa-services-grid[data-svc-count="3"] > [data-pa-tip]:nth-child(3n)::after,
+    .pa-services-grid[data-svc-count="6"] > [data-pa-tip]:nth-child(3n)::after,
+    .pa-services-grid[data-svc-count="9"] > [data-pa-tip]:nth-child(3n)::after,
     .pa-shortcut-grid > [data-pa-tip]:nth-child(3n)::after { left: auto; right: 0; transform: translate(0, 4px); }
     [data-pa-tip]:hover::after,
     [data-pa-tip]:focus-visible::after {
@@ -8573,14 +8730,26 @@ html[data-pa-theme="dark"] .pa-dirput-scope { color: #cbd5e1; }
     .pa-news-all[data-pa-tip]:focus-visible::after,
     #pa-a11y-dock button:first-child[data-pa-tip]:hover::after,
     #pa-a11y-dock button:first-child[data-pa-tip]:focus-visible::after,
-    .pa-services-grid > [data-pa-tip]:nth-child(4n+1):hover::after,
-    .pa-services-grid > [data-pa-tip]:nth-child(4n+1):focus-visible::after,
+    .pa-services-grid:not([data-svc-count="3"]):not([data-svc-count="6"]):not([data-svc-count="9"]) > [data-pa-tip]:nth-child(4n+1):hover::after,
+    .pa-services-grid:not([data-svc-count="3"]):not([data-svc-count="6"]):not([data-svc-count="9"]) > [data-pa-tip]:nth-child(4n+1):focus-visible::after,
+    .pa-services-grid[data-svc-count="3"] > [data-pa-tip]:nth-child(3n+1):hover::after,
+    .pa-services-grid[data-svc-count="3"] > [data-pa-tip]:nth-child(3n+1):focus-visible::after,
+    .pa-services-grid[data-svc-count="6"] > [data-pa-tip]:nth-child(3n+1):hover::after,
+    .pa-services-grid[data-svc-count="6"] > [data-pa-tip]:nth-child(3n+1):focus-visible::after,
+    .pa-services-grid[data-svc-count="9"] > [data-pa-tip]:nth-child(3n+1):hover::after,
+    .pa-services-grid[data-svc-count="9"] > [data-pa-tip]:nth-child(3n+1):focus-visible::after,
     .pa-shortcut-grid > [data-pa-tip]:nth-child(3n+1):hover::after,
     .pa-shortcut-grid > [data-pa-tip]:nth-child(3n+1):focus-visible::after,
     .pa-hero-banner.is-split .pa-hero-actions > [data-pa-tip]:first-child:hover::after,
     .pa-hero-banner.is-split .pa-hero-actions > [data-pa-tip]:first-child:focus-visible::after,
-    .pa-services-grid > [data-pa-tip]:nth-child(4n):hover::after,
-    .pa-services-grid > [data-pa-tip]:nth-child(4n):focus-visible::after,
+    .pa-services-grid:not([data-svc-count="3"]):not([data-svc-count="6"]):not([data-svc-count="9"]) > [data-pa-tip]:nth-child(4n):hover::after,
+    .pa-services-grid:not([data-svc-count="3"]):not([data-svc-count="6"]):not([data-svc-count="9"]) > [data-pa-tip]:nth-child(4n):focus-visible::after,
+    .pa-services-grid[data-svc-count="3"] > [data-pa-tip]:nth-child(3n):hover::after,
+    .pa-services-grid[data-svc-count="3"] > [data-pa-tip]:nth-child(3n):focus-visible::after,
+    .pa-services-grid[data-svc-count="6"] > [data-pa-tip]:nth-child(3n):hover::after,
+    .pa-services-grid[data-svc-count="6"] > [data-pa-tip]:nth-child(3n):focus-visible::after,
+    .pa-services-grid[data-svc-count="9"] > [data-pa-tip]:nth-child(3n):hover::after,
+    .pa-services-grid[data-svc-count="9"] > [data-pa-tip]:nth-child(3n):focus-visible::after,
     .pa-shortcut-grid > [data-pa-tip]:nth-child(3n):hover::after,
     .pa-shortcut-grid > [data-pa-tip]:nth-child(3n):focus-visible::after {
         transform: translate(0, 0);
@@ -11576,6 +11745,191 @@ html[data-pa-theme="dark"] .pa-aco-stop-btn { background: #122018; border-color:
     display: block;
 }
 
+/* Pintasan Pengelola SINOVA (Hanya tampil saat Admin/Operator login) & Kartu Pemutakhiran PPID Publik */
+.pa-fe-admin-shortcut,
+.pa-fe-admin-empty-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    margin: 0 0 18px;
+    padding: 13px 16px;
+    border-radius: 12px;
+    background: #fffbeb;
+    border: 1px solid #f59e0b;
+    border-left: 5px solid #d97706;
+    color: #78350f;
+    font-size: 13px;
+    line-height: 1.45;
+}
+.pa-fe-admin-sc-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 210px;
+}
+.pa-fe-admin-sc-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #b45309;
+}
+.pa-fe-admin-sc-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 800;
+    color: #451a03;
+}
+.pa-fe-admin-sc-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fef3c7;
+    border: 1px solid #d97706;
+    color: #92400e;
+    font-size: 11px;
+    font-weight: 800;
+}
+.pa-fe-admin-sc-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.pa-fe-admin-sc-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 7px 13px;
+    border-radius: 8px;
+    border: 1px solid #d97706;
+    background: #ffffff;
+    color: #92400e !important;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    line-height: 1.25;
+}
+.pa-fe-admin-sc-btn:hover,
+.pa-fe-admin-sc-btn:focus-visible {
+    background: #fef3c7;
+}
+.pa-fe-admin-sc-btn.is-primary {
+    background: #056e4f;
+    border-color: #04593f;
+    color: #ffffff !important;
+}
+.pa-fe-admin-sc-btn.is-primary:hover,
+.pa-fe-admin-sc-btn.is-primary:focus-visible {
+    background: #043927;
+}
+.pa-admin-lengkapi-tag {
+    display: inline-block;
+    padding: 4px 10px;
+    margin: 2px 0;
+    border-radius: 8px;
+    background: #fef3c7;
+    border: 1px dashed #d97706;
+    color: #78350f;
+    font-size: 13px;
+}
+.pa-admin-lengkapi-badge {
+    display: inline-block;
+    margin-right: 5px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: #d97706;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 800;
+}
+.pa-public-update-card {
+    margin: 12px 0 18px;
+    padding: 22px 24px;
+    border-radius: 14px;
+    background: #f4faf7;
+    border: 1px solid #c5dfd2;
+    border-left: 5px solid #056e4f;
+    color: #1e293b;
+}
+.pa-public-update-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #dcfce7;
+    color: #065f46;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    margin-bottom: 8px;
+}
+.pa-public-update-title {
+    margin: 0 0 8px !important;
+    font-size: 18px !important;
+    font-weight: 800;
+    color: #043927 !important;
+}
+.pa-public-update-desc {
+    margin: 0 0 14px;
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: #334155;
+}
+.pa-public-update-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.pa-public-update-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 15px;
+    border-radius: 9px;
+    border: 1px solid #056e4f;
+    background: #ffffff;
+    color: #056e4f !important;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none !important;
+}
+.pa-public-update-btn.is-primary {
+    background: #056e4f;
+    color: #ffffff !important;
+}
+.pa-public-update-btn:hover,
+.pa-public-update-btn:focus-visible {
+    opacity: 0.92;
+}
+html[data-pa-theme="dark"] .pa-fe-admin-shortcut,
+html[data-pa-theme="dark"] .pa-fe-admin-empty-hint,
+html[data-pa-theme="dark"] .pa-admin-lengkapi-tag {
+    background: #2b2109;
+    border-color: #d97706;
+    color: #fde68a;
+}
+html[data-pa-theme="dark"] .pa-fe-admin-sc-kicker { color: #fbbf24; }
+html[data-pa-theme="dark"] .pa-fe-admin-sc-title { color: #fef3c7; }
+html[data-pa-theme="dark"] .pa-fe-admin-sc-btn { background: #14241c; border-color: #d97706; color: #fde68a !important; }
+html[data-pa-theme="dark"] .pa-fe-admin-sc-btn.is-primary { background: #056e4f; border-color: #E5C158; color: #ffffff !important; }
+html[data-pa-theme="dark"] .pa-public-update-card { background: #14241c; border-color: #2c4637; border-left-color: #E5C158; color: #e2e8f0; }
+html[data-pa-theme="dark"] .pa-public-update-badge { background: #1f3a2d; color: #a7f3d0; }
+html[data-pa-theme="dark"] .pa-public-update-title { color: #f0fdf4 !important; }
+html[data-pa-theme="dark"] .pa-public-update-desc { color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-public-update-btn { background: #182a20; border-color: #E5C158; color: #E5C158 !important; }
+html[data-pa-theme="dark"] .pa-public-update-btn.is-primary { background: #056e4f; border-color: #056e4f; color: #ffffff !important; }
+html[data-pa-contrast="high"] .pa-fe-admin-shortcut,
+html[data-pa-contrast="high"] .pa-public-update-card { border-width: 2px; }
+@media print {
+    .pa-fe-admin-shortcut,
+    .pa-fe-admin-empty-hint { display: none !important; }
+}
+
 /* Blok Pro KangDevlp Builder Frontend (Tabs, Counter, Timeline, Alert, Gallery) */
 .pa-kd-tabs-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; border-bottom: 1px solid #d5e6dc; padding-bottom: 8px; }
 .pa-kd-tab-btn { padding: 7px 14px !important; border-radius: 9px; border: 1px solid #d5e6dc; background: #f8fafc; color: #0f172a; font-size: 13px; font-weight: 700; cursor: pointer; }
@@ -12033,6 +12387,25 @@ html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.curr
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
+}
+@media (min-width: 1025px) {
+    .pa-scc-grid[data-svc-count="1"] { grid-template-columns: minmax(0, 540px); justify-content: center; }
+    .pa-scc-grid[data-svc-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pa-scc-grid[data-svc-count="3"],
+    .pa-scc-grid[data-svc-count="6"],
+    .pa-scc-grid[data-svc-count="9"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .pa-scc-grid[data-svc-count="5"] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .pa-scc-grid[data-svc-count="5"] > .pa-scc-card { grid-column: span 2; }
+    .pa-scc-grid[data-svc-count="5"] > .pa-scc-card:nth-child(4) { grid-column: 2 / span 2; }
+    .pa-scc-grid[data-svc-count="7"],
+    .pa-scc-grid[data-svc-count="10"],
+    .pa-scc-grid[data-svc-count="11"] { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+    .pa-scc-grid[data-svc-count="7"] > .pa-scc-card,
+    .pa-scc-grid[data-svc-count="10"] > .pa-scc-card,
+    .pa-scc-grid[data-svc-count="11"] > .pa-scc-card { grid-column: span 2; }
+    .pa-scc-grid[data-svc-count="7"] > .pa-scc-card:nth-child(5),
+    .pa-scc-grid[data-svc-count="11"] > .pa-scc-card:nth-child(9) { grid-column: 2 / span 2; }
+    .pa-scc-grid[data-svc-count="10"] > .pa-scc-card:nth-child(9) { grid-column: 3 / span 2; }
 }
 @media (max-width: 1024px) { .pa-scc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 580px) { .pa-scc-grid { grid-template-columns: 1fr; gap: 10px; } }
@@ -14053,6 +14426,105 @@ if ($rvKeyOpt !== '') :
         });
     });
 
+    safeInit(function initPaAutoIframes(){
+        var frames = Array.prototype.slice.call(document.querySelectorAll('iframe[data-pa-iframe-auto="1"]'));
+        if(!frames.length) return;
+        function applyH(fr, val){
+            var h = Math.ceil(Number(val) || 0);
+            if(h < 180 || h > 4000) return;
+            if(Math.abs((fr.offsetHeight || 0) - h) > 2){
+                fr.style.height = h + 'px';
+            }
+        }
+        function measureSameOrigin(fr){
+            try{
+                var doc = fr.contentDocument || (fr.contentWindow && fr.contentWindow.document);
+                if(!doc || !doc.documentElement || !doc.body) return false;
+                doc.documentElement.style.overflowY = 'hidden';
+                doc.body.style.overflowY = 'hidden';
+                var h = Math.max(
+                    doc.body.scrollHeight || 0,
+                    doc.body.offsetHeight || 0,
+                    doc.documentElement.offsetHeight || 0
+                );
+                if(h > 0) applyH(fr, h);
+                return doc;
+            }catch(e){
+                return false;
+            }
+        }
+        function bindFrame(fr){
+            var doc = measureSameOrigin(fr);
+            if(doc){
+                if(fr._paRo){
+                    try{ fr._paRo.disconnect(); }catch(_){}
+                    fr._paRo = null;
+                }
+                if('ResizeObserver' in window){
+                    try{
+                        var ro = new ResizeObserver(function(){ measureSameOrigin(fr); });
+                        ro.observe(doc.body);
+                        ro.observe(doc.documentElement);
+                        fr._paRo = ro;
+                    }catch(_){}
+                }
+                return true;
+            }
+            try{
+                var orig = new URL(fr.getAttribute('src') || '', window.location.href).origin;
+                if(orig && orig !== 'null' && fr.contentWindow){
+                    fr.contentWindow.postMessage({ type: 'pa-sinova-request-height' }, orig);
+                }
+            }catch(_){}
+            return false;
+        }
+        window.addEventListener('message', function(e){
+            if(!e || !e.source) return;
+            var target = null;
+            for(var i = 0; i < frames.length; i++){
+                if(frames[i].contentWindow === e.source){
+                    target = frames[i];
+                    break;
+                }
+            }
+            if(!target) return;
+            var data = e.data;
+            var h = 0;
+            if(typeof data === 'string'){
+                if(data.indexOf('[iFrameSizer]') === 0){
+                    var ms = data.match(/^\[iFrameSizer\][^:]*:(\d+)/);
+                    if(ms) h = Number(ms[1]) || 0;
+                } else if(data.charAt(0) === '{'){
+                    try{ data = JSON.parse(data); }catch(_){ return; }
+                } else {
+                    return;
+                }
+            }
+            if(!h && data && typeof data === 'object'){
+                if(data.type === 'MEASURE' && data.details && Number(data.details.height) > 0){
+                    h = Number(data.details.height);
+                } else if(data.message === 'height' && Number(data.value) > 0){
+                    h = Number(data.value);
+                } else if(
+                    data.type === 'pa-sinova-iframe-resize'
+                    || data.type === 'pa-iframe-height'
+                    || data.type === 'iframe-resize'
+                    || data.type === 'setHeight'
+                    || data.type === 'resize'
+                    || data.type === 'embed-size'
+                    || (!data.type && (data.paSinova || data.iframeHeight))
+                ){
+                    h = Number(data.height || data.iframeHeight || 0);
+                }
+            }
+            if(h > 0) applyH(target, h);
+        });
+        frames.forEach(function(fr){
+            fr.addEventListener('load', function(){ bindFrame(fr); });
+            bindFrame(fr);
+        });
+    });
+
     var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var rafLock = false;
     var heroHeight = heroEl ? Math.max(360, heroEl.offsetHeight + 180) : 0;
@@ -14152,6 +14624,7 @@ if ($rvKeyOpt !== '') :
     if(menuToggle && menuList){
         menuToggle.addEventListener('click', function(){
             var open = menuList.classList.toggle('is-open');
+            if(menuList.parentNode){ menuList.parentNode.classList.toggle('is-menu-open', open); }
             menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         });
     }
@@ -14310,7 +14783,7 @@ if ($rvKeyOpt !== '') :
         var nodes = Array.prototype.slice.call(container.querySelectorAll('h1, h2, h3, p, li'));
         var queue = [], startIdx = 0;
         nodes.forEach(function(nd){
-            if(nd.closest('nav, .pa-breadcrumb, #pa-tts-bar, #pa-a11y-dock, #pa-a11y-wrap')) return;
+            if(nd.closest('nav, .pa-breadcrumb, .pa-fe-admin-shortcut, #pa-tts-bar, #pa-a11y-dock, #pa-a11y-wrap')) return;
             var t = (nd.innerText || nd.textContent || '').replace(/\s+/g, ' ').trim();
             if(t.length < 4) return;
             if(startEl && (nd === startEl || nd.contains(startEl))) startIdx = queue.length;

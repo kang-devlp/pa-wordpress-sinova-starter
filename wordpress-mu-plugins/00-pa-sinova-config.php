@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.3.2
+ * Version: 3.3.3
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.2');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261223-1');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.3');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261224-1');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -1313,12 +1313,19 @@ function pa_sinova_convert_https_iframes_to_shortcode(string $raw): string {
                 $ifTitle = preg_match('/\btitle\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $attrsRaw, $mT)
                     ? (string) ($mT[1] ?: $mT[2])
                     : 'Sematan Konten';
+                $isAuto  = (bool) preg_match('/\bheight\s*=\s*["\']?auto\b|\bdata-pa-iframe-auto\s*=\s*["\']?1\b|\bdata-height-mode\s*=\s*["\']?auto\b/i', $attrsRaw);
                 $height  = preg_match('/\bheight\s*=\s*(?:"?(\d{2,4})"?)/i', $attrsRaw, $mH)
-                    ? max(220, min(1000, (int) $mH[1]))
-                    : 440;
+                    ? max(200, min(3000, (int) $mH[1]))
+                    : ($isAuto ? 560 : 440);
                 $safeUrl   = str_replace(array('[', ']'), array('&#91;', '&#93;'), esc_attr($embed['url']));
                 $safeTitle = str_replace(array('[', ']'), array('&#91;', '&#93;'), esc_attr($ifTitle));
-                return sprintf('[pa_iframe url="%s" title="%s" height="%d"]', $safeUrl, $safeTitle, $height);
+                return sprintf(
+                    '[pa_iframe url="%s" title="%s" height="%d"%s]',
+                    $safeUrl,
+                    $safeTitle,
+                    $height,
+                    $isAuto ? ' height_mode="auto"' : ''
+                );
             }
         }
         return $mIf[0];
@@ -1841,17 +1848,26 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
  * Render Smart Iframe: menampilkan iframe normal bila diizinkan, atau Kartu Portal Elegan (+ widget Dirput untuk putusan3)
  * bila server tujuan memasang X-Frame-Options: SAMEORIGIN/DENY agar tidak pernah muncul kotak error "This content is blocked".
  */
-function pa_sinova_render_smart_iframe(string $rawUrl, string $title = 'Konten Sematan', int $height = 480, bool $withTopLink = true): string {
+function pa_sinova_render_smart_iframe(string $rawUrl, string $title = 'Konten Sematan', int $height = 480, bool $withTopLink = true, string $heightMode = 'fixed'): string {
     $embed = pa_sinova_sanitize_https_embed_url($rawUrl);
     if ($embed['url'] === '') {
         return '';
     }
     $title  = sanitize_text_field(html_entity_decode($title, ENT_QUOTES, 'UTF-8')) ?: 'Konten Sematan';
     $url    = $embed['url'];
-    $height = max(220, min(1400, $height));
+    $height = max(200, min(3000, $height));
+    $isAuto = (strtolower(trim($heightMode)) === 'auto');
     if ($embed['origin'] === 'https://drive.google.com' && preg_match('#^/file/d/([a-zA-Z0-9_-]+)(?:/|$)#', (string) wp_parse_url($url, PHP_URL_PATH), $file)) {
         $query = wp_parse_url($url, PHP_URL_QUERY);
         $url = 'https://drive.google.com/file/d/' . $file[1] . '/preview' . ($query ? '?' . $query : '');
+    }
+
+    $initHeight = $height;
+    if ($isAuto && $initHeight < 620) {
+        $hostLower = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+        if (in_array($hostLower, array('instagram.com', 'www.instagram.com', 'instagr.am'), true)) {
+            $initHeight = 620;
+        }
     }
 
     $targetCheck = pa_sinova_check_iframe_blocked_by_target($url);
@@ -1876,15 +1892,21 @@ function pa_sinova_render_smart_iframe(string $rawUrl, string $title = 'Konten S
     $link = $withTopLink
         ? '<p class="pa-iframe-link" style="margin:0 0 8px;display:flex;justify-content:flex-end;"><a href="' . esc_url($embed['url']) . '" target="_blank" rel="noopener noreferrer" style="font-size:12.5px;font-weight:700;">Buka ' . esc_html($title) . ' di tab baru ↗</a></p>'
         : '';
+    $autoAttrs  = $isAuto ? 'data-pa-iframe-auto="1" data-pa-fallback-h="' . (int) $initHeight . '" ' : '';
+    $frameStyle = 'width:100%;height:' . (int) $initHeight . 'px;border:0;display:block;' . ($isAuto ? 'transition:height .2s ease;' : '');
     return '<div class="pa-iframe-content" style="border-radius:12px;overflow:hidden;border:1px solid #d5e6dc;background:#fff;">'
         . ($link !== '' ? '<div style="padding:8px 12px 0;background:#f8fbf9;">' . $link . '</div>' : '')
-        . '<iframe data-pa-iframe="1" src="' . esc_url($url) . '" title="' . esc_attr($title) . '" loading="lazy" '
-        . 'referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen style="width:100%;height:' . $height . 'px;border:0;display:block;"></iframe></div>';
+        . '<iframe data-pa-iframe="1" ' . $autoAttrs . 'src="' . esc_url($url) . '" title="' . esc_attr($title) . '" loading="lazy" '
+        . 'referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen style="' . $frameStyle . '"></iframe></div>';
 }
 
 add_shortcode('pa_iframe', static function ($atts): string {
-    $attrs = shortcode_atts(array('url' => '', 'title' => 'Konten sematan', 'height' => 480), $atts, 'pa_iframe');
-    return pa_sinova_render_smart_iframe((string) $attrs['url'], (string) $attrs['title'], (int) $attrs['height'], true);
+    $attrs = shortcode_atts(array('url' => '', 'title' => 'Konten sematan', 'height' => '480', 'height_mode' => 'fixed'), $atts, 'pa_iframe');
+    $hRaw  = strtolower(trim((string) $attrs['height']));
+    $mRaw  = strtolower(trim((string) $attrs['height_mode']));
+    $mode  = ($hRaw === 'auto' || $mRaw === 'auto') ? 'auto' : 'fixed';
+    $hPx   = is_numeric($attrs['height']) ? (int) $attrs['height'] : 560;
+    return pa_sinova_render_smart_iframe((string) $attrs['url'], (string) $attrs['title'], $hPx, true, $mode);
 });
 
 /**
@@ -2622,7 +2644,7 @@ function pa_sinova_user_allowed_module_slugs(): array {
         $slugs = array_merge($slugs, array('biaya-perkara', 'sisa-panjar', 'biaya-prodeo', 'hak-kepaniteraan', 'akses-informasi', 'rekap-pengaduan', 'zona-integritas'));
     }
     if (current_user_can('pa_manage_kesekretariatan')) {
-        $slugs = array_merge($slugs, array('lra', 'pnbp', 'neraca', 'calk', 'dipa', 'aset', 'pbj', 'lkjip', 'iku', 'pk', 'rkt', 'rencana-aksi', 'renstra', 'mou', 'lhkpn', 'lhkasn', 'survei-pelayanan', 'zona-integritas'));
+        $slugs = array_merge($slugs, array('lra', 'pnbp', 'neraca', 'calk', 'dipa', 'aset', 'pbj', 'laporan-tahunan', 'lkjip', 'iku', 'pk', 'rkt', 'rencana-aksi', 'renstra', 'mou', 'lhkpn', 'lhkasn', 'survei-pelayanan', 'zona-integritas'));
     }
     if (current_user_can('pa_manage_humas')) {
         $slugs = array_merge($slugs, array('survei-pelayanan', 'mou'));
@@ -2724,6 +2746,221 @@ function pa_sinova_frontend_admin_tip(string $hintText, string $adminTab = ''): 
     return '<span class="pa-fe-admin-tip" tabindex="0" aria-label="Petunjuk Pengaturan Admin">i<span class="pa-fe-admin-pop" role="tooltip">'
         . esc_html($clean) . $linkHtml
         . '</span></span>';
+}
+
+/**
+ * Cek apakah pengguna saat ini login dan berhak melihat pintasan pengelola di frontend.
+ */
+function pa_sinova_current_user_can_manage_portal(int $postId = 0): bool {
+    if (!function_exists('is_user_logged_in') || !is_user_logged_in() || !function_exists('current_user_can')) {
+        return false;
+    }
+    if (current_user_can('pa_access_sinova_hub') || current_user_can('manage_options')) {
+        return true;
+    }
+    if ($postId > 0 && current_user_can('edit_post', $postId)) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Memetakan laman WordPress ke tombol pintasan pengisian WP Admin yang tepat.
+ */
+function pa_sinova_resolve_page_admin_shortcuts(WP_Post $post, bool $assumeAllCaps = false): array {
+    $postId       = (int) ($post->ID ?? 0);
+    $slug         = sanitize_key((string) ($post->post_name ?? ''));
+    $rawContent   = (string) ($post->post_content ?? '');
+    $hasLengkapi  = (stripos($rawContent, '[LENGKAPI') !== false);
+    $catalog      = function_exists('pa_sinova_module_catalog') ? pa_sinova_module_catalog() : array();
+    $canHub       = $assumeAllCaps || !function_exists('current_user_can') || current_user_can('pa_access_sinova_hub') || current_user_can('manage_options');
+    $canEditPost  = ($postId > 0) && ($assumeAllCaps || !function_exists('current_user_can') || current_user_can('edit_post', $postId));
+    $hubBase      = function_exists('admin_url') ? admin_url('admin.php?page=pa-sinova-starter') : 'wp-admin/admin.php?page=pa-sinova-starter';
+    $editUrl      = ($postId > 0 && function_exists('admin_url')) ? admin_url('post.php?post=' . $postId . '&action=edit') : '';
+    $builderUrl   = ($postId > 0 && function_exists('pa_kd_builder_url')) ? pa_kd_builder_url($postId) : '';
+
+    $contextLabel = 'Konten Laman Resmi';
+    $primary      = $editUrl !== ''
+        ? array('label' => 'Edit Konten Laman', 'url' => $editUrl)
+        : array('label' => 'Buka SINOVA Hub', 'url' => $hubBase);
+    $secondary    = array();
+
+    $modSlug = '';
+    if (preg_match('/\[pa_sinova_docs\b[^\]]*\b(?:slug|module)\s*=\s*["\']?([a-z0-9-]+)["\']?/i', $rawContent, $mm)) {
+        $modSlug = sanitize_key((string) $mm[1]);
+    } elseif ($slug !== '' && isset($catalog[$slug])) {
+        $modSlug = $slug;
+    }
+
+    if ($canHub && $modSlug !== '' && isset($catalog[$modSlug])) {
+        $modTitle     = (string) ($catalog[$modSlug]['title'] ?? strtoupper($modSlug));
+        $contextLabel = 'Modul Dokumen · ' . $modTitle;
+        if ($modSlug === 'survei-pelayanan') {
+            $primary = array(
+                'label' => 'Input Indeks Survei (SKM/SPAK/SPKP)',
+                'url'   => $hubBase . '&tab=survey',
+            );
+            $secondary[] = array(
+                'label' => '+ Unggah Laporan Survei',
+                'url'   => $hubBase . '&tab=upload&doc_slug=survei-pelayanan',
+            );
+        } else {
+            $primary = array(
+                'label' => '+ Unggah / Kelola Dokumen',
+                'url'   => $hubBase . '&tab=upload&doc_slug=' . rawurlencode($modSlug),
+            );
+            $secondary[] = array(
+                'label' => '⇄ Impor Tautan Halaman Lama',
+                'url'   => $hubBase . '&tab=migration',
+            );
+        }
+    } elseif ($canHub && (stripos($rawContent, '[pa_struktur_organisasi') !== false || $slug === 'struktur-organisasi')) {
+        $contextLabel = 'Struktur Organisasi';
+        $primary      = array(
+            'label' => 'Kelola Bagan & Sinkron SIMTEPA',
+            'url'   => $hubBase . '&tab=struktur',
+        );
+    } elseif ($canHub && (stripos($rawContent, '[pa_pegawai_grid') !== false || stripos($rawContent, '[pa_statistik_pegawai') !== false || in_array($slug, array('profil-pegawai', 'statistik-pegawai'), true))) {
+        $contextLabel = 'Data Pegawai & SDM';
+        $primary      = array(
+            'label' => 'Kelola Data Pegawai',
+            'url'   => $hubBase . '&tab=data&rec_type=pegawai',
+        );
+        $secondary[]  = array(
+            'label' => 'Sinkron SIMTEPA',
+            'url'   => $hubBase . '&tab=settings',
+        );
+    } elseif ($canHub && (stripos($rawContent, '[pa_jadwal_sidang') !== false || $slug === 'agenda-jadwal-persidangan')) {
+        $contextLabel = 'Jadwal Persidangan';
+        $primary      = array(
+            'label' => 'Kelola Jadwal Sidang',
+            'url'   => $hubBase . '&tab=data&rec_type=jadwal',
+        );
+    } elseif ($canHub && (stripos($rawContent, '[pa_statistik_perkara') !== false || $slug === 'statistik-perkara')) {
+        $contextLabel = 'Statistik Perkara';
+        $primary      = array(
+            'label' => 'Kelola Statistik Perkara',
+            'url'   => $hubBase . '&tab=data&rec_type=statistik',
+        );
+    } elseif ($canHub && (stripos($rawContent, '[pa_panggilan_ghaib') !== false || stripos($rawContent, '[pa_panggilan_relaas') !== false || $slug === 'panggilan-ghaib')) {
+        $contextLabel = 'Panggilan Ghaib / Relaas';
+        $primary      = array(
+            'label' => 'Kelola Panggilan Ghaib / Relaas',
+            'url'   => $hubBase . '&tab=data&rec_type=ghaib',
+        );
+    } elseif ($canHub && (stripos($rawContent, '[pa_yurisdiksi_grid') !== false || $slug === 'wilayah-yurisdiksi')) {
+        $contextLabel = 'Wilayah Yurisdiksi';
+        $primary      = array(
+            'label' => 'Kelola Data Wilayah Yurisdiksi',
+            'url'   => $hubBase . '&tab=data&rec_type=yurisdiksi',
+        );
+    } elseif ($canHub && in_array($slug, array('direktori-putusan', 'alamat-dan-kontak', 'layanan-pengaduan'), true)) {
+        $contextLabel = 'Identitas & Tautan Resmi Satker';
+        $primary      = array(
+            'label' => 'Pengaturan Identitas & Tautan Satker',
+            'url'   => $hubBase . '&tab=settings',
+        );
+    }
+
+    if ($canEditPost) {
+        if ($editUrl !== '' && $primary['url'] !== $editUrl) {
+            $secondary[] = array('label' => 'Edit Laman', 'url' => $editUrl);
+        }
+        if ($builderUrl !== '' && $primary['url'] !== $builderUrl) {
+            $secondary[] = array('label' => 'Visual Builder', 'url' => $builderUrl);
+        }
+    }
+
+    $dedupSec = array();
+    $seenUrls = array($primary['url'] => true);
+    foreach ($secondary as $secItem) {
+        $su = (string) ($secItem['url'] ?? '');
+        if ($su !== '' && !isset($seenUrls[$su])) {
+            $seenUrls[$su] = true;
+            $dedupSec[]    = $secItem;
+        }
+    }
+
+    return array(
+        'context_label' => $contextLabel,
+        'has_lengkapi'  => $hasLengkapi,
+        'primary'       => $primary,
+        'secondary'     => $dedupSec,
+    );
+}
+
+/**
+ * Kartu pemberitahuan resmi PPID bagi pengunjung umum saat dokumen/konten masih dalam pemutakhiran.
+ */
+function pa_sinova_render_public_ppid_notice(string $topicTitle = ''): string {
+    $satker     = function_exists('pa_sinova_satker_name') ? pa_sinova_satker_name() : (function_exists('get_bloginfo') ? (get_bloginfo('name') ?: 'Pengadilan Agama') : 'Pengadilan Agama');
+    $cleanTopic = trim(wp_strip_all_tags($topicTitle));
+    $aduanUrl   = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('layanan-pengaduan') : home_url('/layanan-pengaduan/');
+    $kontakUrl  = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('alamat-dan-kontak') : home_url('/alamat-dan-kontak/');
+    $bodyText   = $cleanTopic !== ''
+        ? sprintf('Dokumen/informasi mengenai %s sedang dalam proses pemutakhiran berkala oleh PPID %s. Untuk permohonan informasi publik secara langsung, silakan hubungi Meja Informasi / PTSP.', $cleanTopic, $satker)
+        : sprintf('Dokumen/informasi pada halaman ini sedang dalam proses pemutakhiran data berkala oleh PPID %s. Untuk permohonan informasi publik secara langsung, silakan hubungi Meja Informasi / PTSP.', $satker);
+
+    return '<div class="pa-public-update-card" role="region" aria-label="Informasi Pemutakhiran Data PPID">'
+        . '<span class="pa-public-update-badge">Keterbukaan Informasi Publik · PPID</span>'
+        . '<h3 class="pa-public-update-title">Informasi Sedang Dalam Pemutakhiran Berkala</h3>'
+        . '<p class="pa-public-update-desc">' . esc_html($bodyText) . '</p>'
+        . '<div class="pa-public-update-actions">'
+        . '<a href="' . esc_url($aduanUrl) . '" class="pa-public-update-btn is-primary">Layanan Informasi &amp; Pengaduan</a>'
+        . '<a href="' . esc_url($kontakUrl) . '" class="pa-public-update-btn">Kontak Resmi PTSP</a>'
+        . '</div>'
+        . '</div>';
+}
+
+/**
+ * Menyembunyikan placeholder [LENGKAPI...] dari masyarakat umum & menampilkan pintasan pengisian khusus Admin/Operator.
+ */
+function pa_sinova_transform_content_for_audience(string $html, ?WP_Post $post = null, ?bool $isManagerOverride = null): string {
+    $postId = ($post instanceof WP_Post) ? (int) $post->ID : 0;
+    $isMgr  = $isManagerOverride ?? pa_sinova_current_user_can_manage_portal($postId);
+
+    if (!$isMgr) {
+        if (stripos($html, '[LENGKAPI') === false) {
+            return $html;
+        }
+        $cleaned = (string) preg_replace('/<p\b[^>]*>\s*\[LENGKAPI[^\]]*\]\s*<\/p>/i', '', $html);
+        $cleaned = (string) preg_replace('/<li\b[^>]*>\s*\[LENGKAPI[^\]]*\]\s*<\/li>/i', '', $cleaned);
+        $cleaned = (string) preg_replace('/\[LENGKAPI[^\]]*\]/i', '', $cleaned);
+        $cleaned = (string) preg_replace('/<(ol|ul)\b[^>]*>\s*<\/\1>/i', '', $cleaned);
+        if (strpos($cleaned, 'pa-public-update-card') === false) {
+            $cleaned .= "\n" . pa_sinova_render_public_ppid_notice($post instanceof WP_Post ? (string) $post->post_title : '');
+        }
+        return $cleaned;
+    }
+
+    $adminHtml = (string) preg_replace_callback('/\[LENGKAPI([^\]]*)\]/i', static function (array $m): string {
+        return '<span class="pa-admin-lengkapi-tag"><strong class="pa-admin-lengkapi-badge">Panduan Admin (Tersembunyi dari Publik):</strong> LENGKAPI' . esc_html((string) ($m[1] ?? '')) . '</span>';
+    }, $html);
+
+    if (!$post instanceof WP_Post) {
+        return $adminHtml;
+    }
+
+    $sc       = pa_sinova_resolve_page_admin_shortcuts($post, $isManagerOverride === true);
+    $pillHtml = !empty($sc['has_lengkapi'])
+        ? '<span class="pa-fe-admin-sc-pill">Perlu Dilengkapi</span>'
+        : '';
+    $secHtml  = '';
+    foreach ((array) ($sc['secondary'] ?? array()) as $secBtn) {
+        $secHtml .= '<a href="' . esc_url((string) $secBtn['url']) . '" class="pa-fe-admin-sc-btn">' . esc_html((string) $secBtn['label']) . '</a>';
+    }
+    $barHtml = '<aside class="pa-fe-admin-shortcut" aria-label="Pintasan Pengelola SINOVA">'
+        . '<div class="pa-fe-admin-sc-info">'
+        . '<span class="pa-fe-admin-sc-kicker">Pintasan Pengelola SINOVA · Hanya terlihat saat login Admin</span>'
+        . '<div class="pa-fe-admin-sc-title">' . esc_html((string) $sc['context_label']) . $pillHtml . '</div>'
+        . '</div>'
+        . '<div class="pa-fe-admin-sc-actions">'
+        . '<a href="' . esc_url((string) $sc['primary']['url']) . '" class="pa-fe-admin-sc-btn is-primary">' . esc_html((string) $sc['primary']['label']) . '</a>'
+        . $secHtml
+        . '</div>'
+        . '</aside>';
+
+    return $barHtml . "\n" . $adminHtml;
 }
 
 /**
@@ -2834,7 +3071,7 @@ function pa_sinova_static_seed_pages(): array {
             'title'   => 'Tugas Pokok dan Fungsi',
             'parent'  => 'Profil Pengadilan',
             'code'    => 'W1.2',
-            'content' => '<h2>Tugas Pokok</h2><p>[LENGKAPI: Berdasarkan UU Peradilan Agama, tugas pokok Pengadilan Agama adalah menerima, memeriksa, memutus, dan menyelesaikan perkara tertentu bagi rakyat pencari keadilan yang beragama Islam.]</p><h2>Fungsi Pengadilan</h2><p>[LENGKAPI daftar fungsi peradilan, administrasi, dan pengawasan.]</p>',
+            'content' => '<h2>Tugas Pokok</h2><p>Berdasarkan Pasal 2 jo. Pasal 49 Undang-Undang Nomor 7 Tahun 1989 tentang Peradilan Agama sebagaimana telah diubah dengan Undang-Undang Nomor 3 Tahun 2006 dan Undang-Undang Nomor 50 Tahun 2009, Pengadilan Agama bertugas dan berwenang memeriksa, memutus, dan menyelesaikan perkara di tingkat pertama antara orang-orang yang beragama Islam di bidang perkawinan, waris, wasiat, hibah, wakaf, zakat, infaq, shadaqah, dan ekonomi syariah.</p><h2>Fungsi Pengadilan</h2><ol><li><strong>Fungsi Mengadili (Judicial Power):</strong> menerima, memeriksa, mengadili, dan menyelesaikan setiap perkara yang diajukan sesuai peraturan perundang-undangan.</li><li><strong>Fungsi Pembinaan:</strong> memberikan pengarahan, bimbingan, dan petunjuk kepada pejabat struktural maupun fungsional di bidang teknis yustisial, administrasi perkara, dan administrasi umum.</li><li><strong>Fungsi Pengawasan:</strong> mengadakan pengawasan melekat terhadap pelaksanaan tugas serta perilaku hakim dan pegawai.</li><li><strong>Fungsi Nasehat:</strong> memberikan keterangan, pertimbangan, dan nasehat tentang hukum Islam kepada instansi pemerintah di daerah hukumnya apabila diminta.</li><li><strong>Fungsi Administratif:</strong> menyelenggarakan administrasi peradilan (teknis dan persidangan) serta administrasi umum (kepegawaian, keuangan, dan sarana prasarana).</li><li><strong>Fungsi Pelayanan Publik:</strong> memberikan pelayanan informasi, bantuan hukum, dan pengaduan secara transparan, akuntabel, serta ramah kelompok rentan.</li></ol>',
         ),
         'wilayah-yurisdiksi' => array(
             'title'   => 'Wilayah Yurisdiksi',
@@ -2870,7 +3107,7 @@ function pa_sinova_static_seed_pages(): array {
             'title'   => 'Informasi e-Court',
             'parent'  => 'Layanan Hukum',
             'code'    => 'W2.1',
-            'content' => '<h2>Pendaftaran Perkara Elektronik (e-Court)</h2><p>[LENGKAPI panduan pendaftaran e-Filing, e-Payment, e-Summons, &amp; e-Litigation beserta tautan ke ecourt.mahkamahagung.go.id.]</p>',
+            'content' => '<h2>Pendaftaran Perkara Elektronik (e-Court)</h2><p>Berdasarkan PERMA Nomor 7 Tahun 2022 tentang Perubahan atas PERMA Nomor 1 Tahun 2019 tentang Administrasi Perkara dan Persidangan di Pengadilan Secara Elektronik, layanan <strong>e-Court Mahkamah Agung RI</strong> memudahkan masyarakat dan advokat mengajukan serta mengikuti proses perkara secara daring.</p><ul><li><strong>e-Filing:</strong> Pendaftaran perkara perdata agama secara online dari mana saja.</li><li><strong>e-Payment:</strong> Pembayaran taksiran panjar biaya perkara (e-SKUM) melalui saluran perbankan resmi (Virtual Account).</li><li><strong>e-Summons:</strong> Pemanggilan pihak berperkara secara elektronik yang cepat dan transparan.</li><li><strong>e-Litigation:</strong> Pelaksanaan persidangan elektronik (jawaban, replik, duplik, kesimpulan, hingga pembacaan putusan).</li></ul><p><a href="https://ecourt.mahkamahagung.go.id/" target="_blank" rel="noopener noreferrer"><strong>Buka Portal Resmi e-Court Mahkamah Agung RI ↗</strong></a></p>',
         ),
         'direktori-putusan' => array(
             'title'   => 'Direktori Putusan Satker',
@@ -2907,12 +3144,6 @@ function pa_sinova_static_seed_pages(): array {
             'parent'  => 'Layanan Hukum',
             'code'    => 'B2.4',
             'content' => '<h2>Pengumuman Panggilan Ghaib (Pasal 27 PP 9/1975)</h2><p>Daftar resmi pengumuman panggilan sidang bagi pihak berperkara yang tidak diketahui tempat tinggalnya.</p>[pa_panggilan_ghaib]',
-        ),
-        'laporan-tahunan' => array(
-            'title'   => 'Laporan Tahunan & Program Kerja',
-            'parent'  => 'Transparansi',
-            'code'    => 'B1.2',
-            'content' => '<h2>Arsip Laporan Tahunan &amp; Program Kerja</h2><p>[LENGKAPI tautan dokumen Laporan Tahunan 5 tahun terakhir.]</p>',
         ),
         'standar-maklumat-pelayanan' => array(
             'title'   => 'Standar dan Maklumat Pelayanan',
@@ -3325,12 +3556,33 @@ function pa_sinova_run_starter_seeder(?bool $forcePreserve = null, bool $rebuild
             }
         }
         $existingId = isset($seeded[$key]) ? (int) $seeded[$key] : 0;
+        if ($existingId <= 0 && strpos($key, 'mod:') === 0) {
+            $legacyStaticKey = 'static:' . substr($key, 4);
+            if (!empty($seeded[$legacyStaticKey])) {
+                $existingId   = (int) $seeded[$legacyStaticKey];
+                $seeded[$key] = $existingId;
+            }
+        }
+        $maybeUpgradeModulePage = static function (int $pid) use ($key, $content): void {
+            if ($pid <= 0 || strpos($key, 'mod:') !== 0 || stripos($content, '[pa_sinova_docs') === false) {
+                return;
+            }
+            $curPost = get_post($pid);
+            if ($curPost instanceof WP_Post) {
+                $curBody = (string) $curPost->post_content;
+                if (stripos($curBody, '[LENGKAPI') !== false && stripos($curBody, '[pa_sinova_docs') === false) {
+                    wp_update_post(array('ID' => $pid, 'post_content' => $content));
+                }
+            }
+        };
         if ($existingId > 0 && get_post_status($existingId) === 'publish') {
+            $maybeUpgradeModulePage($existingId);
             return $existingId;
         }
         $byPath = pa_sinova_find_existing_page($slug);
         if ($byPath instanceof WP_Post) {
             $seeded[$key] = (int) $byPath->ID;
+            $maybeUpgradeModulePage((int) $byPath->ID);
             return (int) $byPath->ID;
         }
         if ($preserve && !empty($slugAliases[$slug])) {
@@ -4489,7 +4741,12 @@ function pa_sinova_sanitize_home_blocks($rawBlocks, bool $forRead = false): arra
             }
         }
         if (isset($rawCfg['height'])) {
-            $bCfg['height'] = max(260, min(900, (int) $rawCfg['height']));
+            $bCfg['height'] = in_array($type, array('iframe_embed', 'custom'), true)
+                ? max(200, min(3000, (int) $rawCfg['height']))
+                : max(260, min(900, (int) $rawCfg['height']));
+        }
+        if (in_array($type, array('iframe_embed', 'custom'), true) && !empty($rawCfg['height_mode']) && in_array((string) $rawCfg['height_mode'], array('auto', 'fixed'), true)) {
+            $bCfg['height_mode'] = (string) $rawCfg['height_mode'];
         }
         if ($type === 'sipp_perkara') {
             $lim = (int) ($rawCfg['limit'] ?? ($rawCfg['count'] ?? 5));
@@ -5279,6 +5536,12 @@ function pa_sinova_extract_links_from_post(int $postId, string $modSlug = '', in
     $defaultPer   = !empty($modPeriods) ? (string) array_key_first($modPeriods) : 'TAHUNAN';
 
     $content = (string) $post->post_content;
+    // Buang span tersembunyi (indikasi spam SEO font-size:0 / display:none) sebelum memindai tautan
+    $content = (string) preg_replace(
+        '/<span\b[^>]*style\s*=\s*(["\'])[^"\']*(?:font-size\s*:\s*0(?:px|pt|em|rem)?\b|display\s*:\s*none)[^"\']*\1[^>]*>.*?<\/span>/is',
+        '',
+        $content
+    );
     // Turut pindai tautan dari meta _elementor_data (editor, tombol, icon_list, image_box, cta, accordion/tabs Elementor)
     $elRaw = get_post_meta($postId, '_elementor_data', true);
     if (is_string($elRaw) && $elRaw !== '' && (strpos($elRaw, 'http') !== false || strpos($elRaw, 'href') !== false || strpos($elRaw, '/') !== false)) {
@@ -5290,6 +5553,48 @@ function pa_sinova_extract_links_from_post(int $postId, string $modSlug = '', in
             }
         }
     }
+    // Konversi shortcode tombol lama ([maxbutton], [su_button], [button], [vc_btn], [et_pb_button]) menjadi tag <a>
+    $parseScAttr = static function (string $attrStr, array $keys): string {
+        foreach ($keys as $k) {
+            if (preg_match('/\b' . preg_quote($k, '/') . '\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s\]]+))/i', $attrStr, $am)) {
+                $val = (string) ($am[1] !== '' ? $am[1] : (($am[2] ?? '') !== '' ? $am[2] : ($am[3] ?? '')));
+                if (trim($val) !== '') {
+                    return trim($val);
+                }
+            }
+        }
+        return '';
+    };
+    $content = (string) preg_replace_callback(
+        '/\[(su_button|button)\b([^\]]*)\](.*?)\[\/\1\]/is',
+        static function (array $m) use ($parseScAttr): string {
+            $url = $parseScAttr((string) $m[2], array('url', 'link', 'href', 'button_url'));
+            if ($url === '') {
+                return (string) $m[0];
+            }
+            $lbl = trim(wp_strip_all_tags((string) $m[3]));
+            if ($lbl === '') {
+                $lbl = $parseScAttr((string) $m[2], array('text', 'title', 'label')) ?: 'Download';
+            }
+            return '<a href="' . esc_attr($url) . '">' . esc_html($lbl) . '</a>';
+        },
+        $content
+    );
+    $content = (string) preg_replace_callback(
+        '/\[(maxbutton|vc_btn|et_pb_button)\b([^\]]*)\]/is',
+        static function (array $m) use ($parseScAttr): string {
+            $url = $parseScAttr((string) $m[2], array('url', 'link', 'href', 'button_url'));
+            if ($url === '') {
+                return (string) $m[0];
+            }
+            if (stripos($url, 'url:') !== false && preg_match('/url:([^|\s]+)/i', $url, $vm)) {
+                $url = rawurldecode((string) $vm[1]);
+            }
+            $lbl = $parseScAttr((string) $m[2], array('text', 'title', 'button_text', 'label')) ?: 'Download';
+            return '<a href="' . esc_attr($url) . '">' . esc_html($lbl) . '</a>';
+        },
+        $content
+    );
     if (!preg_match_all('/<a\b[^>]*\bhref\s*=\s*(["\'])(.*?)\1[^>]*>(.*?)<\/a>/is', $content, $matches, PREG_OFFSET_CAPTURE)) {
         return array();
     }
@@ -5385,7 +5690,8 @@ function pa_sinova_extract_links_from_post(int $postId, string $modSlug = '', in
         $perOrder = (int) ($periodsMap[$perKey]['order'] ?? 1);
 
         $detectedSub = '';
-        foreach (array($linkOwnText, $nearTail) as $scopeText) {
+        $postTitleScope = trim((string) ($post->post_title ?? ''));
+        foreach (array($linkOwnText, $nearTail, $postTitleScope) as $scopeText) {
             if ($scopeText === '') {
                 continue;
             }

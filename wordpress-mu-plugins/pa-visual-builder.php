@@ -193,9 +193,10 @@ if (!function_exists('pa_kd_builder_sanitize_blocks')) {
                 case 'iframe':
                     $embed = function_exists('pa_sinova_sanitize_https_embed_url') ? pa_sinova_sanitize_https_embed_url((string) ($d['url'] ?? '')) : array('url' => $cleanUrl((string) ($d['url'] ?? ''), false));
                     $dOut  = array(
-                        'title'  => sanitize_text_field((string) ($d['title'] ?? 'Konten sematan')),
-                        'url'    => (string) ($embed['url'] ?? ''),
-                        'height' => max(220, min(1000, (int) ($d['height'] ?? 480))),
+                        'title'       => sanitize_text_field((string) ($d['title'] ?? 'Konten sematan')),
+                        'url'         => (string) ($embed['url'] ?? ''),
+                        'height'      => max(200, min(3000, (int) ($d['height'] ?? 480))),
+                        'height_mode' => (($d['height_mode'] ?? 'fixed') === 'auto') ? 'auto' : 'fixed',
                     );
                     break;
                 case 'table':
@@ -430,10 +431,11 @@ if (!function_exists('pa_kd_builder_compile_block')) {
             case 'iframe':
                 $embed = pa_sinova_sanitize_https_embed_url((string) ($data['url'] ?? ''));
                 if ($embed['url'] !== '') {
-                    $title = sanitize_text_field((string) ($data['title'] ?? '')) ?: 'Konten sematan';
-                    $height = max(220, min(1000, (int) ($data['height'] ?? 480)));
-                    $attrs = str_replace(array('[', ']'), array('&#91;', '&#93;'), array(esc_attr($embed['url']), esc_attr($title)));
-                    $inner = sprintf('[pa_iframe url="%s" title="%s" height="%d"]', $attrs[0], $attrs[1], $height);
+                    $title  = sanitize_text_field((string) ($data['title'] ?? '')) ?: 'Konten sematan';
+                    $height = max(200, min(3000, (int) ($data['height'] ?? 480)));
+                    $hMode  = (($data['height_mode'] ?? 'fixed') === 'auto') ? 'auto' : 'fixed';
+                    $attrs  = str_replace(array('[', ']'), array('&#91;', '&#93;'), array(esc_attr($embed['url']), esc_attr($title)));
+                    $inner  = sprintf('[pa_iframe url="%s" title="%s" height="%d"%s]', $attrs[0], $attrs[1], $height, $hMode === 'auto' ? ' height_mode="auto"' : '');
                 }
                 break;
 
@@ -1123,7 +1125,7 @@ if (!function_exists('pa_kd_builder_render_page')) {
                     accordion:     { title: 'Klik untuk melihat rincian prosedur', body: 'Langkah 1...\nLangkah 2...', open: false },
                     pdf:           { title: 'Dokumen Resmi (PDF)', url: 'https://drive.google.com/file/d/ID_FILE/view', height: 520 },
                     maps:          { query: 'Pengadilan Agama Bintuhan', height: 360 },
-                    iframe:        { title: 'Statistik Perkara', url: '', height: 480 },
+                    iframe:        { title: 'Statistik Perkara', url: '', height: 480, height_mode: 'auto' },
                     table:         { rows: 'No | Uraian | Keterangan\n1 | Contoh Baris 1 | Aktif\n2 | Contoh Baris 2 | Selesai' },
                     spacer:        { height: 24, divider: true },
                     tabs:          { items: 'Persyaratan | KTP asli, Kartu Keluarga, & Surat Permohonan\nAlur PTSP | Pendaftaran via e-Court atau meja informasi PTSP\nBiaya Panjar | Estimasi biaya sesuai radius wilayah yurisdiksi' },
@@ -1485,9 +1487,11 @@ if (!function_exists('pa_kd_builder_render_page')) {
                         html += '<div class="kd-fld"><label>Nama Lokasi / Koordinat / URL Embed Maps</label><input type="text" data-k="query" value="'+esc(d.query)+'"></div>'
                             + '<div class="kd-fld"><label>Tinggi Peta (px)</label><input type="number" min="220" max="700" data-k="height" value="'+esc(d.height || 360)+'"></div>';
                     } else if (b.type === 'iframe') {
+                        var ifHMode = d.height_mode || (d.url ? 'fixed' : 'auto');
                         html += '<div class="kd-fld"><label>Judul sematan</label><input type="text" data-k="title" value="'+esc(d.title)+'"></div>'
                             + '<div class="kd-fld"><label>URL sematan HTTPS</label><input type="url" data-k="url" value="'+esc(d.url)+'" placeholder="https://drive.google.com/... atau URL aplikasi HTTPS"></div>'
-                            + '<div class="kd-fld"><label>Tinggi sematan (px)</label><input type="number" min="220" max="1000" data-k="height" value="'+esc(d.height || 480)+'"></div>'
+                            + '<div class="kd-fld"><label>Mode Tinggi</label><select data-k="height_mode"><option value="auto"'+(ifHMode==='auto'?' selected':'')+'>Otomatis Menyesuaikan Konten</option><option value="fixed"'+(ifHMode==='fixed'?' selected':'')+'>Atur Bebas Manual (200–3000 px)</option></select></div>'
+                            + '<div class="kd-fld"><label>Tinggi sematan / cadangan (px)</label><input type="number" min="200" max="3000" data-k="height" value="'+esc(d.height || 480)+'"></div>'
                             + '<p style="font-size:11.5px;color:#9ca3af;line-height:1.45;">Domain HTTPS yang dipasang otomatis diizinkan CSP. Bila situs tujuan (seperti <code>putusan3.mahkamahagung.go.id</code>) memasang proteksi anti-iframe (<em>X-Frame-Options: SAMEORIGIN</em>), halaman akan otomatis menampilkan Kartu Portal Elegan + tombol Tab Baru — khusus Direktori Putusan disarankan memakai <strong>Widget Data PA → Direktori Putusan</strong>.</p>';
                     } else if (b.type === 'table') {
                         html += '<div class="kd-fld"><label>Baris Tabel (pisahkan kolom dengan tanda <code>|</code>, baris 1 = Header)</label><textarea rows="9" data-k="rows">'+esc(d.rows)+'</textarea></div>';

@@ -2339,4 +2339,212 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString("<script' . \$svNonceAttr . '>location.href=", $svSrc);
         $this->assertStringNotContainsString('<script>location.href=', $svSrc);
     }
+
+    public function testBlockShellMobileSearchFixAdaptiveServicesAndAutoIframe(): void {
+        $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+
+        // 1. Block Shell double-search bug fix (hidden on desktop & collapsed mobile; shown only when mobile menu open)
+        $this->assertStringContainsString('.pa-shell-nav-row > .pa-mobile-quick-search-wrap {', $uiSrc);
+        $this->assertStringContainsString('display: none !important;', $uiSrc);
+        $this->assertStringContainsString('.pa-shell-nav-row.is-menu-open > .pa-mobile-quick-search-wrap', $uiSrc);
+        $this->assertStringContainsString('.pa-shell-nav-row:has(> .pa-shell-menu.is-open) > .pa-mobile-quick-search-wrap', $uiSrc);
+        $this->assertStringContainsString("menuList.parentNode.classList.toggle('is-menu-open', open);", $uiSrc);
+
+        // 2. Adaptive symmetric grid for 3-card Pintasan Layanan (emerald_band & clean_civic)
+        $threeItems = array(
+            array('slug' => 'e-court', 'title' => 'Pendaftaran e-Court', 'tip' => 'Pendaftaran online', 'icon_key' => 'monitor'),
+            array('slug' => 'direktori-putusan', 'title' => 'Direktori Putusan', 'tip' => 'Salinan putusan', 'icon_key' => 'book'),
+            array('slug' => 'panggilan-ghaib', 'title' => 'Panggilan Ghaib', 'tip' => 'Panggilan pihak', 'icon_key' => 'bell'),
+        );
+        $svcHtml = pa_sinova_render_home_block_item(
+            array(
+                'type'   => 'services',
+                'title'  => 'Pintasan Layanan Utama Masyarakat',
+                'w'      => 12,
+                'y'      => 2,
+                'config' => array('services_style' => 'emerald_band', 'items' => $threeItems),
+            ),
+            array('services_style' => 'emerald_band')
+        );
+        $this->assertStringContainsString('data-svc-count="3"', $svcHtml);
+        $this->assertStringContainsString('pa-svc-style-emerald_band', $svcHtml);
+
+        $sccHtml = pa_sinova_render_services_clean_civic(
+            $threeItems,
+            'Pintasan Layanan Utama',
+            '',
+            static fn ($slug) => 'https://example.test/' . $slug . '/'
+        );
+        $this->assertStringContainsString('class="pa-scc-grid" data-svc-count="3"', $sccHtml);
+        $this->assertStringContainsString('.pa-services-grid.pa-services-grid-8[data-svc-count="3"]', $uiSrc);
+        $this->assertStringContainsString('.pa-scc-grid[data-svc-count="3"]', $uiSrc);
+        $this->assertStringContainsString('.pa-ledger__row:last-child:nth-child(odd)', $uiSrc);
+
+        // 3. Block height sanitization: iframe_embed & custom allow 200-3000px + height_mode, schedule stays capped at 900
+        $sanBlocks = pa_sinova_sanitize_home_blocks(array(
+            array('type' => 'iframe_embed', 'config' => array('embed_url' => 'https://portal.example.go.id/', 'height' => 1450, 'height_mode' => 'auto')),
+            array('type' => 'custom', 'config' => array('embed_url' => 'https://app.example.go.id/', 'height' => 1800, 'height_mode' => 'auto')),
+            array('type' => 'schedule', 'config' => array('height' => 1450)),
+        ));
+        $this->assertSame(1450, $sanBlocks[0]['config']['height'] ?? 0);
+        $this->assertSame('auto', $sanBlocks[0]['config']['height_mode'] ?? '');
+        $this->assertSame(1800, $sanBlocks[1]['config']['height'] ?? 0);
+        $this->assertSame('auto', $sanBlocks[1]['config']['height_mode'] ?? '');
+        $this->assertSame(900, $sanBlocks[2]['config']['height'] ?? 0);
+
+        // 4. Smart Iframe fixed (up to 3000px), auto generic, & auto Instagram baseline 620px
+        $fixedIf = pa_sinova_render_smart_iframe('https://portal.example.go.id/', 'Inovasi Satker', 1350, false, 'fixed');
+        $this->assertStringContainsString('height:1350px;', $fixedIf);
+        $this->assertStringNotContainsString('data-pa-iframe-auto', $fixedIf);
+
+        $autoIf = pa_sinova_render_smart_iframe('https://portal.example.go.id/', 'Inovasi Satker', 440, false, 'auto');
+        $this->assertStringContainsString('data-pa-iframe-auto="1"', $autoIf);
+        $this->assertStringContainsString('data-pa-fallback-h="440"', $autoIf);
+
+        $igAutoIf = pa_sinova_render_smart_iframe('https://www.instagram.com/pa_sendawar/embed', 'Berita Instagram', 350, false, 'auto');
+        $this->assertStringContainsString('data-pa-iframe-auto="1"', $igAutoIf);
+        $this->assertStringContainsString('data-pa-fallback-h="620"', $igAutoIf);
+        $this->assertStringContainsString('height:620px;', $igAutoIf);
+
+        // 5. Visual Builder iframe sanitize & compile support height 200-3000 + height_mode=auto
+        if (!function_exists('pa_kd_builder_sanitize_blocks')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-visual-builder.php';
+        }
+        $vbSan = pa_kd_builder_sanitize_blocks(array(
+            array(
+                'id'   => 'if_1',
+                'type' => 'iframe',
+                'data' => array('title' => 'IG Feed', 'url' => 'https://www.instagram.com/pa_sendawar/embed', 'height' => 1600, 'height_mode' => 'auto'),
+            ),
+        ));
+        $this->assertSame(1600, $vbSan[0]['data']['height'] ?? 0);
+        $this->assertSame('auto', $vbSan[0]['data']['height_mode'] ?? '');
+        $vbOut = pa_kd_builder_compile_block($vbSan[0]);
+        $this->assertStringContainsString('height="1600" height_mode="auto"', $vbOut);
+
+        // 6. Strict CSP Trusted Types: initPaAutoIframes JS chunk must not use .innerHTML
+        $autoStart = strpos($uiSrc, 'safeInit(function initPaAutoIframes()');
+        $this->assertTrue($autoStart !== false);
+        $autoChunk = substr($uiSrc, (int) $autoStart, 3500);
+        $this->assertStringNotContainsString('.innerHTML', $autoChunk);
+        $this->assertStringContainsString("data.type === 'MEASURE'", $autoChunk);
+        $this->assertStringContainsString('pa-sinova-iframe-resize', $autoChunk);
+    }
+
+    public function testV333LaporanTahunanModuleAdminShortcutsAndPublicLengkapiGuard(): void {
+        if (!function_exists('pa_sinova_module_catalog')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php';
+        }
+
+        // 1. laporan-tahunan is a first-class Explorer document module and no longer duplicated in static seed pages
+        $catalog = pa_sinova_module_catalog();
+        $this->assertTrue(isset($catalog['laporan-tahunan']));
+        $this->assertSame(array('LAPORAN TAHUNAN', 'PROGRAM KERJA'), $catalog['laporan-tahunan']['sub_groups'] ?? array());
+        $this->assertTrue(pa_sinova_module_prefers_explorer('laporan-tahunan'));
+        $seeds = pa_sinova_static_seed_pages();
+        $this->assertFalse(isset($seeds['laporan-tahunan']));
+
+        // B1.2 compliance spec stays CSV-identical (elements 0..3) and uses mod:sakip_5y mode
+        $b12 = null;
+        foreach (pa_sinova_compliance_criteria_specs() as $sp) {
+            if (($sp[0] ?? '') === 'B1.2') {
+                $b12 = $sp;
+                break;
+            }
+        }
+        $this->assertSame(array('B1.2', 'berkala', 'Laporan Tahunan / Pelaksanaan Kegiatan', 'laporan-tahunan', 'mod:sakip_5y'), $b12);
+
+        // B1.2 fallback scoring for empty module with manual published content
+        $prevWpdb  = $GLOBALS['wpdb'] ?? null;
+        $prevPosts = $GLOBALS['pa_test_posts'] ?? array();
+        $prevOpts  = $GLOBALS['pa_test_options'] ?? array();
+        $GLOBALS['pa_test_posts'][25216] = array(
+            'ID'           => 25216,
+            'post_type'    => 'page',
+            'post_status'  => 'publish',
+            'post_title'   => 'Laporan Tahunan & Program Kerja',
+            'post_name'    => 'laporan-tahunan',
+            'post_content' => '<h2>Arsip Resmi</h2><p>Laporan Tahunan Pengadilan Agama Sorong telah dipublikasikan secara lengkap untuk periode 2017 sampai dengan 2025.</p>',
+        );
+        $GLOBALS['pa_test_options']['pa_sinova_hub_db_ver']      = defined('PA_SINOVA_HUB_DB_VER') ? PA_SINOVA_HUB_DB_VER : '1';
+        $GLOBALS['pa_test_options']['pa_portal_records_db_ver']  = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+        $GLOBALS['pa_test_options']['pa_sinova_custom_page_map'] = array('B1.2' => array('post_id' => 25216, 'custom_url' => ''));
+        $GLOBALS['wpdb'] = new class {
+            public string $prefix = 'wp_';
+            public string $posts = 'wp_posts';
+            public function prepare($q, ...$args) { return $q; }
+            public function get_var($q) { return null; }
+            public function get_row($q) { return null; }
+            public function get_results($q) { return array(); }
+            public function query($q) { return true; }
+            public function get_charset_collate() { return 'DEFAULT CHARACTER SET utf8mb4'; }
+        };
+        try {
+            $rep = pa_sinova_wp_compliance_report();
+            $b12Row = null;
+            foreach ((array) ($rep['items'] ?? array()) as $it) {
+                if (($it['code'] ?? '') === 'B1.2') {
+                    $b12Row = $it;
+                    break;
+                }
+            }
+            $this->assertSame('lengkap', $b12Row['status'] ?? '');
+            $this->assertSame(10, $b12Row['points'] ?? 0);
+        } finally {
+            $GLOBALS['wpdb']            = $prevWpdb;
+            $GLOBALS['pa_test_posts']   = $prevPosts;
+            $GLOBALS['pa_test_options'] = $prevOpts;
+        }
+
+        // 2. Legacy link scanner parses [maxbutton], detects year/SEM/PROGRAM KERJA from title, and strips font-size:0 spam
+        $prevPosts2 = $GLOBALS['pa_test_posts'] ?? array();
+        $GLOBALS['pa_test_posts'][2008] = array(
+            'ID'           => 2008,
+            'post_type'    => 'page',
+            'post_status'  => 'publish',
+            'post_title'   => 'Program Kerja Tahunan',
+            'post_name'    => 'program-kerja',
+            'post_content' => '<p><span style="display: block; font-size: 0; height: 0;">spam <a href="http://spam-pharma.example/buy">buy now</a></span></p>'
+                . '<table><tr><td>2017</td><td>[maxbutton id="1" url="https://drive.google.com/file/d/abc2017/view" ]</td></tr>'
+                . '<tr><td>2025 Sem II</td><td>[maxbutton id="1" url="https://drive.google.com/file/d/abc2025/view" text="Unduh" ]</td></tr></table>',
+        );
+        try {
+            $links = pa_sinova_extract_links_from_post(2008, 'laporan-tahunan', 2026);
+            $this->assertCount(2, $links);
+            $this->assertSame('https://drive.google.com/file/d/abc2017/view', $links[0]['doc_url'] ?? '');
+            $this->assertSame(2017, $links[0]['year'] ?? 0);
+            $this->assertSame('PROGRAM KERJA', $links[0]['sub_group'] ?? '');
+            $this->assertSame(2025, $links[1]['year'] ?? 0);
+            $this->assertSame('SEM2', $links[1]['period_key'] ?? '');
+            $this->assertSame('PROGRAM KERJA', $links[1]['sub_group'] ?? '');
+        } finally {
+            $GLOBALS['pa_test_posts'] = $prevPosts2;
+        }
+
+        // 3. Public [LENGKAPI] guard vs Admin contextual shortcut bar
+        $prevPosts3 = $GLOBALS['pa_test_posts'] ?? array();
+        $GLOBALS['pa_test_posts'][25216] = array(
+            'ID'           => 25216,
+            'post_type'    => 'page',
+            'post_status'  => 'publish',
+            'post_title'   => 'Laporan Tahunan & Program Kerja',
+            'post_name'    => 'laporan-tahunan',
+            'post_content' => '<h2>Arsip</h2><p>[LENGKAPI tautan dokumen Laporan Tahunan 5 tahun terakhir.]</p>',
+        );
+        $samplePost = get_post(25216);
+        try {
+            $pubOut = pa_sinova_transform_content_for_audience($samplePost->post_content, $samplePost, false);
+            $this->assertStringNotContainsString('[LENGKAPI', $pubOut);
+            $this->assertStringNotContainsString('pa-fe-admin-shortcut', $pubOut);
+            $this->assertStringContainsString('pa-public-update-card', $pubOut);
+
+            $admOut = pa_sinova_transform_content_for_audience($samplePost->post_content, $samplePost, true);
+            $this->assertStringContainsString('pa-fe-admin-shortcut', $admOut);
+            $this->assertStringContainsString('pa-admin-lengkapi-tag', $admOut);
+            $this->assertStringContainsString('tab=upload&doc_slug=laporan-tahunan', html_entity_decode($admOut, ENT_QUOTES, 'UTF-8'));
+            $this->assertStringContainsString('post.php?post=25216&action=edit', html_entity_decode($admOut, ENT_QUOTES, 'UTF-8'));
+        } finally {
+            $GLOBALS['pa_test_posts'] = $prevPosts3;
+        }
+    }
 }

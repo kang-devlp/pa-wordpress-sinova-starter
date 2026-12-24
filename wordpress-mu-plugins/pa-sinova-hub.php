@@ -62,6 +62,7 @@ function pa_sinova_module_prefers_explorer(string $slug): bool {
             'dipa',
             'aset',
             'pbj',
+            'laporan-tahunan',
             'lkjip',
             'iku',
             'pk',
@@ -183,6 +184,15 @@ function pa_sinova_module_catalog(): array {
         ),
 
         // === PERENCANAAN & SAKIP ===
+        'laporan-tahunan' => array(
+            'category'   => 'Perencanaan & SAKIP',
+            'title'      => 'Laporan Tahunan & Program Kerja',
+            'subtitle'   => 'Arsip Resmi Laporan Tahunan Pelaksanaan Kegiatan & Program Kerja — ' . $satker,
+            'sub_groups' => array('LAPORAN TAHUNAN', 'PROGRAM KERJA'),
+            'periods'    => array('TAHUNAN', 'REVISI'),
+            'start'      => 2017,
+            'end'        => 2027,
+        ),
         'lkjip' => array(
             'category'   => 'Perencanaan & SAKIP',
             'title'      => 'Laporan Akuntabilitas Kinerja Pemerintah (LKJiP)',
@@ -1460,6 +1470,23 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
         </header>
 
         <div class="pa-sinova-archive-wrap pa-sinova-unified-wrap" id="<?php echo $uid; ?>-years">
+            <?php
+            $isPortalMgr = function_exists('pa_sinova_current_user_can_manage_portal') && pa_sinova_current_user_can_manage_portal();
+            if ($totalPublished === 0 && !$isPortalMgr && function_exists('pa_sinova_render_public_ppid_notice')) :
+                echo pa_sinova_render_public_ppid_notice((string) $cfg['title']);
+            else :
+                if ($totalPublished === 0 && $isPortalMgr) :
+                    $uplUrl = admin_url('admin.php?page=pa-sinova-starter&tab=upload&doc_slug=' . rawurlencode($slug));
+                    $migUrl = admin_url('admin.php?page=pa-sinova-starter&tab=migration');
+            ?>
+                <div class="pa-fe-admin-empty-hint" role="note">
+                    <span><strong>Info Pengelola SINOVA:</strong> Belum ada dokumen terpublikasi di modul <code><?php echo esc_html($slug); ?></code>. Pengunjung umum melihat pemberitahuan pemutakhiran data PPID hingga dokumen pertama diunggah.</span>
+                    <span class="pa-fe-admin-sc-actions">
+                        <a href="<?php echo esc_url($uplUrl); ?>" class="pa-fe-admin-sc-btn is-primary">+ Unggah Dokumen Pertama</a>
+                        <a href="<?php echo esc_url($migUrl); ?>" class="pa-fe-admin-sc-btn">⇄ Impor Tautan dari Halaman Lama</a>
+                    </span>
+                </div>
+            <?php endif; ?>
             <div class="pa-sinova-tabs" role="tablist" aria-label="Pilih Tahun Dokumen">
                 <?php foreach ($mainYears as $ty) :
                     $tabId    = $uid . '-tab-' . (int) $ty;
@@ -1518,6 +1545,7 @@ add_shortcode('pa_sinova_docs', static function ($atts) {
                         <?php endforeach; ?>
                     </div>
                 </details>
+            <?php endif; ?>
             <?php endif; ?>
         </div>
     </div>
@@ -2159,7 +2187,7 @@ function pa_sinova_compliance_criteria_specs(): array {
     return array(
         // A.1 INFORMASI BERKALA (24 kriteria)
         array('B1.1', 'berkala', 'Rencana Aksi Kinerja (5 tahun)', 'rencana-aksi', 'mod:sakip_5y'),
-        array('B1.2', 'berkala', 'Laporan Tahunan / Pelaksanaan Kegiatan', 'laporan-tahunan', 'page'),
+        array('B1.2', 'berkala', 'Laporan Tahunan / Pelaksanaan Kegiatan', 'laporan-tahunan', 'mod:sakip_5y'),
         array('B2.1', 'berkala', 'Tautan & Integrasi SIPP Satker', 'agenda-jadwal-persidangan', 'setting:sipp_url'),
         array('B2.2', 'berkala', 'Agenda / Jadwal Persidangan Harian', 'agenda-jadwal-persidangan', 'page'),
         array('B2.3', 'berkala', 'Statistik Perkara per Bulan', 'statistik-perkara', 'page'),
@@ -2342,6 +2370,19 @@ function pa_sinova_wp_compliance_report(): array {
                 $status = 'kosong';
                 $pts    = 0;
                 $note   = 'Belum ada dokumen terunggah di modul.';
+                if ($slug === 'laporan-tahunan' && $pageObj instanceof WP_Post && $pageObj->post_status === 'publish') {
+                    $rawFallback = pa_sinova_extract_page_eval_text($pageObj);
+                    $cleanBody   = trim(wp_strip_all_tags((string) preg_replace('/\[pa_sinova_docs[^\]]*\]/i', '', $rawFallback)));
+                    if (stripos($rawFallback, '[LENGKAPI') !== false) {
+                        $status = 'perhatian';
+                        $pts    = 5;
+                        $note   = 'Belum ada dokumen di modul Laporan Tahunan (unggah atau impor di SINOVA Hub → Unggah Dokumen).';
+                    } elseif (strlen($cleanBody) >= 40) {
+                        $status = 'lengkap';
+                        $pts    = 10;
+                        $note   = 'Halaman resmi Laporan Tahunan terpublikasi (konten laman manual).';
+                    }
+                }
             } elseif ($mode === 'mod:sakip_5y') {
                 if ($yrCount >= 4) {
                     $status = 'lengkap';
