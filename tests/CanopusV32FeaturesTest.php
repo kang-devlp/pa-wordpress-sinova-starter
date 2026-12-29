@@ -2629,7 +2629,7 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         set_transient('pa_sinova_remote_manifest_v1', array(
             'ok'      => true,
             'latest'  => PA_SINOVA_STARTER_VERSION,
-            'build'   => '20261224-9',
+            'build'   => PA_SINOVA_STARTER_BUILD . '-9',
             'version' => PA_SINOVA_STARTER_VERSION,
         ), HOUR_IN_SECONDS);
         try {

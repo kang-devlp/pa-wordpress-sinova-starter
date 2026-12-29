@@ -2498,6 +2498,13 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         ));
     }
 
+    if ($type === 'kalender_kegiatan') {
+        $cnt    = !empty($bCfg['limit']) ? (int) $bCfg['limit'] : (!empty($bCfg['count']) ? (int) $bCfg['count'] : 10);
+        $layout = (!empty($bCfg['cal_layout']) && $bCfg['cal_layout'] === 'compact') ? 'compact' : (((int) ($blk['w'] ?? 12) <= 6) ? 'compact' : 'split');
+        $cTitle = $title ?: 'Kalender Kegiatan & Agenda Satker';
+        return pa_ui_safe_shortcode('pa_kalender_kegiatan', '[pa_kalender_kegiatan limit="' . $cnt . '" layout="' . esc_attr($layout) . '" title="' . esc_attr($cTitle) . '"]');
+    }
+
     if ($type === 'social_feed') {
         $sfCnt   = !empty($bCfg['count']) ? (int) $bCfg['count'] : (!empty($bCfg['limit']) ? (int) $bCfg['limit'] : (int) ($cfg['social_feed_count'] ?? 4));
         $sfTitle = $title ?: (string) ($cfg['social_feed_title'] ?? 'Sorotan Media Sosial');
@@ -2896,6 +2903,21 @@ add_filter('the_content', static function ($content) {
         return $content;
     }
     return pa_ui_safe_shortcode('pa_sinova_docs', '[pa_sinova_docs slug="laporan-tahunan"]');
+}, 8);
+
+// Pengaman otomatis /kalender-kegiatan/ bila isi halaman kosong atau masih memuat placeholder [LENGKAPI...]
+add_filter('the_content', static function ($content) {
+    if (is_admin() || !is_page('kalender-kegiatan') || !is_main_query() || !in_the_loop()) {
+        return $content;
+    }
+    if (!is_string($content) || stripos($content, '[pa_kalender_kegiatan') !== false) {
+        return $content;
+    }
+    $plain = trim(wp_strip_all_tags($content));
+    if ($plain !== '' && stripos($content, '[LENGKAPI') === false) {
+        return $content;
+    }
+    return pa_ui_safe_shortcode('pa_kalender_kegiatan', '[pa_kalender_kegiatan]');
 }, 8);
 
 // Pengaman otomatis /alamat-dan-kontak/ bila isi DB masih memuat placeholder [LENGKAPI...] lama
@@ -4095,6 +4117,9 @@ body.pa-sinova-block-shell header:has(.wp-block-page-list),
 body.home.pa-sinova-block-shell .wp-block-post-title,
 body.home.pa-sinova-block-shell .wp-block-group:has(> .wp-block-post-title:only-child),
 body.home.pa-sinova-block-shell .wp-block-group:has(> .wp-block-post-featured-image:only-child),
+body.pa-sinova-block-shell .wp-site-blocks > .wp-block-spacer:first-child,
+body.pa-sinova-block-shell .wp-site-blocks > header.wp-block-template-part + .wp-block-spacer,
+body.pa-sinova-block-shell .wp-site-blocks > main > .wp-block-spacer:first-child,
 body.home.pa-sinova-block-shell .wp-site-blocks > .wp-block-spacer,
 body.home.pa-sinova-block-shell .wp-block-post-content > .wp-block-spacer:first-child,
 body.home.pa-sinova-block-shell .wp-block-post-content > p:empty,
@@ -4105,21 +4130,50 @@ body.pa-sinova-classic-shell #colophon.site-footer,
 body.home.pa-sinova-classic-shell .entry-header {
     display: none !important;
 }
-body.home.pa-sinova-block-shell .wp-site-blocks,
-body.home.pa-sinova-block-shell .wp-site-blocks > main,
-body.home.pa-sinova-block-shell .wp-block-post-content {
+body.pa-sinova-block-shell .wp-site-blocks,
+body.pa-sinova-block-shell .wp-site-blocks > main,
+body.pa-sinova-block-shell .wp-site-blocks > .wp-block-group:first-of-type,
+body.pa-sinova-block-shell .wp-site-blocks > main > .wp-block-group:first-child,
+body.pa-sinova-block-shell .wp-block-post-content {
     margin-top: 0 !important;
     margin-block-start: 0 !important;
 }
-body.home.pa-sinova-block-shell .wp-site-blocks {
+body.pa-sinova-block-shell .wp-site-blocks {
     padding-top: 0 !important;
 }
 body.home.pa-sinova-block-shell .wp-site-blocks > main {
-    padding-top: 10px !important;
-    padding-bottom: 24px;
+    padding-top: 12px !important;
+    padding-bottom: 24px !important;
+}
+body.home.pa-sinova-block-shell .wp-site-blocks > main > .wp-block-group:first-child {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+}
+body.pa-sinova-block-shell:not(.home) .wp-site-blocks > main {
+    padding-top: clamp(16px, 2.2vw, 24px) !important;
+    padding-bottom: clamp(24px, 3vw, 36px) !important;
+}
+body.pa-sinova-block-shell:not(.home) .wp-site-blocks > main > .wp-block-group:first-child,
+body.pa-sinova-block-shell:not(.home) .wp-site-blocks > main > .wp-block-group:first-child > .wp-block-group:first-child {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    margin-top: 0 !important;
+    margin-block-start: 0 !important;
 }
 body.home.pa-sinova-block-shell .wp-block-post-content {
     padding-top: 0 !important;
+}
+body.pa-sinova-block-shell:not(.home) .wp-site-blocks > main > h1:first-child,
+body.pa-sinova-block-shell:not(.home) .wp-block-post-title {
+    margin-top: 0 !important;
+    margin-block-start: 0 !important;
+}
+body.pa-sinova-classic-shell:not(.home) .site-content,
+body.pa-sinova-classic-shell:not(.home) #content.site-content {
+    margin-top: 0 !important;
+}
+body.pa-sinova-classic-shell:not(.home) .site-content .ast-container {
+    padding-top: clamp(16px, 2.2vw, 24px);
 }
 body.pa-sinova-block-shell .wp-site-blocks .is-layout-constrained > :where(:not(.alignfull)),
 body.pa-sinova-classic-shell .ast-container {

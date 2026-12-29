@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.3.3
+ * Version: 3.3.4
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.3');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261224-4');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.4');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261229-1');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -604,6 +604,9 @@ function pa_sinova_get_settings(): array {
         'hmac_secret'              => '',
         'turnstile_site_key'       => '',
         'turnstile_secret_key'     => '',
+        'turnstile_verified_hash'  => '',
+        'calendar_ics_url'         => '',
+        'calendar_hide_external_meeting_links' => '1',
         'accent_palette'           => 'gold',
         'custom_color_mode'        => '0',
         'custom_primary_color'     => '#056e4f',
@@ -1412,6 +1415,7 @@ function pa_sinova_iframe_origins(?string $extraHtml = null): array {
         'https://*.badilag.net',
         'https://drive.google.com',
         'https://docs.google.com',
+        'https://calendar.google.com',
         'https://www.google.com',
         'https://maps.google.com',
         'https://lookerstudio.google.com',
@@ -1786,6 +1790,7 @@ function pa_sinova_check_iframe_blocked_by_target(string $url, bool $bypassCache
         'youtu.be',
         'docs.google.com',
         'drive.google.com',
+        'calendar.google.com',
         'maps.google.com',
         'lookerstudio.google.com',
         'datastudio.google.com',
@@ -2862,6 +2867,12 @@ function pa_sinova_resolve_page_admin_shortcuts(WP_Post $post, bool $assumeAllCa
             'label' => 'Kelola Jadwal Sidang',
             'url'   => $hubBase . '&tab=data&rec_type=jadwal',
         );
+    } elseif ($canHub && (stripos($rawContent, '[pa_kalender_kegiatan') !== false || $slug === 'kalender-kegiatan')) {
+        $contextLabel = 'Kalender Kegiatan Satker';
+        $primary      = array(
+            'label' => 'Kelola Kalender & Google Calendar',
+            'url'   => $hubBase . '&tab=data&rec_type=kegiatan',
+        );
     } elseif ($canHub && (stripos($rawContent, '[pa_statistik_perkara') !== false || $slug === 'statistik-perkara')) {
         $contextLabel = 'Statistik Perkara';
         $primary      = array(
@@ -3289,6 +3300,12 @@ function pa_sinova_static_seed_pages(): array {
             'parent'  => 'Transparansi',
             'code'    => 'ZI',
             'content' => '<h2>Pembangunan Zona Integritas Menuju WBK &amp; WBBM</h2><p>Komitmen satuan kerja dalam mewujudkan wilayah bebas dari korupsi dan wilayah birokrasi bersih melayani pada 6 area perubahan:</p>[pa_sinova_zi_grid]',
+        ),
+        'kalender-kegiatan' => array(
+            'title'   => 'Kalender Kegiatan',
+            'parent'  => 'Berita & Publikasi',
+            'code'    => 'B5.1',
+            'content' => '<h2>Kalender Kegiatan &amp; Agenda Resmi Satuan Kerja</h2><p>Jadwal kegiatan kedinasan, rapat koordinasi, pembinaan daring, dan agenda resmi satuan kerja.</p>[pa_kalender_kegiatan]',
         ),
     );
 }
@@ -3942,6 +3959,7 @@ function pa_sinova_home_block_catalog(): array {
         'sipp_tracker'       => array('label' => 'Penelusuran Perkara (SIPP · Opsional)', 'default_w' => 12, 'default_h' => 1, 'icon' => '🔎'),
         'sipp_perkara'       => array('label' => 'Daftar Perkara Terbaru (Live SIPP)', 'default_w' => 12, 'default_h' => 1, 'icon' => '⚖'),
         'schedule'           => array('label' => 'Jadwal Sidang', 'default_w' => 7, 'default_h' => 1, 'icon' => '📅'),
+        'kalender_kegiatan'  => array('label' => 'Kalender Kegiatan & Agenda Satker', 'default_w' => 12, 'default_h' => 1, 'icon' => '🗓'),
         'stats'              => array('label' => 'Statistik Perkara', 'default_w' => 5, 'default_h' => 1, 'icon' => '📊'),
         'statistik_pegawai'  => array('label' => 'Statistik Pegawai (SIMTEPA)', 'default_w' => 12, 'default_h' => 1, 'icon' => '👥'),
         'inovasi'            => array('label' => 'Inovasi Layanan Satker', 'default_w' => 12, 'default_h' => 1, 'icon' => '✨'),
@@ -4840,16 +4858,20 @@ function pa_sinova_sanitize_home_blocks($rawBlocks, bool $forRead = false): arra
                 $bCfg['ticker_scroll'] = ((string) $rawCfg['ticker_scroll'] === '0' || $rawCfg['ticker_scroll'] === false) ? '0' : '1';
             }
         } else {
-            $maxCount = ($type === 'inovasi') ? 20 : 12;
-            $minCount = ($type === 'inovasi') ? 2 : 1;
+            $maxCount = ($type === 'inovasi') ? 20 : (($type === 'kalender_kegiatan') ? 30 : 12);
+            $minCount = ($type === 'inovasi' || $type === 'kalender_kegiatan') ? 2 : 1;
             if (isset($rawCfg['count'])) {
                 $bCfg['count'] = max($minCount, min($maxCount, (int) $rawCfg['count']));
             }
             if (isset($rawCfg['limit'])) {
-                $bCfg['limit'] = max(2, min(25, (int) $rawCfg['limit']));
+                $limMax        = ($type === 'kalender_kegiatan') ? 30 : 25;
+                $bCfg['limit'] = max(2, min($limMax, (int) $rawCfg['limit']));
             }
             if ($type === 'inovasi' && !empty($rawCfg['count_custom'])) {
                 $bCfg['count_custom'] = '1';
+            }
+            if ($type === 'kalender_kegiatan' && !empty($rawCfg['cal_layout']) && in_array((string) $rawCfg['cal_layout'], array('split', 'compact'), true)) {
+                $bCfg['cal_layout'] = (string) $rawCfg['cal_layout'];
             }
         }
         if ($type === 'stats') {
@@ -5858,19 +5880,43 @@ add_action('admin_menu', static function () {
 });
 
 /**
- * Menghasilkan matriks & SVG QR Code ISO/IEC 18004 (Version 5-L, <=106 byte, 1 blok RS) secara lokal.
+ * Menghasilkan matriks & SVG QR Code ISO/IEC 18004 (Version 3-L s.d. 10-L otomatis, <=271 byte) secara lokal.
  */
 function pa_sinova_totp_qr_svg(string $payload): string {
     $bytes = array_values(unpack('C*', $payload));
     $len   = count($bytes);
-    if ($len === 0 || $len > 106) {
+    if ($len === 0 || $len > 271) {
         return '';
     }
-    $size = 37; // Version 5
 
-    // 1. Bitstream: Mode 0100 (Byte), 8-bit count, data, terminator, padding 0xEC/0x11 hingga 108 byte
+    // [version => [size, ec_per_block, b1, d1, b2, d2, rem_bits, align_coords, max_bytes]]
+    $specs = array(
+        3  => array(29, 15, 1, 55,  0, 0,  7, array(6, 22),     53),
+        4  => array(33, 20, 1, 80,  0, 0,  7, array(6, 26),     78),
+        5  => array(37, 26, 1, 108, 0, 0,  7, array(6, 30),     106),
+        6  => array(41, 18, 2, 68,  0, 0,  7, array(6, 34),     134),
+        7  => array(45, 20, 2, 78,  0, 0,  0, array(6, 22, 38), 154),
+        8  => array(49, 24, 2, 97,  0, 0,  0, array(6, 24, 42), 192),
+        9  => array(53, 30, 2, 116, 0, 0,  0, array(6, 26, 46), 230),
+        10 => array(57, 18, 2, 68,  2, 69, 0, array(6, 28, 50), 271),
+    );
+    $ver = 0;
+    foreach ($specs as $vNum => $sp) {
+        if ($len <= $sp[8]) {
+            $ver = $vNum;
+            break;
+        }
+    }
+    if ($ver === 0) {
+        return '';
+    }
+    list($size, $ecLen, $b1, $d1, $b2, $d2, $remBits, $alignCoords) = $specs[$ver];
+    $totalDataCw = ($b1 * $d1) + ($b2 * $d2);
+    $cntBits     = ($ver <= 9) ? 8 : 16;
+
+    // 1. Bitstream: Mode 0100 (Byte), count (8-bit V3-V9 / 16-bit V10), data, terminator, padding 0xEC/0x11
     $bits = array(0, 1, 0, 0);
-    for ($i = 7; $i >= 0; $i--) {
+    for ($i = $cntBits - 1; $i >= 0; $i--) {
         $bits[] = ($len >> $i) & 1;
     }
     foreach ($bytes as $b) {
@@ -5878,7 +5924,7 @@ function pa_sinova_totp_qr_svg(string $payload): string {
             $bits[] = ($b >> $i) & 1;
         }
     }
-    $maxBits = 108 * 8;
+    $maxBits = $totalDataCw * 8;
     for ($i = 0; $i < 4 && count($bits) < $maxBits; $i++) {
         $bits[] = 0;
     }
@@ -5895,7 +5941,7 @@ function pa_sinova_totp_qr_svg(string $payload): string {
         }
     }
     $dataCw = array();
-    for ($i = 0; $i < 108; $i++) {
+    for ($i = 0; $i < $totalDataCw; $i++) {
         $v = 0;
         for ($j = 0; $j < 8; $j++) {
             $v = ($v << 1) | $bits[$i * 8 + $j];
@@ -5903,14 +5949,14 @@ function pa_sinova_totp_qr_svg(string $payload): string {
         $dataCw[] = $v;
     }
 
-    // 2. GF(256) poly 0x11D Reed-Solomon (26 EC codewords)
+    // 2. GF(256) poly 0x11D Reed-Solomon multi-block encoding & interleaving
     $exp = array_fill(0, 512, 0);
     $log = array_fill(0, 256, 0);
     $x   = 1;
     for ($i = 0; $i < 255; $i++) {
-        $exp[$i]     = $x;
+        $exp[$i]       = $x;
         $exp[$i + 255] = $x;
-        $log[$x]     = $i;
+        $log[$x]       = $i;
         $x <<= 1;
         if ($x & 0x100) {
             $x ^= 0x11D;
@@ -5919,8 +5965,7 @@ function pa_sinova_totp_qr_svg(string $payload): string {
     $gfMul = static function (int $a, int $b) use ($exp, $log): int {
         return ($a === 0 || $b === 0) ? 0 : $exp[$log[$a] + $log[$b]];
     };
-    $ecLen = 26;
-    $gen   = array(1);
+    $gen = array(1);
     for ($i = 0; $i < $ecLen; $i++) {
         $next = array_fill(0, count($gen) + 1, 0);
         $a    = $exp[$i];
@@ -5930,24 +5975,50 @@ function pa_sinova_totp_qr_svg(string $payload): string {
         }
         $gen = $next;
     }
-    $msg = array_merge($dataCw, array_fill(0, $ecLen, 0));
-    for ($i = 0; $i < 108; $i++) {
-        $coef = $msg[$i];
-        if ($coef !== 0) {
-            for ($j = 1; $j <= $ecLen; $j++) {
-                $msg[$i + $j] ^= $gfMul($gen[$j], $coef);
+
+    $dataBlocks = array();
+    $ecBlocks   = array();
+    $offset     = 0;
+    $blockLens  = array_merge(array_fill(0, $b1, $d1), $b2 > 0 ? array_fill(0, $b2, $d2) : array());
+    foreach ($blockLens as $blen) {
+        $blk = array_slice($dataCw, $offset, $blen);
+        $offset += $blen;
+        $dataBlocks[] = $blk;
+        $msg = array_merge($blk, array_fill(0, $ecLen, 0));
+        for ($i = 0; $i < $blen; $i++) {
+            $coef = $msg[$i];
+            if ($coef !== 0) {
+                for ($j = 1; $j <= $ecLen; $j++) {
+                    $msg[$i + $j] ^= $gfMul($gen[$j], $coef);
+                }
+            }
+        }
+        $ecBlocks[] = array_slice($msg, $blen);
+    }
+
+    $allCw    = array();
+    $maxDataL = ($b2 > 0) ? max($d1, $d2) : $d1;
+    for ($i = 0; $i < $maxDataL; $i++) {
+        foreach ($dataBlocks as $blk) {
+            if ($i < count($blk)) {
+                $allCw[] = $blk[$i];
             }
         }
     }
-    $allCw = array_merge($dataCw, array_slice($msg, 108));
+    for ($i = 0; $i < $ecLen; $i++) {
+        foreach ($ecBlocks as $eblk) {
+            $allCw[] = $eblk[$i];
+        }
+    }
+
     $stream = array();
     foreach ($allCw as $cw) {
         for ($i = 7; $i >= 0; $i--) {
             $stream[] = ($cw >> $i) & 1;
         }
     }
-    for ($i = 0; $i < 7; $i++) {
-        $stream[] = 0; // Version 5 remainder bits
+    for ($i = 0; $i < $remBits; $i++) {
+        $stream[] = 0;
     }
 
     // 3. Matriks modul & pola fungsi
@@ -5971,17 +6042,32 @@ function pa_sinova_totp_qr_svg(string $payload): string {
     $drawFinder(0, 0);
     $drawFinder(0, $size - 7);
     $drawFinder($size - 7, 0);
-    // Alignment (30, 30)
-    for ($dr = -2; $dr <= 2; $dr++) {
-        for ($dc = -2; $dc <= 2; $dc++) {
-            $setFunc(30 + $dr, 30 + $dc, max(abs($dr), abs($dc)) !== 1);
+
+    // Alignment patterns (Tabel E.1), skip 3 sudut finder
+    $lastCoord = $alignCoords[count($alignCoords) - 1];
+    foreach ($alignCoords as $ar) {
+        foreach ($alignCoords as $ac) {
+            if (($ar === 6 && $ac === 6) || ($ar === 6 && $ac === $lastCoord) || ($ar === $lastCoord && $ac === 6)) {
+                continue;
+            }
+            for ($dr = -2; $dr <= 2; $dr++) {
+                for ($dc = -2; $dc <= 2; $dc++) {
+                    $setFunc($ar + $dr, $ac + $dc, max(abs($dr), abs($dc)) !== 1);
+                }
+            }
         }
     }
-    // Timing
+
+    // Timing patterns (jangan menimpa alignment pattern pada V7-V10)
     for ($i = 8; $i < $size - 8; $i++) {
-        $setFunc(6, $i, $i % 2 === 0);
-        $setFunc($i, 6, $i % 2 === 0);
+        if (!$func[6][$i]) {
+            $setFunc(6, $i, $i % 2 === 0);
+        }
+        if (!$func[$i][6]) {
+            $setFunc($i, 6, $i % 2 === 0);
+        }
     }
+
     // Dark module & reserve format info
     $setFunc($size - 8, 8, true);
     for ($i = 0; $i <= 8; $i++) {
@@ -5994,6 +6080,24 @@ function pa_sinova_totp_qr_svg(string $payload): string {
         $setFunc(8, $i, false);
         if ($i > $size - 8) {
             $setFunc($i, 8, false);
+        }
+    }
+
+    // Version Information BCH (18,6) generator 0x1F25 untuk Version 7-10
+    if ($ver >= 7) {
+        $vRem = $ver << 12;
+        for ($bi = 5; $bi >= 0; $bi--) {
+            if (($vRem >> ($bi + 12)) & 1) {
+                $vRem ^= (0x1F25 << $bi);
+            }
+        }
+        $vInfo = ($ver << 12) | $vRem;
+        for ($bi = 0; $bi < 18; $bi++) {
+            $vBit = (bool) (($vInfo >> $bi) & 1);
+            $va   = intdiv($bi, 3);
+            $vm   = $bi % 3;
+            $setFunc($size - 11 + $vm, $va, $vBit);
+            $setFunc($va, $size - 11 + $vm, $vBit);
         }
     }
 
@@ -6032,8 +6136,6 @@ function pa_sinova_totp_qr_svg(string $payload): string {
         }
     }
     $fmt = (($fmtData << 10) | $rem) ^ 0x5412;
-    // ISO/IEC 18004 Section 7.9 format information placement:
-    // Bit 14 (MSB) starts at top-left (8,0) & bottom-left ($size-1,8); Bit 0 (LSB) at (0,8) & (8,$size-1).
     for ($i = 0; $i < 15; $i++) {
         $b = (bool) (($fmt >> $i) & 1);
         if ($i < 6) {
@@ -6059,7 +6161,6 @@ function pa_sinova_totp_qr_svg(string $payload): string {
     for ($r = 0; $r < $size; $r++) {
         for ($c = 0; $c < $size; $c++) {
             if (!empty($grid[$r][$c])) {
-                // Standard 4-module ISO/IEC 18004 quiet zone on all edges
                 $paths .= 'M' . ($c + 4) . ',' . ($r + 4) . 'h1v1h-1z';
             }
         }
@@ -6300,6 +6401,7 @@ function pa_sinova_delete_docs_by_ids(array $rawIds, array $allowedSlugs = array
 function pa_sinova_record_types_catalog(): array {
     return array(
         'jadwal'     => 'Jadwal Sidang',
+        'kegiatan'   => 'Kalender Kegiatan Satker',
         'putusan'    => 'Putusan Pilihan (SIPP)',
         'pegawai'    => 'Pejabat & Pegawai',
         'ghaib'      => 'Panggilan Ghaib',
@@ -6458,6 +6560,42 @@ function pa_sinova_build_record_payload(array $input): array {
             'desa'  => $recM1,
             'jarak' => $recM2,
             'biaya' => $recM3,
+        );
+    } elseif ($recType === 'kegiatan') {
+        if ($recDate === '') {
+            return array('error' => 'Gagal: Tanggal mulai kegiatan wajib diisi.');
+        }
+        $endDate = trim($recM2);
+        if ($endDate !== '') {
+            if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $endDate, $endParts)
+                || !checkdate((int) $endParts[2], (int) $endParts[3], (int) $endParts[1])) {
+                return array('error' => 'Gagal: Format tanggal selesai kegiatan tidak valid (gunakan YYYY-MM-DD).');
+            }
+            if ($endDate < $recDate) {
+                return array('error' => 'Gagal: Tanggal selesai kegiatan tidak boleh lebih awal dari tanggal mulai.');
+            }
+        }
+        $rawMeetUrl = trim($recM3);
+        if ($rawMeetUrl !== '' && !preg_match('#^https?://#i', $rawMeetUrl) && preg_match('#^[a-z0-9.-]+\.[a-z]{2,}(?:/|$)#i', $rawMeetUrl)) {
+            $rawMeetUrl = 'https://' . $rawMeetUrl;
+        }
+        $meetUrl = $rawMeetUrl !== '' ? esc_url_raw($rawMeetUrl, array('http', 'https')) : '';
+        if ($rawMeetUrl !== '' && (!preg_match('#^https?://#i', $rawMeetUrl) || !wp_parse_url($meetUrl, PHP_URL_HOST))) {
+            return array('error' => 'Gagal: Tautan kegiatan / Zoom harus berupa alamat web HTTPS/HTTP yang valid.');
+        }
+        $vis = sanitize_key((string) ($input['rec_kegiatan_visibility'] ?? ($recM4 ?: 'public')));
+        if (!in_array($vis, array('public', 'internal'), true)) {
+            $vis = 'public';
+        }
+        $kegNotes = array_key_exists('rec_kegiatan_notes', $input)
+            ? sanitize_textarea_field(wp_unslash((string) $input['rec_kegiatan_notes']))
+            : $recM5;
+        $metaArr = array(
+            'jam'             => ($recM1 !== '' ? $recM1 : ('08.30 ' . pa_sinova_timezone_info()['zone'])),
+            'end_date'        => $endDate,
+            'meeting_url'     => $meetUrl,
+            'link_visibility' => $vis,
+            'notes'           => $kegNotes,
         );
     } else {
         $metaArr = array('jam' => ($recM1 !== '' ? $recM1 : '09.00 ' . pa_sinova_timezone_info()['zone']));

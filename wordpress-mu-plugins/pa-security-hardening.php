@@ -590,6 +590,93 @@ function pa_starter_turnstile_disabled(?bool $override = null): bool {
     return defined('PA_DISABLE_TURNSTILE') && PA_DISABLE_TURNSTILE;
 }
 
+function pa_starter_turnstile_verification_hash(string $siteKey, string $secretKey, string $host = ''): string {
+    $resolvedHost = strtolower(trim($host !== '' ? $host : (string) wp_parse_url(home_url('/'), PHP_URL_HOST)));
+    return hash_hmac('sha256', trim($siteKey) . '|' . $resolvedHost, trim($secretKey));
+}
+
+function pa_starter_probe_turnstile_secret(string $secretKey, string $testToken = ''): array {
+    $secret = trim($secretKey);
+    if ($secret === '' || !pa_starter_is_valid_turnstile_key($secret)) {
+        return array(
+            'ok'            => false,
+            'live_verified' => false,
+            'code'          => 'invalid_format',
+            'message'       => 'Format Turnstile Secret Key tidak valid.',
+        );
+    }
+    $token = trim($testToken);
+    $res   = wp_remote_post('https://challenges.cloudflare.com/turnstile/v0/siteverify', array(
+        'timeout' => 8,
+        'body'    => array(
+            'secret'   => $secret,
+            'response' => ($token !== '' ? $token : 'XXXX.DUMMY.TOKEN.XXXX'),
+        ),
+    ));
+    if (is_wp_error($res)) {
+        return array(
+            'ok'            => false,
+            'live_verified' => false,
+            'code'          => 'network_error',
+            'message'       => 'Server hosting gagal menghubungi Cloudflare Turnstile (siteverify). Turnstile ditahan agar admin tidak terkunci.',
+        );
+    }
+    $httpCode = (int) wp_remote_retrieve_response_code($res);
+    $json     = json_decode((string) wp_remote_retrieve_body($res), true);
+    if ($httpCode !== 200 || !is_array($json)) {
+        return array(
+            'ok'            => false,
+            'live_verified' => false,
+            'code'          => 'network_error',
+            'message'       => 'Respons server Cloudflare Turnstile tidak valid (HTTP ' . $httpCode . '). Turnstile ditahan agar admin tidak terkunci.',
+        );
+    }
+    $errCodes = (!empty($json['error-codes']) && is_array($json['error-codes'])) ? array_map('strval', $json['error-codes']) : array();
+    if (in_array('invalid-input-secret', $errCodes, true)) {
+        return array(
+            'ok'            => false,
+            'live_verified' => false,
+            'code'          => 'invalid_secret',
+            'message'       => 'Secret Key ditolak Cloudflare (invalid-input-secret). Pastikan Site Key & Secret Key tidak tertukar.',
+        );
+    }
+    if ($token !== '') {
+        if (!empty($json['success'])) {
+            $respHost = strtolower(trim((string) ($json['hostname'] ?? '')));
+            $siteHost = strtolower(trim((string) wp_parse_url(home_url('/'), PHP_URL_HOST)));
+            $hostOk   = ($respHost === '' || $siteHost === '' || $respHost === $siteHost || in_array($respHost, array('localhost', '127.0.0.1'), true));
+            if ($hostOk) {
+                return array(
+                    'ok'            => true,
+                    'live_verified' => true,
+                    'code'          => 'verified',
+                    'hostname'      => $respHost,
+                    'message'       => '',
+                );
+            }
+            return array(
+                'ok'            => true,
+                'live_verified' => false,
+                'code'          => 'hostname_mismatch',
+                'hostname'      => $respHost,
+                'message'       => 'Hostname widget Turnstile (' . $respHost . ') berbeda dengan domain situs ini (' . $siteHost . ').',
+            );
+        }
+        return array(
+            'ok'            => true,
+            'live_verified' => false,
+            'code'          => 'token_unverified',
+            'message'       => 'Secret Key dikenali, tetapi token uji widget belum terverifikasi.',
+        );
+    }
+    return array(
+        'ok'            => true,
+        'live_verified' => false,
+        'code'          => 'secret_valid',
+        'message'       => '',
+    );
+}
+
 function pa_starter_turnstile_config_status(?array $cfgOverride = null, ?bool $disableOverride = null): array {
     if (pa_starter_turnstile_disabled($disableOverride)) {
         return array(
@@ -631,6 +718,16 @@ function pa_starter_turnstile_config_status(?array $cfgOverride = null, ?bool $d
             'reason'     => 'Turnstile Site Key dan Secret Key tidak boleh bernilai sama.',
         );
     }
+    $hasConstOverride = (defined('PA_TURNSTILE_SITE_KEY') && trim((string) PA_TURNSTILE_SITE_KEY) !== '')
+        || (defined('PA_TURNSTILE_SECRET_KEY') && trim((string) PA_TURNSTILE_SECRET_KEY) !== '');
+    if ($cfgOverride === null && !$hasConstOverride && isset($cfg['turnstile_verified_hash']) && (string) $cfg['turnstile_verified_hash'] === 'pending') {
+        return array(
+            'status'     => 'unverified',
+            'site_key'   => '',
+            'secret_key' => '',
+            'reason'     => 'Widget Turnstile belum lulus uji muat di domain ini; halaman login tetap memakai CAPTCHA offline bawaan agar admin tidak terkunci.',
+        );
+    }
     return array(
         'status'     => 'active',
         'site_key'   => $siteKey,
@@ -647,27 +744,111 @@ function pa_starter_login_turnstile(?array $cfgOverride = null, ?bool $disableOv
     return null;
 }
 
+function pa_starter_has_third_party_turnstile_login(): bool {
+    if (function_exists('cfturnstile_field_login') || class_exists('Simple_Cloudflare_Turnstile') || defined('SIMPLE_CLOUDFLARE_TURNSTILE_VERSION')) {
+        return true;
+    }
+    if (function_exists('get_option')) {
+        $activePlugins = get_option('active_plugins', array());
+        if (is_array($activePlugins)) {
+            foreach ($activePlugins as $plugFile) {
+                if (is_string($plugFile) && preg_match('/(?:^|\/)(?:simple-cloudflare-turnstile|wp-cloudflare-turnstile|cf-turnstile|easy-cloudflare-turnstile)(?:\/|\.php$)/i', $plugFile)) {
+                    return true;
+                }
+            }
+        }
+    }
+    $wpScripts = $GLOBALS['wp_scripts'] ?? null;
+    if (is_object($wpScripts) && !empty($wpScripts->registered) && is_array($wpScripts->registered)) {
+        foreach ($wpScripts->registered as $handle => $dep) {
+            if ((string) $handle === 'cf-turnstile' || !is_object($dep)) {
+                continue;
+            }
+            $src = (string) ($dep->src ?? '');
+            if ($src !== '' && stripos($src, 'challenges.cloudflare.com/turnstile/') !== false) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+function pa_starter_generate_math_captcha_challenge(): array {
+    $a     = wp_rand(2, 9);
+    $b     = wp_rand(1, 9);
+    $exp   = (string) (time() + 900);
+    $nonce = wp_generate_password(12, false, false);
+    $sig   = hash_hmac('sha256', ($a + $b) . '|' . $exp . '|' . $nonce . '|' . pa_starter_client_ip_hash(), wp_salt('auth'));
+    return array(
+        'a'     => $a,
+        'b'     => $b,
+        'token' => base64_encode($exp . '|' . $nonce . '|' . $sig),
+    );
+}
+
+function pa_starter_verify_math_captcha_submission(string $ansField = 'pa_captcha_ans', string $tokField = 'pa_captcha_token') {
+    $ans   = trim((string) ($_POST[$ansField] ?? ''));
+    $raw   = base64_decode((string) ($_POST[$tokField] ?? ''), true);
+    $parts = is_string($raw) ? explode('|', $raw) : array();
+    $ipHash = pa_starter_client_ip_hash();
+    if (count($parts) !== 3 || !ctype_digit($parts[0]) || (int) $parts[0] < time() || !preg_match('/^[a-zA-Z0-9_-]{6,64}$/', $parts[1])) {
+        return new WP_Error('pa_captcha_expired', '<strong>Keamanan:</strong> Sesi CAPTCHA kedaluwarsa, muat ulang halaman.');
+    }
+    $expected = hash_hmac('sha256', $ans . '|' . $parts[0] . '|' . $parts[1] . '|' . $ipHash, wp_salt('auth'));
+    if (!hash_equals($expected, $parts[2])) {
+        return new WP_Error('pa_captcha_wrong', '<strong>Keamanan:</strong> Jawaban verifikasi salah.');
+    }
+    $usedKey = 'pa_cap_used_' . md5($parts[1] . '|' . $ipHash);
+    if (get_transient($usedKey)) {
+        return new WP_Error('pa_captcha_expired', '<strong>Keamanan:</strong> Sesi CAPTCHA sudah digunakan, muat ulang halaman.');
+    }
+    set_transient($usedKey, 1, 900);
+    return true;
+}
+
 add_action('login_enqueue_scripts', static function () {
-    if (pa_starter_login_turnstile() !== null) {
+    if (pa_starter_login_turnstile() !== null && !pa_starter_has_third_party_turnstile_login()) {
         wp_enqueue_script('cf-turnstile', 'https://challenges.cloudflare.com/turnstile/v0/api.js', array(), null, true);
     }
-    echo '<style>.pa-captcha-box{margin:0 0 16px;padding:12px 14px;border:1.5px solid #C9A227;border-radius:8px;background:#f4faf7}.pa-captcha-box label{display:block;font-weight:700;color:#056e4f;margin-bottom:6px;font-size:13px}.pa-captcha-box input[type="text"]{width:100%;margin-bottom:0!important;font-size:16px;padding:6px 10px;border:1px solid #056e4f;border-radius:6px}.pa-hp-wrap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;opacity:0}</style>';
+    echo '<style>.pa-captcha-box{margin:0 0 16px;padding:12px 14px;border:1.5px solid #C9A227;border-radius:8px;background:#f4faf7}.pa-captcha-box label{display:block;font-weight:700;color:#056e4f;margin-bottom:6px;font-size:13px}.pa-captcha-box input[type="text"]{width:100%;margin-bottom:0!important;font-size:16px;padding:6px 10px;border:1px solid #056e4f;border-radius:6px}.pa-ts-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}.pa-ts-head label{margin:0}.pa-ts-reload,.pa-ts-fb-trigger{background:none;border:0;padding:0;color:#056e4f;font-size:12px;font-weight:700;cursor:pointer;text-decoration:underline}.pa-ts-note{margin:6px 0 0;font-size:12px;line-height:1.45;color:#92400e}.pa-ts-fb-wrap{margin-top:10px;padding-top:10px;border-top:1px dashed #d97706}.pa-hp-wrap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;opacity:0}</style>';
 });
 
 add_action('login_form', static function () {
     $ts = pa_starter_login_turnstile();
     echo '<div class="pa-hp-wrap" aria-hidden="true"><label for="pa_hp_website">Website</label><input type="text" name="pa_hp_website" id="pa_hp_website" value="" tabindex="-1" autocomplete="off"></div>';
     if ($ts !== null) {
-        echo '<div class="pa-captcha-box"><label>Verifikasi Cloudflare Turnstile</label><div class="cf-turnstile" data-sitekey="' . esc_attr($ts['site_key']) . '" data-theme="light"></div></div>';
+        if (pa_starter_has_third_party_turnstile_login()) {
+            return;
+        }
+        $fb = pa_starter_generate_math_captcha_challenge();
+        $nonceAttr = function_exists('pa_starter_csp_nonce') ? ' nonce="' . esc_attr((string) pa_starter_csp_nonce()) . '"' : '';
+        echo '<div class="pa-captcha-box" id="pa-ts-box">';
+        echo '<div class="pa-ts-head"><label>Verifikasi Cloudflare Turnstile</label><button type="button" class="pa-ts-reload" id="pa-ts-reload-btn">&#8635; Muat Ulang</button></div>';
+        echo '<div class="cf-turnstile" id="pa-cf-turnstile-box" data-sitekey="' . esc_attr($ts['site_key']) . '" data-theme="light" data-action="login" data-callback="paSinovaTsOk" data-error-callback="paSinovaTsErr" data-expired-callback="paSinovaTsExp"></div>';
+        echo '<input type="hidden" name="pa_ts_fallback_reason" id="pa_ts_fallback_reason" value="">';
+        echo '<p class="pa-ts-note" id="pa-ts-status" hidden></p>';
+        echo '<div class="pa-ts-fb-wrap" id="pa-ts-fallback-math" hidden>';
+        echo '<p class="pa-ts-note" style="margin:0 0 8px;">Widget Cloudflare Turnstile gagal dimuat di jaringan/domain ini. Gunakan verifikasi hitung cadangan berikut agar tetap dapat login:</p>';
+        echo '<label for="pa_ts_fb_ans">Verifikasi Cadangan: Berapa hasil <strong>' . esc_html($fb['a'] . ' + ' . $fb['b']) . '</strong>?</label>';
+        echo '<input type="text" id="pa_ts_fb_ans" name="pa_ts_fb_ans" inputmode="numeric" pattern="[0-9]*" autocomplete="off">';
+        echo '<input type="hidden" name="pa_ts_fb_token" value="' . esc_attr($fb['token']) . '">';
+        echo '</div>';
+        echo '</div>';
+        echo '<script' . $nonceAttr . '>(function(){'
+            . 'var ok=false,fbOn=false,box=document.getElementById("pa-ts-fallback-math"),ans=document.getElementById("pa_ts_fb_ans"),rsn=document.getElementById("pa_ts_fallback_reason"),st=document.getElementById("pa-ts-status"),rl=document.getElementById("pa-ts-reload-btn"),frm=document.getElementById("loginform");'
+            . 'function showFb(reason){if(fbOn)return;fbOn=true;if(rsn)rsn.value=reason||"client_fallback";if(box)box.hidden=false;if(ans)ans.required=true;if(st){st.hidden=true;}}'
+            . 'function setStatus(txt,withBtn){if(!st)return;st.textContent="";st.appendChild(document.createTextNode(txt+" "));if(withBtn){var b=document.createElement("button");b.type="button";b.className="pa-ts-fb-trigger";b.textContent="Gunakan Verifikasi Hitung Cadangan";b.addEventListener("click",function(){showFb("manual_fallback");});st.appendChild(b);}st.hidden=false;}'
+            . 'window.paSinovaTsOk=function(){ok=true;if(st)st.hidden=true;};'
+            . 'window.paSinovaTsErr=function(code){ok=false;showFb("err:"+(code||"widget_error"));};'
+            . 'window.paSinovaTsExp=function(){ok=false;if(window.turnstile&&typeof window.turnstile.reset==="function"){try{window.turnstile.reset("#pa-cf-turnstile-box");}catch(e){showFb("expired_reset_fail");}}};'
+            . 'if(rl){rl.addEventListener("click",function(){ok=false;if(window.turnstile&&typeof window.turnstile.reset==="function"){try{window.turnstile.reset("#pa-cf-turnstile-box");setStatus("Memuat ulang verifikasi Turnstile...",true);}catch(e){showFb("reload_error");}}else{showFb("script_unavailable");}});}'
+            . 'setTimeout(function(){if(ok||fbOn)return;var inp=frm?frm.querySelector("input[name=\"cf-turnstile-response\"]"):null;if(inp&&inp.value){ok=true;return;}if(typeof window.turnstile==="undefined"){showFb("script_blocked");}else{setStatus("Verifikasi Turnstile belum selesai.",true);}},6500);'
+            . 'if(frm){frm.addEventListener("submit",function(ev){if(fbOn)return;var inp=frm.querySelector("input[name=\"cf-turnstile-response\"]");if(!inp||!inp.value){ev.preventDefault();setStatus("Harap tunggu verifikasi Turnstile selesai atau:",true);}});}'
+            . '})();</script>';
         return;
     }
-    $a = wp_rand(2, 9);
-    $b = wp_rand(1, 9);
-    $exp = (string) (time() + 900);
-    $nonce = wp_generate_password(12, false, false);
-    $sig = hash_hmac('sha256', ($a + $b) . '|' . $exp . '|' . $nonce . '|' . pa_starter_client_ip_hash(), wp_salt('auth'));
-    $token = base64_encode($exp . '|' . $nonce . '|' . $sig);
-    echo '<div class="pa-captcha-box"><label for="pa_captcha_ans">Verifikasi Keamanan: Berapa hasil <strong>' . esc_html("{$a} + {$b}") . '</strong>?</label><input type="text" id="pa_captcha_ans" name="pa_captcha_ans" inputmode="numeric" pattern="[0-9]*" autocomplete="off" required><input type="hidden" name="pa_captcha_token" value="' . esc_attr($token) . '"></div>';
+    $ch = pa_starter_generate_math_captcha_challenge();
+    echo '<div class="pa-captcha-box"><label for="pa_captcha_ans">Verifikasi Keamanan: Berapa hasil <strong>' . esc_html("{$ch['a']} + {$ch['b']}") . '</strong>?</label><input type="text" id="pa_captcha_ans" name="pa_captcha_ans" inputmode="numeric" pattern="[0-9]*" autocomplete="off" required><input type="hidden" name="pa_captcha_token" value="' . esc_attr($ch['token']) . '"></div>';
 });
 
 add_filter('authenticate', static function ($user) {
@@ -691,45 +872,66 @@ add_filter('authenticate', static function ($user) {
 
     $ts = pa_starter_login_turnstile();
     if ($ts !== null) {
-        $resp = sanitize_text_field(wp_unslash((string) ($_POST['cf-turnstile-response'] ?? '')));
-        if ($resp === '') return $reject('pa_turnstile_missing', '<strong>Keamanan:</strong> Harap selesaikan verifikasi Turnstile.');
+        if (pa_starter_has_third_party_turnstile_login() && !isset($_POST['pa_ts_fallback_reason'])) {
+            return $user;
+        }
+        $resp     = sanitize_text_field(wp_unslash((string) ($_POST['cf-turnstile-response'] ?? '')));
+        $fbReason = sanitize_text_field(wp_unslash((string) ($_POST['pa_ts_fallback_reason'] ?? '')));
+        $hasFbAns = isset($_POST['pa_ts_fb_ans'], $_POST['pa_ts_fb_token']) && trim((string) $_POST['pa_ts_fb_ans']) !== '';
+        if ($resp === '') {
+            if ($fbReason !== '' && $hasFbAns) {
+                $fbCheck = pa_starter_verify_math_captcha_submission('pa_ts_fb_ans', 'pa_ts_fb_token');
+                if ($fbCheck === true) {
+                    pa_starter_security_log('login-turnstile-client-fallback', sanitize_user((string) $_POST['log']) . ' (' . $fbReason . ')');
+                    set_transient('pa_sinova_ts_runtime_warn', $fbReason, DAY_IN_SECONDS);
+                    return $user;
+                }
+                return $reject($fbCheck->get_error_code(), $fbCheck->get_error_message());
+            }
+            return $reject('pa_turnstile_missing', '<strong>Keamanan:</strong> Harap selesaikan verifikasi Turnstile.');
+        }
         $res = wp_remote_post('https://challenges.cloudflare.com/turnstile/v0/siteverify', array(
             'timeout' => 8,
             'body'    => array('secret' => $ts['secret_key'], 'response' => $resp),
         ));
         $tsJson = !is_wp_error($res) ? json_decode((string) wp_remote_retrieve_body($res), true) : null;
         if (is_wp_error($res) || !is_array($tsJson) || empty($tsJson['success'])) {
+            $errCodes = (is_array($tsJson) && !empty($tsJson['error-codes']) && is_array($tsJson['error-codes']))
+                ? array_map('sanitize_key', array_slice($tsJson['error-codes'], 0, 3))
+                : array();
             $tsErr = is_wp_error($res)
                 ? ('http:' . $res->get_error_code())
-                : (!empty($tsJson['error-codes']) && is_array($tsJson['error-codes'])
-                    ? implode(',', array_map('sanitize_key', array_slice($tsJson['error-codes'], 0, 3)))
-                    : 'verify-failed');
+                : (!empty($errCodes) ? implode(',', $errCodes) : 'verify-failed');
+            $serverRecoverable = is_wp_error($res)
+                || in_array('invalid-input-secret', $errCodes, true)
+                || in_array('timeout-or-duplicate', $errCodes, true)
+                || in_array('internal-error', $errCodes, true)
+                || ($fbReason !== '' && $hasFbAns);
+            if ($serverRecoverable && $hasFbAns && pa_starter_verify_math_captcha_submission('pa_ts_fb_ans', 'pa_ts_fb_token') === true) {
+                pa_starter_security_log('login-turnstile-server-fallback', sanitize_user((string) $_POST['log']) . ' (' . ($tsErr ?: $fbReason) . ')');
+                set_transient('pa_sinova_ts_runtime_warn', ($tsErr !== '' ? $tsErr : $fbReason), DAY_IN_SECONDS);
+                return $user;
+            }
             pa_starter_security_log('login-turnstile-fail', sanitize_user((string) $_POST['log']) . ' (' . $tsErr . ')');
             return $reject('pa_turnstile_failed', '<strong>Keamanan:</strong> Token Turnstile tidak valid.');
         }
         return $user;
     }
 
-    $ans   = trim((string) ($_POST['pa_captcha_ans'] ?? ''));
-    $raw   = base64_decode((string) ($_POST['pa_captcha_token'] ?? ''), true);
-    $parts = is_string($raw) ? explode('|', $raw) : array();
-    if (count($parts) !== 3 || !ctype_digit($parts[0]) || (int) $parts[0] < time() || !preg_match('/^[a-zA-Z0-9_-]{6,64}$/', $parts[1])) {
-        return $reject('pa_captcha_expired', '<strong>Keamanan:</strong> Sesi CAPTCHA kedaluwarsa, muat ulang halaman.');
+    $mathCheck = pa_starter_verify_math_captcha_submission('pa_captcha_ans', 'pa_captcha_token');
+    if ($mathCheck !== true) {
+        if ($mathCheck->get_error_code() === 'pa_captcha_wrong') {
+            pa_starter_security_log('login-captcha-wrong', sanitize_user((string) $_POST['log']));
+        }
+        return $reject($mathCheck->get_error_code(), $mathCheck->get_error_message());
     }
-    $expected = hash_hmac('sha256', $ans . '|' . $parts[0] . '|' . $parts[1] . '|' . $ipHash, wp_salt('auth'));
-    if (!hash_equals($expected, $parts[2])) {
-        pa_starter_security_log('login-captcha-wrong', sanitize_user((string) $_POST['log']));
-        return $reject('pa_captcha_wrong', '<strong>Keamanan:</strong> Jawaban verifikasi salah.');
-    }
-    $usedKey = 'pa_cap_used_' . md5($parts[1] . '|' . $ipHash);
-    if (get_transient($usedKey)) {
-        return $reject('pa_captcha_expired', '<strong>Keamanan:</strong> Sesi CAPTCHA sudah digunakan, muat ulang halaman.');
-    }
-    set_transient($usedKey, 1, 900);
     return $user;
 }, 15);
 
-add_action('wp_login_failed', static function ($username) {
+add_action('wp_login_failed', static function ($username, $error = null) {
+    if ($error instanceof WP_Error && in_array($error->get_error_code(), array('pa_turnstile_missing', 'pa_captcha_expired'), true)) {
+        return;
+    }
     $ipHash = pa_starter_client_ip_hash();
     $fails  = (int) get_transient('pa_bf_fail_' . $ipHash) + 1;
     set_transient('pa_bf_fail_' . $ipHash, $fails, 900);
@@ -737,7 +939,7 @@ add_action('wp_login_failed', static function ($username) {
         set_transient('pa_bf_lock_' . $ipHash, 1, 900);
         pa_starter_security_log('login-ratelimit-lock', (string) $username . " ({$fails}x gagal)");
     }
-});
+}, 10, 2);
 
 add_filter('send_auth_cookies', static function ($send, $expire = 0, $expiration = 0, $userId = 0, $scheme = '', $token = '') {
     if (!$send || PHP_SAPI === 'cli' || defined('PA_MFA_COMPLETING')) {
@@ -996,11 +1198,21 @@ function pa_starter_totp_consume_recovery(int $userId, string $code): bool {
 function pa_starter_totp_provisioning_uri(WP_User $user, string $secret): string {
     $rawIssuer = function_exists('pa_sinova_satker_name') ? pa_sinova_satker_name() : (get_bloginfo('name') ?: 'PA Portal');
     $issuer    = trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/[^A-Za-z0-9 ._-]/', '', $rawIssuer)));
-    $issuer    = trim(substr($issuer !== '' ? $issuer : 'PAPortal', 0, 20));
+    if (strlen($issuer) > 22) {
+        $issuer = (string) preg_replace('/^Pengadilan Tinggi Agama\b/i', 'PTA', $issuer);
+        $issuer = (string) preg_replace('/^Pengadilan Agama\b/i', 'PA', $issuer);
+        $issuer = (string) preg_replace('/^Mahkamah Syari?yah\b/i', 'MS', $issuer);
+        $issuer = trim((string) preg_replace('/\s+Kelas\s+[IVX]+(?:[- ][AB])?$/i', '', $issuer));
+        if (strlen($issuer) > 26) {
+            $cut = substr($issuer, 0, 26);
+            $sp  = strrpos($cut, ' ');
+            $issuer = trim(($sp !== false && $sp >= 10) ? substr($cut, 0, $sp) : $cut);
+        }
+    }
     if ($issuer === '') {
         $issuer = 'PAPortal';
     }
-    $login     = substr((string) preg_replace('/[^A-Za-z0-9._@-]/', '', (string) $user->user_login), 0, 14) ?: 'operator';
+    $login     = substr((string) preg_replace('/[^A-Za-z0-9._@-]/', '', (string) $user->user_login), 0, 18) ?: 'operator';
     $label     = rawurlencode($issuer . ':' . $login);
     return 'otpauth://totp/' . $label . '?secret=' . rawurlencode($secret) . '&issuer=' . rawurlencode($issuer);
 }
@@ -1141,7 +1353,7 @@ function pa_starter_render_mfa_screen(string $errorMsg = '', string $loginBackUr
         <main class="box">
             <span class="badge">Autentikasi Dua Faktor (MFA)</span>
             <h1>Masukkan Kode Verifikasi</h1>
-            <p>Buka aplikasi <strong>Google / Microsoft Authenticator</strong> Anda lalu masukkan kode 6 digit, atau masukkan salah satu <em>Recovery Code</em>.</p>
+            <p>Buka aplikasi <strong>2FA Authenticator</strong> (ekstensi browser) atau <strong>Google / Microsoft Authenticator</strong> lalu masukkan kode 6 digit (spasi otomatis diabaikan), atau gunakan <em>Recovery Code</em>.</p>
             <?php if ($headersNotice !== '') : ?>
                 <div class="warn"><?php echo esc_html($headersNotice); ?></div>
             <?php endif; ?>
@@ -1268,12 +1480,23 @@ add_action('admin_notices', static function () {
         return;
     }
     $tsSt = pa_starter_turnstile_config_status();
+    $advUrl = admin_url('admin.php?page=pa-sinova-starter&tab=advanced');
     if (($tsSt['status'] ?? '') === 'invalid') {
-        $advUrl = admin_url('admin.php?page=pa-sinova-starter&tab=advanced');
         echo '<div class="notice notice-warning"><p><strong>Peringatan Cloudflare Turnstile (PA SINOVA):</strong> '
             . esc_html((string) ($tsSt['reason'] ?? 'Konfigurasi Turnstile tidak valid.'))
             . ' Demi mencegah admin terkunci, halaman login sementara dialihkan otomatis ke <strong>CAPTCHA offline bawaan</strong>. '
             . '<a href="' . esc_url($advUrl) . '"><strong>Bersihkan atau perbarui di Pengaturan Lanjutan (IT) →</strong></a></p></div>';
+    } elseif (($tsSt['status'] ?? '') === 'unverified') {
+        echo '<div class="notice notice-warning"><p><strong>Cloudflare Turnstile Tertahan Aman:</strong> '
+            . esc_html((string) ($tsSt['reason'] ?? 'Widget Turnstile belum lulus uji di domain ini.'))
+            . ' <a href="' . esc_url($advUrl) . '"><strong>Selesaikan Uji Widget di Pengaturan Lanjutan (IT) →</strong></a></p></div>';
+    } else {
+        $rtWarn = get_transient('pa_sinova_ts_runtime_warn');
+        if (is_string($rtWarn) && $rtWarn !== '') {
+            echo '<div class="notice notice-warning"><p><strong>Peringatan Turnstile Login:</strong> Halaman login sempat beralih ke CAPTCHA Hitung cadangan (kode: <code>'
+                . esc_html($rtWarn)
+                . '</code>). Periksa Site Key, domain Cloudflare, atau plugin Turnstile ganda di <a href="' . esc_url($advUrl) . '"><strong>Pengaturan Lanjutan (IT) →</strong></a></p></div>';
+        }
     }
 });
 
@@ -1931,6 +2154,9 @@ function pa_sinova_github_apply_update(): array {
                 $redactedSettings[$secK] = '[REDACTED]';
             }
         }
+        if (!empty($redactedSettings['calendar_ics_url']) && stripos((string) $redactedSettings['calendar_ics_url'], 'private-') !== false) {
+            $redactedSettings['calendar_ics_url'] = '[REDACTED]';
+        }
         $optSnapshotSafe = $optSnapshot;
         $optSnapshotSafe['settings'] = $redactedSettings;
         @file_put_contents($backupDir . '/satker-options-snapshot.json', wp_json_encode($optSnapshotSafe, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
@@ -2030,7 +2256,7 @@ function pa_sinova_github_rollback_update(): array {
 }
 
 /**
- * Banner notifikasi pembaruan 1-klik khas PA SINOVA (Emerald–Royal Gold) di WP Dashboard & SINOVA Hub.
+ * Banner notifikasi pembaruan 1-klik ringkas & tenang di WP Dashboard & SINOVA Hub.
  */
 function pa_sinova_render_unique_update_banner(array $upd, string $context = 'wp', string $returnTab = 'dashboard'): string {
     $latest  = preg_replace('/[^0-9A-Za-z._-]/', '', (string) ($upd['latest'] ?? ''));
@@ -2038,15 +2264,16 @@ function pa_sinova_render_unique_update_banner(array $upd, string $context = 'wp
     if ($latest === '') {
         return '';
     }
-    $badge      = trim((string) ($upd['notice_badge'] ?? '')) ?: 'UPDATE TERSEDIA';
-    $title      = trim((string) ($upd['notice_title'] ?? '')) ?: ('PA SINOVA ' . pa_sinova_format_version_label($latest) . ' tersedia');
-    $highlights = (isset($upd['notice_highlights']) && is_array($upd['notice_highlights'])) ? $upd['notice_highlights'] : array();
-    if (empty($highlights)) {
-        $highlights = array('Coverflow Pimpinan & Nav MA', 'SIMTEPA Plug & Play + Medsos', 'Berita Adaptif + Tab Artikel', 'Arsip 2027 & 23 Modul Hub', 'Live PTSP 7 Perkara + 9 Hero');
-    }
+    $badge      = trim((string) ($upd['notice_badge'] ?? '')) ?: ('Pembaruan v' . $latest);
+    $rawTitle   = trim((string) ($upd['notice_title'] ?? ''));
+    $compactLbl = 'PA SINOVA ' . pa_sinova_format_version_label($latest) . ' tersedia';
+    $hasLongSub = ($rawTitle !== '' && (mb_strlen($rawTitle, 'UTF-8') > 90 || strpos($rawTitle, '(') !== false));
+    $title      = ($rawTitle !== '' && !$hasLongSub) ? $rawTitle : $compactLbl;
+    $highlights = (isset($upd['notice_highlights']) && is_array($upd['notice_highlights'])) ? array_values(array_filter(array_map('strval', $upd['notice_highlights']))) : array();
     $secUrl     = admin_url('admin.php?page=pa-sinova-starter&tab=security');
     $ghLogUrl   = 'https://github.com/' . (defined('PA_SINOVA_GITHUB_REPO') ? (string) PA_SINOVA_GITHUB_REPO : 'kang-devlp/pa-wordpress-sinova-starter') . '/commits/main';
     $confirmMsg = 'Perbarui PA SINOVA ke ' . pa_sinova_format_version_label($latest) . ' sekarang? Data, berita, dokumen & tampilan tetap aman.';
+    $hasFold    = ($hasLongSub || !empty($highlights));
 
     static $cssPrinted = false;
     ob_start();
@@ -2054,51 +2281,76 @@ function pa_sinova_render_unique_update_banner(array $upd, string $context = 'wp
         $cssPrinted = true;
         ?>
         <style id="pa-sinova-upd-banner-css">
-            @keyframes paUpdPulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(229,193,88,.65)}60%{transform:scale(1.18);box-shadow:0 0 0 6px rgba(229,193,88,0)}}
-            div.notice.pa-upd-hero,.pa-upd-hero{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;background:linear-gradient(135deg,#033022 0%,#056e4f 66%,#07845f 100%) !important;border:1px solid #C9A227 !important;border-left:5px solid #E5C158 !important;border-radius:12px !important;padding:14px 18px !important;margin:12px 0 14px !important;color:#fff !important;box-shadow:0 12px 26px -14px rgba(2,44,34,.48) !important}
+            div.notice.pa-upd-hero,.pa-upd-hero{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 14px;background:#ffffff !important;border:1px solid #cbd5e1 !important;border-left:4px solid #056e4f !important;border-radius:10px !important;padding:10px 14px !important;margin:10px 0 12px !important;color:#0f172a !important;box-shadow:0 1px 3px rgba(15,23,42,.06) !important}
             div.notice.pa-upd-hero{margin:12px 20px 10px 0 !important}
-            .pa-upd-hero-main{flex:1 1 420px;min-width:0}
-            .pa-upd-hero-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}
-            .pa-upd-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:rgba(229,193,88,.2);border:1px solid #E5C158;color:#fde68a;font-size:11px;font-weight:800;letter-spacing:.04em}
-            .pa-upd-pulse{width:7px;height:7px;border-radius:50%;background:#E5C158;display:inline-block;animation:paUpdPulse 2.1s infinite}
-            .pa-upd-ver-chip{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);color:#ecfdf5;font-size:11px;font-weight:700}
-            .pa-upd-title{margin:0;font-size:14.5px;font-weight:800;line-height:1.35;color:#fff}
-            .pa-upd-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
-            .pa-upd-chip{padding:2px 8px;border-radius:6px;background:rgba(2,44,34,.45);border:1px solid rgba(167,243,208,.28);color:#d1fae5;font-size:11px;font-weight:600}
-            .pa-upd-safe{margin-top:7px;font-size:11.5px;color:#a7f3d0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-            .pa-upd-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0}
-            .pa-upd-cta-btn{display:inline-flex !important;align-items:center;gap:7px;padding:9px 18px !important;height:auto !important;line-height:1.25 !important;border-radius:9px !important;border:1px solid #fde68a !important;background:linear-gradient(135deg,#f3d06b 0%,#C9A227 100%) !important;color:#022c22 !important;font-size:13px !important;font-weight:900 !important;cursor:pointer;text-decoration:none !important;box-shadow:0 6px 16px -6px rgba(0,0,0,.45);transition:transform .14s,filter .14s}
-            .pa-upd-cta-btn:hover,.pa-upd-cta-btn:focus-visible{transform:translateY(-1px);filter:brightness(1.06);color:#022c22 !important;outline:2px solid #fff}
-            .pa-upd-sec-link{display:inline-flex;align-items:center;padding:7px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.1);color:#ecfdf5 !important;font-size:12px;font-weight:700;text-decoration:none !important}
-            .pa-upd-sec-link:hover{background:rgba(255,255,255,.2);color:#fff !important}
+            [data-hub-mode="dark"] .pa-upd-hero{background:#111c24 !important;border-color:#263645 !important;border-left-color:#10b981 !important;color:#f1f5f9 !important}
+            .pa-upd-hero-main{flex:1 1 360px;min-width:0}
+            .pa-upd-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+            .pa-upd-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:11px;font-weight:700;letter-spacing:.01em;white-space:nowrap}
+            [data-hub-mode="dark"] .pa-upd-badge{background:rgba(16,185,129,.16);border-color:rgba(16,185,129,.4);color:#6ee7b7}
+            div.notice.pa-upd-hero p.pa-upd-title,.pa-upd-hero p.pa-upd-title{margin:0 !important;padding:0 !important;font-size:13px !important;font-weight:700 !important;line-height:1.4 !important;color:#0f172a !important}
+            [data-hub-mode="dark"] .pa-upd-hero p.pa-upd-title{color:#f1f5f9 !important}
+            .pa-upd-ver-chip{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;background:#f1f5f9;border:1px solid #e2e8f0;color:#475569;font-size:11px;font-weight:600;white-space:nowrap}
+            .pa-upd-ver-chip.is-sig{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+            .pa-upd-ver-chip.is-bad{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+            [data-hub-mode="dark"] .pa-upd-ver-chip{background:#1e293b;border-color:#334155;color:#cbd5e1}
+            [data-hub-mode="dark"] .pa-upd-ver-chip.is-sig{background:rgba(22,101,52,.25);border-color:#166534;color:#86efac}
+            .pa-upd-inline-link{font-size:12px;font-weight:600;color:#056e4f !important;text-decoration:none !important;white-space:nowrap}
+            .pa-upd-inline-link:hover{text-decoration:underline !important}
+            [data-hub-mode="dark"] .pa-upd-inline-link{color:#6ee7b7 !important}
+            .pa-upd-fold{margin-top:6px;width:100%}
+            .pa-upd-fold>summary{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;cursor:pointer;list-style:none}
+            .pa-upd-fold>summary::-webkit-details-marker{display:none}
+            .pa-upd-fold>summary::before{content:"▸";font-size:10px;transition:transform 150ms cubic-bezier(.23,1,.32,1)}
+            .pa-upd-fold[open]>summary::before{transform:rotate(90deg)}
+            [data-hub-mode="dark"] .pa-upd-fold>summary{color:#94a3b8}
+            .pa-upd-list{margin:6px 0 0 16px;padding:0;list-style:disc;font-size:12px;line-height:1.48;color:#334155}
+            [data-hub-mode="dark"] .pa-upd-list{color:#cbd5e1}
+            .pa-upd-list li{margin:2px 0}
+            .pa-upd-sub{margin:4px 0 0;font-size:11.5px;line-height:1.4;color:#475569}
+            [data-hub-mode="dark"] .pa-upd-sub{color:#94a3b8}
+            .pa-upd-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex-shrink:0}
+            .pa-upd-cta-btn{display:inline-flex !important;align-items:center;gap:5px;padding:6px 13px !important;height:auto !important;min-height:30px !important;line-height:1.25 !important;border-radius:7px !important;border:1px solid #045a40 !important;background:#056e4f !important;color:#ffffff !important;font-size:12.5px !important;font-weight:700 !important;cursor:pointer;text-decoration:none !important;box-shadow:none !important;transition:transform 150ms cubic-bezier(.23,1,.32,1),background-color 150ms ease}
+            .pa-upd-cta-btn:hover,.pa-upd-cta-btn:focus-visible{background:#045a40 !important;color:#ffffff !important;outline:2px solid #056e4f;outline-offset:1px}
+            .pa-upd-cta-btn:active{transform:scale(.97)}
+            .pa-upd-sec-link{display:inline-flex;align-items:center;padding:5px 10px;min-height:30px;box-sizing:border-box;border-radius:7px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155 !important;font-size:12px;font-weight:600;text-decoration:none !important;transition:background-color 150ms ease,transform 150ms cubic-bezier(.23,1,.32,1)}
+            .pa-upd-sec-link:hover{background:#f1f5f9;color:#0f172a !important}
+            .pa-upd-sec-link:active{transform:scale(.97)}
+            [data-hub-mode="dark"] .pa-upd-sec-link{background:#1e293b;border-color:#334155;color:#e2e8f0 !important}
         </style>
         <?php
     }
     ?>
     <div class="<?php echo $context === 'wp' ? 'notice pa-upd-hero' : 'pa-upd-hero'; ?>" role="region" aria-label="Notifikasi Pembaruan PA SINOVA">
         <div class="pa-upd-hero-main">
-            <div class="pa-upd-hero-top">
-                <span class="pa-upd-badge"><span class="pa-upd-pulse" aria-hidden="true"></span><?php echo esc_html($badge); ?></span>
-                <?php if (!empty($upd['sig_status']['verified'])) : ?>
-                    <span class="pa-upd-ver-chip" title="Tanda tangan kriptografis rilis resmi valid">&#10004; Terverifikasi Ed25519</span>
-                <?php elseif (!empty($upd['sig_status']) && empty($upd['sig_status']['ok'])) : ?>
-                    <span class="pa-upd-ver-chip" style="background:rgba(185,28,28,.45);border-color:#fca5a5;">&#9888; Tanda Tangan Tidak Valid</span>
-                <?php endif; ?>
+            <div class="pa-upd-row">
+                <span class="pa-upd-badge"><?php echo esc_html($badge); ?></span>
+                <p class="pa-upd-title"><?php echo esc_html($title); ?></p>
                 <?php if ($latest !== $current) : ?>
                     <span class="pa-upd-ver-chip"><?php echo esc_html(pa_sinova_format_version_label($current)); ?> &rarr; <?php echo esc_html(pa_sinova_format_version_label($latest)); ?></span>
                 <?php endif; ?>
+                <?php if (!empty($upd['sig_status']['verified'])) : ?>
+                    <span class="pa-upd-ver-chip is-sig" title="Tanda tangan kriptografis rilis resmi valid">&#10004; Ed25519</span>
+                <?php elseif (!empty($upd['sig_status']) && empty($upd['sig_status']['ok'])) : ?>
+                    <span class="pa-upd-ver-chip is-bad">&#9888; Tanda Tangan Tidak Valid</span>
+                <?php endif; ?>
+                <a href="<?php echo esc_url($ghLogUrl); ?>" target="_blank" rel="noopener noreferrer" class="pa-upd-inline-link">GitHub &#8599;</a>
             </div>
-            <p class="pa-upd-title"><?php echo esc_html($title); ?></p>
-            <?php if (!empty($highlights)) : ?>
-                <div class="pa-upd-chips">
-                    <?php foreach (array_slice($highlights, 0, 5) as $hl) : ?>
-                        <span class="pa-upd-chip">✔ <?php echo esc_html((string) $hl); ?></span>
-                    <?php endforeach; ?>
-                </div>
+            <?php if ($hasFold) : ?>
+                <details class="pa-upd-fold">
+                    <summary>Lihat rincian perubahan<?php echo !empty($highlights) ? (' (' . count(array_slice($highlights, 0, 5)) . ')') : ''; ?></summary>
+                    <?php if ($hasLongSub) : ?>
+                        <p class="pa-upd-sub"><?php echo esc_html($rawTitle); ?></p>
+                    <?php endif; ?>
+                    <?php if (!empty($highlights)) : ?>
+                        <ul class="pa-upd-list">
+                            <?php foreach (array_slice($highlights, 0, 5) as $hl) : ?>
+                                <li><?php echo esc_html((string) $hl); ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                </details>
             <?php endif; ?>
-            <div class="pa-upd-safe">
-                <span>Data &amp; tampilan aman · <a href="<?php echo esc_url($ghLogUrl); ?>" target="_blank" rel="noopener noreferrer" style="color:#fde68a;text-decoration:underline;">Detail di GitHub ↗</a></span>
-            </div>
         </div>
         <div class="pa-upd-actions">
             <?php if ($context === 'wp') : ?>

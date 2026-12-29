@@ -8371,6 +8371,7 @@ add_action('rest_api_init', static function () {
             $ghaibQuickOn = !function_exists('pa_sinova_is_ghaib_enabled') || pa_sinova_is_ghaib_enabled();
             $quickServices = array(
                 array('Jadwal Sidang & SIPP', 'agenda-jadwal-persidangan', 'Layanan', 'Agenda persidangan harian & integrasi SIPP'),
+                array('Kalender Kegiatan Satker', 'kalender-kegiatan', 'Agenda', 'Jadwal rapat, pembinaan, zoom & kegiatan resmi satker'),
                 array('Pendaftaran e-Court', 'e-court', 'Layanan', 'Pendaftaran perkara, pembayaran, & sidang elektronik'),
                 array('Direktori Putusan', 'direktori-putusan', 'Layanan', 'Publikasi putusan Mahkamah Agung RI'),
                 array('Statistik & Daftar Perkara', 'statistik-perkara', 'Data Perkara', 'Rekapitulasi keadaan perkara bulanan & daftar perkara SIPP/LIPA 1'),
@@ -9858,7 +9859,6 @@ add_shortcode('pa_struktur_organisasi', static function () {
                             }
                         ?>
                             <div class="pa-str-col">
-                                <h4><?php echo esc_html($gLbls[$grpName] ?? $grpName); ?> (<?php echo count($groups[$grpName]); ?>)</h4>
                                 <div class="pa-str-list">
                                     <?php foreach ($groups[$grpName] as $m) : ?>
                                         <div class="pa-str-node">
@@ -11528,3 +11528,925 @@ function pa_portal_build_simtepa_template_xlsx(): string {
     );
     return pa_portal_build_simple_xlsx($sheets);
 }
+
+// ============================================================================
+// KALENDER KEGIATAN SATKER (INPUT MANUAL + GOOGLE CALENDAR / iCAL .ICS SYNC)
+// ============================================================================
+
+/**
+ * Validasi & normalisasi URL `.ics` / Google Calendar Embed / Google Calendar ID menjadi URL `.ics` HTTPS aman (anti-SSRF).
+ */
+function pa_portal_normalize_calendar_ics_url(string $rawInput): array {
+    $raw = trim(wp_strip_all_tags($rawInput));
+    if ($raw === '') {
+        return array('valid' => true, 'url' => '', 'provider' => '', 'error' => '');
+    }
+
+    // Jika admin menempel kode <iframe> embed Google Calendar, ekstrak atribut src terlebih dahulu.
+    if (stripos($raw, '<iframe') !== false && preg_match('/<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|\'([^\']+)\'|([^\s>]+))/i', $raw, $mIf)) {
+        $raw = trim((string) html_entity_decode($mIf[1] ?: ($mIf[2] ?: ($mIf[3] ?? '')), ENT_QUOTES, 'UTF-8'));
+    }
+
+    // Deteksi Google Calendar ID mentah (mis. nama@gmail.com atau xxx@group.calendar.google.com).
+    if (strpos($raw, '://') === false && strpos($raw, ' ') === false && preg_match('/^[A-Za-z0-9._%+\-#]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/', $raw)) {
+        return array(
+            'valid'    => true,
+            'url'      => 'https://calendar.google.com/calendar/ical/' . rawurlencode($raw) . '/public/basic.ics',
+            'provider' => 'google_calendar',
+            'error'    => '',
+        );
+    }
+
+    if (preg_match('#^http://calendar\.google\.com/#i', $raw)) {
+        $raw = 'https://' . substr($raw, 7);
+    }
+
+    $parts = wp_parse_url($raw);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+        return array('valid' => false, 'url' => '', 'provider' => '', 'error' => 'Format tautan kalender tidak dikenali. Gunakan URL .ics HTTPS, URL embed Google Calendar, atau Google Calendar ID.');
+    }
+    $scheme = strtolower((string) $parts['scheme']);
+    if ($scheme !== 'https') {
+        return array('valid' => false, 'url' => '', 'provider' => '', 'error' => 'Tautan kalender wajib memakai protokol aman HTTPS (https://...).');
+    }
+
+    $host   = strtolower((string) $parts['host']);
+    $ipHost = trim($host, '[]');
+    // Cegah SSRF ke host lokal atau IP privat (IPv4 maupun IPv6).
+    if (
+        $host === 'localhost'
+        || substr($host, -6) === '.local'
+        || substr($host, -10) === '.localhost'
+        || (filter_var($ipHost, FILTER_VALIDATE_IP) !== false && filter_var($ipHost, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false)
+    ) {
+        return array('valid' => false, 'url' => '', 'provider' => '', 'error' => 'Alamat host lokal atau IP privat tidak diizinkan.');
+    }
+
+    $path = (string) ($parts['path'] ?? '');
+    if (in_array($host, array('calendar.google.com', 'www.calendar.google.com'), true)) {
+        $qParams = array();
+        if (!empty($parts['query'])) {
+            parse_str((string) $parts['query'], $qParams);
+        }
+        if (stripos($path, '/calendar/ical/') !== false) {
+            $cleanIcs = esc_url_raw($raw, array('https'));
+            return $cleanIcs !== ''
+                ? array('valid' => true, 'url' => $cleanIcs, 'provider' => 'google_calendar', 'error' => '')
+                : array('valid' => false, 'url' => '', 'provider' => '', 'error' => 'URL iCal Google Calendar tidak valid.');
+        }
+        $calId = '';
+        if (!empty($qParams['src']) && is_string($qParams['src'])) {
+            $calId = trim($qParams['src']);
+        } elseif (!empty($qParams['cid']) && is_string($qParams['cid'])) {
+            $dec = base64_decode($qParams['cid'], true);
+            if (is_string($dec) && strpos($dec, '@') !== false) {
+                $calId = trim($dec);
+            }
+        }
+        if ($calId !== '' && preg_match('/^[A-Za-z0-9._%+\-#]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/', $calId)) {
+            return array(
+                'valid'    => true,
+                'url'      => 'https://calendar.google.com/calendar/ical/' . rawurlencode($calId) . '/public/basic.ics',
+                'provider' => 'google_calendar',
+                'error'    => '',
+            );
+        }
+        return array('valid' => false, 'url' => '', 'provider' => '', 'error' => 'Parameter src/cid pada tautan Google Calendar tidak ditemukan. Salin "Alamat publik dalam format iCal" atau Calendar ID.');
+    }
+
+    $clean = esc_url_raw($raw, array('https'));
+    if ($clean === '') {
+        return array('valid' => false, 'url' => '', 'provider' => '', 'error' => 'URL iCal (.ics) tidak valid.');
+    }
+    return array('valid' => true, 'url' => $clean, 'provider' => 'ical', 'error' => '');
+}
+
+/**
+ * Unescape teks properti iCalendar (RFC 5545).
+ */
+function pa_portal_ics_unescape(string $text): string {
+    return trim(strtr($text, array(
+        '\\r\\n' => "\n",
+        '\\n'    => "\n",
+        '\\N'    => "\n",
+        '\\,'    => ',',
+        '\\;'    => ';',
+        '\\\\'   => '\\',
+    )));
+}
+
+/**
+ * Deteksi apakah sebuah URL mengarah ke ruang rapat daring tertutup (Zoom / Meet / Teams / Webex).
+ */
+function pa_portal_is_private_meeting_url(string $url): bool {
+    $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+    if ($host === '') {
+        return false;
+    }
+    foreach (array('zoom.us', 'meet.google.com', 'teams.microsoft.com', 'teams.live.com', 'webex.com') as $dom) {
+        if ($host === $dom || substr($host, -strlen('.' . $dom)) === '.' . $dom) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Parser kalender RFC 5545 (.ics) murni PHP tanpa ekstensi tambahan.
+ * Mendukung line folding, UTC/TZID ke zona waktu satker, acara seharian multi-hari, dan ekstraksi link Zoom/Meet/YouTube.
+ */
+function pa_portal_parse_ics_events(
+    string $icsRaw,
+    string $tzName = 'Asia/Jakarta',
+    string $tzZoneLabel = 'WIB',
+    bool $hideMeetingLinksForPublic = true,
+    ?int $nowTs = null
+): array {
+    if ($icsRaw === '' || stripos($icsRaw, 'BEGIN:VEVENT') === false) {
+        return array();
+    }
+    try {
+        $targetTz = new DateTimeZone($tzName !== '' ? $tzName : 'Asia/Jakarta');
+    } catch (Throwable $e) {
+        $targetTz = new DateTimeZone('Asia/Jakarta');
+    }
+    $refNow    = $nowTs !== null ? $nowTs : time();
+    $minCutoff = gmdate('Y-m-d', $refNow - (185 * 86400));
+    $maxCutoff = gmdate('Y-m-d', $refNow + (370 * 86400));
+
+    $normalized = str_replace(array("\r\n", "\r"), "\n", $icsRaw);
+    $unfolded   = (string) preg_replace("/\n[ \t]/", '', $normalized);
+
+    if (!preg_match_all('/BEGIN:VEVENT\n(.*?)\nEND:VEVENT/s', $unfolded, $matches)) {
+        return array();
+    }
+
+    $parseDateVal = static function (string $paramStr, string $val) use ($targetTz): array {
+        $v = trim($val);
+        if (stripos($paramStr, 'VALUE=DATE') !== false || preg_match('/^\d{8}$/', $v)) {
+            if (preg_match('/^(\d{4})(\d{2})(\d{2})/', $v, $dm)) {
+                return array('date' => $dm[1] . '-' . $dm[2] . '-' . $dm[3], 'time' => '', 'all_day' => true);
+            }
+            return array('date' => '', 'time' => '', 'all_day' => true);
+        }
+        $isUtc   = (substr($v, -1) === 'Z' || substr($v, -1) === 'z');
+        $srcTz   = $isUtc ? new DateTimeZone('UTC') : $targetTz;
+        if (!$isUtc && preg_match('/TZID=([^;:]+)/i', $paramStr, $tzm)) {
+            $tzCandidate = trim($tzm[1], "\" \t");
+            try {
+                $srcTz = new DateTimeZone($tzCandidate);
+            } catch (Throwable $e) {
+                $srcTz = $targetTz;
+            }
+        }
+        if (preg_match('/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?/', $v, $tm)) {
+            $sec = $tm[6] ?? '00';
+            try {
+                $dt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', "{$tm[1]}-{$tm[2]}-{$tm[3]} {$tm[4]}:{$tm[5]}:{$sec}", $srcTz);
+                if ($dt instanceof DateTimeImmutable) {
+                    $locDt = $dt->setTimezone($targetTz);
+                    return array('date' => $locDt->format('Y-m-d'), 'time' => $locDt->format('H.i'), 'all_day' => false);
+                }
+            } catch (Throwable $e) {
+                return array('date' => '', 'time' => '', 'all_day' => false);
+            }
+        }
+        return array('date' => '', 'time' => '', 'all_day' => false);
+    };
+
+    $events = array();
+    $seen   = array();
+    foreach ($matches[1] as $block) {
+        $props = array();
+        foreach (explode("\n", $block) as $line) {
+            $colon    = false;
+            $inQuotes = false;
+            $lineLen  = strlen($line);
+            for ($ci = 0; $ci < $lineLen; $ci++) {
+                $ch = $line[$ci];
+                if ($ch === '"') {
+                    $inQuotes = !$inQuotes;
+                } elseif ($ch === ':' && !$inQuotes) {
+                    $colon = $ci;
+                    break;
+                }
+            }
+            if ($colon === false) {
+                continue;
+            }
+            $head   = substr($line, 0, $colon);
+            $val    = substr($line, $colon + 1);
+            $semi   = strpos($head, ';');
+            $name   = strtoupper(trim($semi !== false ? substr($head, 0, $semi) : $head));
+            $params = ($semi !== false) ? substr($head, $semi + 1) : '';
+            if (!isset($props[$name])) {
+                $props[$name] = array('params' => $params, 'value' => $val);
+            }
+        }
+
+        $status = strtoupper(trim((string) ($props['STATUS']['value'] ?? '')));
+        if ($status === 'CANCELLED') {
+            continue;
+        }
+        $title = sanitize_text_field(pa_portal_ics_unescape((string) ($props['SUMMARY']['value'] ?? '')));
+        if ($title === '' || empty($props['DTSTART']['value'])) {
+            continue;
+        }
+
+        $startParsed = $parseDateVal((string) ($props['DTSTART']['params'] ?? ''), (string) $props['DTSTART']['value']);
+        if ($startParsed['date'] === '') {
+            continue;
+        }
+        $startDate = $startParsed['date'];
+        $endDate   = $startDate;
+        $endTime   = '';
+        if (!empty($props['DTEND']['value'])) {
+            $endParsed = $parseDateVal((string) ($props['DTEND']['params'] ?? ''), (string) $props['DTEND']['value']);
+            if ($endParsed['date'] !== '') {
+                if ($startParsed['all_day'] && $endParsed['all_day']) {
+                    // RFC 5545: DTEND VALUE=DATE bersifat exclusive (H+1).
+                    $endObj = DateTimeImmutable::createFromFormat('Y-m-d', $endParsed['date'], $targetTz);
+                    if ($endObj instanceof DateTimeImmutable) {
+                        $adj = $endObj->modify('-1 day')->format('Y-m-d');
+                        if ($adj >= $startDate) {
+                            $endDate = $adj;
+                        }
+                    }
+                } else {
+                    if ($endParsed['date'] >= $startDate) {
+                        $endDate = $endParsed['date'];
+                    }
+                    $endTime = $endParsed['time'];
+                }
+            }
+        }
+
+        if ($endDate < $minCutoff || $startDate > $maxCutoff) {
+            continue;
+        }
+
+        $jam = $startParsed['all_day']
+            ? 'Seharian'
+            : ($startParsed['time'] . ($endTime !== '' && $endTime !== $startParsed['time'] ? ('–' . $endTime) : '') . ' ' . $tzZoneLabel);
+
+        $location = sanitize_text_field(pa_portal_ics_unescape((string) ($props['LOCATION']['value'] ?? '')));
+        $descRaw  = pa_portal_ics_unescape((string) ($props['DESCRIPTION']['value'] ?? ''));
+        $urlProp  = trim(pa_portal_ics_unescape((string) ($props['URL']['value'] ?? '')));
+        $uid      = sanitize_text_field((string) ($props['UID']['value'] ?? md5($title . '|' . $startDate . '|' . $jam)));
+
+        $dedupKey = $uid . '|' . $startDate;
+        if (isset($seen[$dedupKey])) {
+            continue;
+        }
+        $seen[$dedupKey] = true;
+
+        $meetUrl = '';
+        if ($urlProp !== '' && preg_match('#^https?://#i', $urlProp)) {
+            $meetUrl = esc_url_raw($urlProp, array('http', 'https'));
+        }
+        if ($meetUrl === '') {
+            $haystack = $location . "\n" . $descRaw;
+            if (preg_match('#https?://(?:[a-z0-9\-]+\.)*(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|youtube\.com|youtu\.be)/[^\s<>"\')]+#i', $haystack, $um)) {
+                $meetUrl = esc_url_raw(rtrim((string) $um[0], '.,;)'), array('http', 'https'));
+            }
+        }
+
+        $isOnline = ($meetUrl !== '' && pa_portal_is_private_meeting_url($meetUrl))
+            || (bool) preg_match('/\b(zoom|daring|virtual|online|webinar|google\s+meet|teleconference)\b/i', $title . ' ' . $location);
+        $category = $isOnline ? 'Zoom / Daring' : 'Agenda Google Calendar';
+
+        $isInternalLink = ($meetUrl !== '' && $hideMeetingLinksForPublic && pa_portal_is_private_meeting_url($meetUrl));
+        $descPlain      = sanitize_text_field((string) preg_replace('/\s+/', ' ', wp_strip_all_tags($descRaw)));
+        if (mb_strlen($descPlain, 'UTF-8') > 220) {
+            $descPlain = rtrim(mb_substr($descPlain, 0, 217, 'UTF-8')) . '…';
+        }
+
+        $events[] = array(
+            'id'              => 'ics_' . substr(md5($dedupKey), 0, 10),
+            'source'          => 'gcal_ics',
+            'title'           => $title,
+            'location'        => $location,
+            'category'        => $category,
+            'start_date'      => $startDate,
+            'end_date'        => $endDate,
+            'jam'             => $jam,
+            'all_day'         => $startParsed['all_day'],
+            'meeting_url'     => $meetUrl,
+            'link_visibility' => $isInternalLink ? 'internal' : 'public',
+            'notes'           => $descPlain,
+            'is_online'       => $isOnline,
+        );
+    }
+
+    usort($events, static function (array $a, array $b): int {
+        $c = strcmp((string) $a['start_date'], (string) $b['start_date']);
+        if ($c !== 0) {
+            return $c;
+        }
+        return strcmp((string) $a['jam'], (string) $b['jam']);
+    });
+
+    return array_slice($events, 0, 250);
+}
+
+/**
+ * Ambil daftar kegiatan hasil sinkronisasi Google Calendar / iCal `.ics` (cached transient 30 menit).
+ */
+function pa_portal_get_synced_ics_events(bool $forceRefresh = false): array {
+    $cfg    = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $rawUrl = trim((string) ($cfg['calendar_ics_url'] ?? ''));
+    if ($rawUrl === '') {
+        return array();
+    }
+    $norm = pa_portal_normalize_calendar_ics_url($rawUrl);
+    if (empty($norm['valid']) || $norm['url'] === '') {
+        if ($forceRefresh) {
+            update_option('pa_portal_gcal_sync_status', array(
+                'status'     => 'error',
+                'count'      => 0,
+                'updated_at' => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : wp_date('d M Y H:i'),
+                'error'      => (string) ($norm['error'] ?? 'URL iCal tidak valid.'),
+            ), false);
+        }
+        return array();
+    }
+
+    $tKey = 'pa_portal_gcal_ics_v1';
+    if (!$forceRefresh) {
+        $cached = get_transient($tKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+    }
+
+    $httpFn = function_exists('wp_safe_remote_get') ? 'wp_safe_remote_get' : 'wp_remote_get';
+    $resp   = $httpFn($norm['url'], array(
+        'timeout'             => 10,
+        'redirection'         => 3,
+        'limit_response_size' => 1048576,
+        'sslverify'           => true,
+        'user-agent'          => 'PA-SINOVA-CalendarSync/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.4'),
+    ));
+    $nowLbl = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : wp_date('d M Y H:i');
+    if (is_wp_error($resp)) {
+        update_option('pa_portal_gcal_sync_status', array(
+            'status'     => 'error',
+            'count'      => 0,
+            'updated_at' => $nowLbl,
+            'error'      => $resp->get_error_message(),
+        ), false);
+        set_transient($tKey, array(), 10 * MINUTE_IN_SECONDS);
+        return array();
+    }
+    $httpCode = (int) wp_remote_retrieve_response_code($resp);
+    $body     = (string) wp_remote_retrieve_body($resp);
+    if ($httpCode !== 200 || $body === '' || stripos($body, 'BEGIN:VCALENDAR') === false) {
+        update_option('pa_portal_gcal_sync_status', array(
+            'status'     => 'error',
+            'count'      => 0,
+            'updated_at' => $nowLbl,
+            'error'      => 'Feed iCal (.ics) tidak valid atau kalender belum disetel Publik (HTTP ' . $httpCode . ').',
+        ), false);
+        set_transient($tKey, array(), 10 * MINUTE_IN_SECONDS);
+        return array();
+    }
+
+    $tzInfo      = function_exists('pa_sinova_timezone_info') ? pa_sinova_timezone_info() : array('tz' => 'Asia/Jakarta', 'zone' => 'WIB');
+    $hideMeeting = ((string) ($cfg['calendar_hide_external_meeting_links'] ?? '1') !== '0');
+    $events      = pa_portal_parse_ics_events($body, (string) ($tzInfo['tz'] ?? 'Asia/Jakarta'), (string) ($tzInfo['zone'] ?? 'WIB'), $hideMeeting);
+
+    set_transient($tKey, $events, 30 * MINUTE_IN_SECONDS);
+    update_option('pa_portal_gcal_sync_status', array(
+        'status'     => 'ok',
+        'count'      => count($events),
+        'updated_at' => $nowLbl,
+        'error'      => '',
+    ), false);
+
+    return $events;
+}
+
+/**
+ * Gabungkan kegiatan manual (`record_type='kegiatan'`) + feed Google Calendar `.ics` dengan filter privasi link Zoom internal.
+ */
+function pa_portal_get_calendar_events(bool $isManagerLoggedIn = false): array {
+    $rows = function_exists('pa_portal_get_records') ? pa_portal_get_records('kegiatan', 200) : array();
+    $tz   = function_exists('pa_sinova_timezone_info') ? (string) (pa_sinova_timezone_info()['zone'] ?? 'WIB') : 'WIB';
+
+    $combined = array();
+    foreach ((array) $rows as $r) {
+        $startDate = trim((string) ($r['event_date'] ?? ''));
+        if ($startDate === '') {
+            continue;
+        }
+        $meta    = !empty($r['meta_json']) ? json_decode((string) $r['meta_json'], true) : array();
+        $meta    = is_array($meta) ? $meta : array();
+        $endDate = trim((string) ($meta['end_date'] ?? ''));
+        if ($endDate === '' || $endDate < $startDate) {
+            $endDate = $startDate;
+        }
+        $jam      = trim((string) ($meta['jam'] ?? '')) ?: ('08.30 ' . $tz);
+        $meetUrl  = trim((string) ($meta['meeting_url'] ?? ''));
+        $vis      = (($meta['link_visibility'] ?? 'public') === 'internal') ? 'internal' : 'public';
+        $category = trim((string) ($r['category'] ?? '')) ?: 'Kegiatan Satker';
+        $isOnline = (stripos($category, 'zoom') !== false || stripos($category, 'daring') !== false || stripos($category, 'virtual') !== false || ($meetUrl !== '' && pa_portal_is_private_meeting_url($meetUrl)));
+
+        $combined[] = array(
+            'id'              => 'rec_' . (int) ($r['id'] ?? 0),
+            'source'          => 'manual',
+            'title'           => (string) ($r['title'] ?? ''),
+            'location'        => (string) ($r['subtitle'] ?? ''),
+            'category'        => $category,
+            'start_date'      => $startDate,
+            'end_date'        => $endDate,
+            'jam'             => $jam,
+            'all_day'         => (stripos($jam, 'seharian') !== false),
+            'meeting_url'     => $meetUrl,
+            'link_visibility' => $vis,
+            'notes'           => (string) ($meta['notes'] ?? ''),
+            'is_online'       => $isOnline,
+        );
+    }
+
+    foreach (pa_portal_get_synced_ics_events(false) as $icsEv) {
+        if (is_array($icsEv)) {
+            $combined[] = $icsEv;
+        }
+    }
+
+    // Terapkan filter privasi link rapat internal agar URL/passcode Zoom internal tidak bocor ke HTML publik.
+    $sanitized = array();
+    foreach ($combined as $ev) {
+        $isInternal = (($ev['link_visibility'] ?? 'public') === 'internal');
+        $rawUrl     = (string) ($ev['meeting_url'] ?? '');
+        $sanitized[] = array(
+            'id'               => (string) ($ev['id'] ?? ''),
+            'source'           => (string) ($ev['source'] ?? 'manual'),
+            'title'            => (string) ($ev['title'] ?? ''),
+            'location'         => (string) ($ev['location'] ?? ''),
+            'category'         => (string) ($ev['category'] ?? 'Kegiatan Satker'),
+            'start_date'       => (string) ($ev['start_date'] ?? ''),
+            'end_date'         => (string) ($ev['end_date'] ?? ($ev['start_date'] ?? '')),
+            'jam'              => (string) ($ev['jam'] ?? ''),
+            'all_day'          => !empty($ev['all_day']),
+            'meeting_url'      => ($isInternal && !$isManagerLoggedIn) ? '' : $rawUrl,
+            'is_internal_link' => $isInternal && $rawUrl !== '',
+            'is_online'        => !empty($ev['is_online']),
+            'notes'            => (string) ($ev['notes'] ?? ''),
+        );
+    }
+
+    usort($sanitized, static function (array $a, array $b): int {
+        $c = strcmp($a['start_date'], $b['start_date']);
+        if ($c !== 0) {
+            return $c;
+        }
+        return strcmp($a['jam'], $b['jam']);
+    });
+
+    return $sanitized;
+}
+
+/**
+ * Render widget/halaman interaktif Kalender Kegiatan & Agenda Satker (`[pa_kalender_kegiatan]`).
+ * Patuh Strict CSP & Trusted Types (nonce script + manipulasi DOM murni tanpa innerHTML).
+ */
+function pa_portal_render_kalender_kegiatan($atts = array()): string {
+    $a = shortcode_atts(array(
+        'title'  => 'Kalender Kegiatan & Agenda Resmi',
+        'limit'  => '12',
+        'layout' => 'split',
+    ), is_array($atts) ? $atts : array(), 'pa_kalender_kegiatan');
+
+    $isMgr    = function_exists('pa_sinova_current_user_can_manage_portal') && pa_sinova_current_user_can_manage_portal();
+    $events   = pa_portal_get_calendar_events($isMgr);
+    $tzInfo   = function_exists('pa_sinova_timezone_info') ? pa_sinova_timezone_info() : array('tz' => 'Asia/Jakarta', 'zone' => 'WIB');
+    $todayIso = function_exists('wp_date') ? wp_date('Y-m-d', null, new DateTimeZone((string) ($tzInfo['tz'] ?? 'Asia/Jakarta'))) : gmdate('Y-m-d');
+    $limit    = max(2, min(40, (int) $a['limit']));
+    $isCmp    = (strtolower((string) $a['layout']) === 'compact');
+    $uid      = 'pa-kcal-' . wp_rand(1000, 9999);
+    $nonceAtt = function_exists('pa_starter_csp_nonce') ? ' nonce="' . esc_attr((string) pa_starter_csp_nonce()) . '"' : '';
+    $satker   = function_exists('pa_sinova_satker_name') ? pa_sinova_satker_name() : (get_bloginfo('name') ?: 'Pengadilan Agama');
+
+    $monthsId = array(1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember');
+    $tY = (int) substr($todayIso, 0, 4);
+    $tM = (int) substr($todayIso, 5, 2);
+    $curMonthLabel = ($monthsId[$tM] ?? 'Januari') . ' ' . $tY;
+
+    $cats = array();
+    foreach ($events as $ev) {
+        $c = trim((string) ($ev['category'] ?? ''));
+        if ($c !== '') {
+            $cats[$c] = true;
+        }
+    }
+    $catList = array_keys($cats);
+
+    static $cssPrinted = false;
+    $jsonPayload = wp_json_encode(array(
+        'today'  => $todayIso,
+        'limit'  => $limit,
+        'tz'     => (string) ($tzInfo['zone'] ?? 'WIB'),
+        'events' => array_values($events),
+    ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
+
+    ob_start();
+    if (!$cssPrinted) {
+        $cssPrinted = true;
+        ?>
+        <style id="pa-kcal-css">
+            .pa-kcal-wrap{font-family:'Inter',system-ui,-apple-system,sans-serif;background:#fff;border:1px solid #d5e6dc;border-radius:16px;padding:18px;box-shadow:0 8px 24px -16px rgba(2,44,34,.18);margin:0 0 18px}
+            .pa-kcal-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:14px;padding-bottom:10px;border-bottom:2px solid #e2ece6}
+            .pa-kcal-title{margin:0;font-size:clamp(1.08rem,1.8vw,1.35rem);font-weight:800;color:#043927}
+            .pa-kcal-sub{margin:2px 0 0;font-size:12.5px;color:#475569}
+            .pa-kcal-grid-layout{display:grid;grid-template-columns:minmax(270px,360px) minmax(0,1fr);gap:18px;align-items:start}
+            .pa-kcal-wrap.is-compact .pa-kcal-grid-layout{grid-template-columns:1fr}
+            @media(max-width:860px){.pa-kcal-grid-layout{grid-template-columns:1fr}}
+            .pa-kcal-card{background:#f8fbf9;border:1px solid #d5e6dc;border-radius:14px;padding:14px}
+            .pa-kcal-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+            .pa-kcal-month-lbl{font-size:15px;font-weight:800;color:#043927;text-align:center;flex:1}
+            .pa-kcal-nav-btn{width:32px;height:32px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#043927;font-size:15px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background-color .15s ease,transform .12s cubic-bezier(.23,1,.32,1)}
+            .pa-kcal-nav-btn:hover{background:#ecfdf5;border-color:#056e4f}
+            .pa-kcal-nav-btn:active{transform:scale(.94)}
+            .pa-kcal-today-btn{padding:4px 10px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#056e4f;font-size:11.5px;font-weight:700;cursor:pointer}
+            .pa-kcal-today-btn:hover{background:#ecfdf5}
+            .pa-kcal-dow,.pa-kcal-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+            .pa-kcal-dow span{font-size:11px;font-weight:700;color:#64748b;padding:4px 0}
+            .pa-kcal-day{position:relative;aspect-ratio:1/1;min-height:36px;border-radius:9px;border:1px solid transparent;background:transparent;color:#0f172a;font-size:13px;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:2px;font-variant-numeric:tabular-nums;transition:background-color .14s ease,border-color .14s ease,transform .1s cubic-bezier(.23,1,.32,1)}
+            .pa-kcal-day:hover{background:#e6f4ee}
+            .pa-kcal-day:active{transform:scale(.95)}
+            .pa-kcal-day.is-out{color:#94a3b8;font-weight:500}
+            .pa-kcal-day.is-today{background:#056e4f;color:#fff;font-weight:800}
+            .pa-kcal-day.is-selected{border-color:#C9A227;box-shadow:0 0 0 2px rgba(201,162,39,.3)}
+            .pa-kcal-dot{width:5px;height:5px;border-radius:50%;background:#C9A227;display:block}
+            .pa-kcal-day.is-today .pa-kcal-dot{background:#fde68a}
+            .pa-kcal-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid #e2ece6;font-size:11.5px;color:#475569}
+            .pa-kcal-leg-item{display:inline-flex;align-items:center;gap:5px}
+            .pa-kcal-leg-dot{width:8px;height:8px;border-radius:50%;background:#C9A227;display:inline-block}
+            .pa-kcal-leg-today{width:8px;height:8px;border-radius:3px;background:#056e4f;display:inline-block}
+            .pa-kcal-agenda-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+            .pa-kcal-agenda-lbl{margin:0;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#056e4f}
+            .pa-kcal-reset-btn{border:0;background:none;padding:0;font-size:12px;font-weight:700;color:#056e4f;text-decoration:underline;cursor:pointer}
+            .pa-kcal-cats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+            .pa-kcal-cat-btn{padding:4px 10px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:11.5px;font-weight:600;cursor:pointer}
+            .pa-kcal-cat-btn.is-active{background:#056e4f;border-color:#056e4f;color:#fff}
+            .pa-kcal-list{display:flex;flex-direction:column;gap:10px}
+            .pa-kcal-item{display:grid;grid-template-columns:56px minmax(0,1fr);gap:12px;padding:12px;border:1px solid #d5e6dc;border-radius:12px;background:#fff;transition:border-color .15s ease}
+            .pa-kcal-item:hover{border-color:#056e4f}
+            .pa-kcal-date-box{display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:10px;background:#ecfdf5;border:1px solid #bbf7d0;color:#043927;padding:6px 4px;text-align:center}
+            .pa-kcal-date-box strong{font-size:18px;font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums}
+            .pa-kcal-date-box span{font-size:10.5px;font-weight:700;text-transform:uppercase;color:#056e4f}
+            .pa-kcal-item-title{margin:0 0 4px;font-size:14px;font-weight:800;color:#0f172a;line-height:1.35}
+            .pa-kcal-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:#475569}
+            .pa-kcal-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+            .pa-kcal-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
+            .pa-kcal-badge.is-online{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+            .pa-kcal-badge.is-gcal{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
+            .pa-kcal-badge.is-internal{background:#fffbeb;color:#92400e;border-color:#fcd34d}
+            .pa-kcal-notes{margin:6px 0 0;font-size:12px;color:#475569;line-height:1.45}
+            .pa-kcal-item-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+            .pa-kcal-act-link{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:7px;border:1px solid #cbd5e1;background:#f8fafc;color:#043927 !important;font-size:11.5px;font-weight:700;text-decoration:none !important}
+            .pa-kcal-act-link:hover{background:#ecfdf5;border-color:#056e4f}
+            .pa-kcal-act-link.is-zoom{background:#056e4f;border-color:#045a40;color:#fff !important}
+            .pa-kcal-empty{padding:20px 14px;border:1px dashed #cbd5e1;border-radius:12px;background:#f8fafc;text-align:center;color:#475569;font-size:13px}
+            html[data-pa-theme="dark"] .pa-kcal-wrap{background:#122019;border-color:#2c4637;color:#e6f4ee}
+            html[data-pa-theme="dark"] .pa-kcal-title,html[data-pa-theme="dark"] .pa-kcal-month-lbl,html[data-pa-theme="dark"] .pa-kcal-item-title{color:#f0fdf4}
+            html[data-pa-theme="dark"] .pa-kcal-card,html[data-pa-theme="dark"] .pa-kcal-item{background:#172920;border-color:#2c4637}
+            html[data-pa-theme="dark"] .pa-kcal-day{color:#e2e8f0}
+            html[data-pa-theme="dark"] .pa-kcal-day.is-out{color:#64748b}
+            html[data-pa-theme="dark"] .pa-kcal-day:hover{background:#1f382b}
+            html[data-pa-theme="dark"] .pa-kcal-nav-btn,html[data-pa-theme="dark"] .pa-kcal-today-btn,html[data-pa-theme="dark"] .pa-kcal-cat-btn,html[data-pa-theme="dark"] .pa-kcal-act-link{background:#0d1a14;border-color:#355241;color:#e6f4ee !important}
+            html[data-pa-theme="dark"] .pa-kcal-date-box{background:#0d1a14;border-color:#355241;color:#E5C158}
+            html[data-pa-theme="dark"] .pa-kcal-meta,html[data-pa-theme="dark"] .pa-kcal-sub,html[data-pa-theme="dark"] .pa-kcal-notes,html[data-pa-theme="dark"] .pa-kcal-legend{color:#cbd5e1}
+            html[data-pa-theme="dark"] .pa-kcal-empty{background:#0f1d16;border-color:#355241;color:#cbd5e1}
+            html[data-pa-contrast="high"] .pa-kcal-wrap,html[data-pa-contrast="high"] .pa-kcal-card,html[data-pa-contrast="high"] .pa-kcal-item{border-color:#000 !important;background:#fff !important;color:#000 !important}
+        </style>
+        <?php
+    }
+    ?>
+    <section class="pa-kcal-wrap<?php echo $isCmp ? ' is-compact' : ''; ?>" id="<?php echo esc_attr($uid); ?>" aria-label="<?php echo esc_attr((string) $a['title']); ?>">
+        <div class="pa-kcal-head">
+            <div>
+                <h2 class="pa-kcal-title"><?php echo esc_html((string) $a['title']); ?></h2>
+                <p class="pa-kcal-sub">Jadwal kegiatan dan agenda resmi <?php echo esc_html($satker); ?>.</p>
+            </div>
+            <button type="button" class="pa-kcal-today-btn" data-kcal-today="1">Hari Ini</button>
+        </div>
+
+        <div class="pa-kcal-grid-layout">
+            <div class="pa-kcal-card">
+                <div class="pa-kcal-nav">
+                    <button type="button" class="pa-kcal-nav-btn" data-kcal-nav="-1" aria-label="Bulan sebelumnya">&#8249;</button>
+                    <span class="pa-kcal-month-lbl" data-kcal-month-lbl="1"><?php echo esc_html($curMonthLabel); ?></span>
+                    <button type="button" class="pa-kcal-nav-btn" data-kcal-nav="1" aria-label="Bulan berikutnya">&#8250;</button>
+                </div>
+                <div class="pa-kcal-dow" aria-hidden="true">
+                    <span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span><span>Min</span>
+                </div>
+                <div class="pa-kcal-days" data-kcal-days="1"></div>
+                <div class="pa-kcal-legend">
+                    <span class="pa-kcal-leg-item"><span class="pa-kcal-leg-dot"></span>Ada kegiatan</span>
+                    <span class="pa-kcal-leg-item"><span class="pa-kcal-leg-today"></span>Hari ini</span>
+                </div>
+            </div>
+
+            <div>
+                <div class="pa-kcal-agenda-head">
+                    <h3 class="pa-kcal-agenda-lbl" data-kcal-agenda-lbl="1">Agenda Terjadwal</h3>
+                    <button type="button" class="pa-kcal-reset-btn" data-kcal-clear-date="1" hidden>Tampilkan satu bulan</button>
+                </div>
+                <?php if (count($catList) > 1) : ?>
+                    <div class="pa-kcal-cats" data-kcal-cats="1">
+                        <button type="button" class="pa-kcal-cat-btn is-active" data-kcal-cat="">Semua</button>
+                        <?php foreach ($catList as $catLbl) : ?>
+                            <button type="button" class="pa-kcal-cat-btn" data-kcal-cat="<?php echo esc_attr($catLbl); ?>"><?php echo esc_html($catLbl); ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+                <div class="pa-kcal-list" data-kcal-list="1">
+                    <?php
+                    $monthsShortId = array(1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des');
+                    $mFirstIso     = sprintf('%04d-%02d-01', $tY, $tM);
+                    $mLastIso      = sprintf('%04d-%02d-%02d', $tY, $tM, (int) gmdate('t', strtotime($mFirstIso)));
+                    $ssrEvents     = array();
+                    foreach ($events as $evItem) {
+                        $sIso = (string) ($evItem['start_date'] ?? '');
+                        $eIso = (string) ($evItem['end_date'] ?? $sIso);
+                        if ($sIso !== '' && $sIso <= $mLastIso && $eIso >= $mFirstIso) {
+                            $ssrEvents[] = $evItem;
+                            if (count($ssrEvents) >= $limit) {
+                                break;
+                            }
+                        }
+                    }
+                    if (empty($ssrEvents)) : ?>
+                        <div class="pa-kcal-empty"><?php echo empty($events) ? 'Belum ada agenda kegiatan yang dipublikasikan pada kalender ini.' : ('Belum ada kegiatan terjadwal pada bulan ' . esc_html($curMonthLabel) . '.'); ?></div>
+                    <?php else :
+                        foreach ($ssrEvents as $evItem) :
+                            $sParts = explode('-', (string) ($evItem['start_date'] ?? ''));
+                            $sDay   = isset($sParts[2]) ? (int) $sParts[2] : 0;
+                            $sMon   = isset($sParts[1]) ? ($monthsShortId[(int) $sParts[1]] ?? '') : '';
+                            $eIso   = (string) ($evItem['end_date'] ?? '');
+                            $sIso   = (string) ($evItem['start_date'] ?? '');
+                            $evCat  = (string) ($evItem['category'] ?? '');
+                            $evUrl  = (string) ($evItem['meeting_url'] ?? '');
+                    ?>
+                        <article class="pa-kcal-item">
+                            <div class="pa-kcal-date-box">
+                                <strong><?php echo esc_html($sDay > 0 ? (string) $sDay : '-'); ?></strong>
+                                <span><?php echo esc_html($sMon); ?></span>
+                            </div>
+                            <div>
+                                <h4 class="pa-kcal-item-title"><?php echo esc_html((string) ($evItem['title'] ?? 'Kegiatan')); ?></h4>
+                                <div class="pa-kcal-meta">
+                                    <?php if (!empty($evItem['jam'])) : ?><span>🕒 <?php echo esc_html((string) $evItem['jam']); ?></span><?php endif; ?>
+                                    <?php if ($eIso !== '' && $eIso !== $sIso) :
+                                        $eParts = explode('-', $eIso);
+                                        $eLabel = (isset($eParts[2]) ? (int) $eParts[2] : '') . ' ' . ($monthsShortId[(int) ($eParts[1] ?? 1)] ?? '') . ' ' . ($eParts[0] ?? '');
+                                    ?><span>📅 s.d. <?php echo esc_html(trim($eLabel)); ?></span><?php endif; ?>
+                                    <?php if (!empty($evItem['location'])) : ?><span>📍 <?php echo esc_html((string) $evItem['location']); ?></span><?php endif; ?>
+                                </div>
+                                <div class="pa-kcal-badges">
+                                    <?php if ($evCat !== '') : ?><span class="pa-kcal-badge<?php echo !empty($evItem['is_online']) ? ' is-online' : ''; ?>"><?php echo !empty($evItem['is_online']) ? ('💻 ' . esc_html($evCat)) : esc_html($evCat); ?></span><?php endif; ?>
+                                    <?php if (($evItem['source'] ?? '') === 'gcal_ics') : ?><span class="pa-kcal-badge is-gcal">Google Calendar</span><?php endif; ?>
+                                    <?php if (!empty($evItem['is_internal_link'])) : ?><span class="pa-kcal-badge is-internal"><?php echo $evUrl !== '' ? '🔒 Link Internal (Admin)' : '🔒 Tautan Rapat Internal'; ?></span><?php endif; ?>
+                                </div>
+                                <?php if (!empty($evItem['notes'])) : ?><p class="pa-kcal-notes"><?php echo esc_html((string) $evItem['notes']); ?></p><?php endif; ?>
+                                <?php if ($evUrl !== '' && preg_match('#^https?://#i', $evUrl)) : ?>
+                                    <div class="pa-kcal-item-actions">
+                                        <a class="pa-kcal-act-link is-zoom" href="<?php echo esc_url($evUrl); ?>" target="_blank" rel="noopener noreferrer"><?php echo !empty($evItem['is_online']) ? 'Buka Tautan / Zoom ↗' : 'Info / Tautan ↗'; ?></a>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        </article>
+                    <?php endforeach; endif; ?>
+                </div>
+            </div>
+        </div>
+        <script type="application/json" class="pa-kcal-data"><?php echo $jsonPayload ?: '{}'; ?></script>
+    </section>
+    <script<?php echo $nonceAtt; ?>>
+    (function(){
+        var root = document.getElementById(<?php echo wp_json_encode($uid); ?>);
+        if (!root) return;
+        var dataEl = root.querySelector('.pa-kcal-data');
+        if (!dataEl) return;
+        var payload = {};
+        try { payload = JSON.parse(dataEl.textContent || '{}'); } catch (e) { payload = {}; }
+        var events = Array.isArray(payload.events) ? payload.events : [];
+        var today = String(payload.today || '');
+        var limit = parseInt(payload.limit || 12, 10) || 12;
+        var months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+        var monthsShort = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+
+        var ty = parseInt(today.slice(0,4), 10) || new Date().getFullYear();
+        var tm = (parseInt(today.slice(5,7), 10) || (new Date().getMonth() + 1)) - 1;
+        var curY = ty, curM = tm, selectedDate = '', selectedCat = '';
+
+        var daysBox = root.querySelector('[data-kcal-days]');
+        var mLbl = root.querySelector('[data-kcal-month-lbl]');
+        var listBox = root.querySelector('[data-kcal-list]');
+        var aLbl = root.querySelector('[data-kcal-agenda-lbl]');
+        var clearBtn = root.querySelector('[data-kcal-clear-date]');
+
+        function pad2(n){ return n < 10 ? ('0' + n) : String(n); }
+        function isoOf(y, m, d){ return y + '-' + pad2(m + 1) + '-' + pad2(d); }
+        function coversDate(ev, iso){
+            var s = String(ev.start_date || ''), e = String(ev.end_date || s);
+            return s !== '' && iso >= s && iso <= e;
+        }
+        function inMonth(ev, y, m){
+            var first = isoOf(y, m, 1);
+            var lastDay = new Date(y, m + 1, 0).getDate();
+            var last = isoOf(y, m, lastDay);
+            var s = String(ev.start_date || ''), e = String(ev.end_date || s);
+            return s !== '' && s <= last && e >= first;
+        }
+        function gcalAddUrl(ev){
+            var s = String(ev.start_date || '').replace(/-/g, '');
+            var e = String(ev.end_date || ev.start_date || '').replace(/-/g, '');
+            var nextDay = e;
+            if (e.length === 8) {
+                var dt = new Date(parseInt(e.slice(0,4),10), parseInt(e.slice(4,6),10)-1, parseInt(e.slice(6,8),10) + 1);
+                nextDay = dt.getFullYear() + pad2(dt.getMonth()+1) + pad2(dt.getDate());
+            }
+            var qs = 'action=TEMPLATE&text=' + encodeURIComponent(String(ev.title || '')) +
+                '&dates=' + encodeURIComponent(s + '/' + nextDay) +
+                (ev.location ? ('&location=' + encodeURIComponent(String(ev.location))) : '') +
+                (ev.notes ? ('&details=' + encodeURIComponent(String(ev.notes))) : '');
+            return 'https://calendar.google.com/calendar/render?' + qs;
+        }
+        function clearEl(el){ while (el.firstChild) el.removeChild(el.firstChild); }
+        function mk(tag, cls, txt){
+            var el = document.createElement(tag);
+            if (cls) el.className = cls;
+            if (txt !== undefined && txt !== null) el.textContent = String(txt);
+            return el;
+        }
+
+        function renderCalendar(){
+            if (!daysBox) return;
+            clearEl(daysBox);
+            if (mLbl) mLbl.textContent = months[curM] + ' ' + curY;
+            var firstDow = new Date(curY, curM, 1).getDay();
+            var offset = (firstDow + 6) % 7;
+            var dim = new Date(curY, curM + 1, 0).getDate();
+            var prevDim = new Date(curY, curM, 0).getDate();
+            var cells = 42;
+
+            for (var i = 0; i < cells; i++) {
+                var cy = curY, cm = curM, cd = 1, isOut = false;
+                if (i < offset) {
+                    isOut = true; cd = prevDim - offset + 1 + i;
+                    cm = curM - 1; if (cm < 0) { cm = 11; cy = curY - 1; }
+                } else if (i >= offset + dim) {
+                    isOut = true; cd = i - (offset + dim) + 1;
+                    cm = curM + 1; if (cm > 11) { cm = 0; cy = curY + 1; }
+                } else {
+                    cd = i - offset + 1;
+                }
+                var iso = isoOf(cy, cm, cd);
+                var hasEv = events.some(function(ev){
+                    if (selectedCat && String(ev.category || '') !== selectedCat) return false;
+                    return coversDate(ev, iso);
+                });
+                var btn = mk('button', 'pa-kcal-day');
+                btn.type = 'button';
+                if (isOut) btn.classList.add('is-out');
+                if (iso === today) btn.classList.add('is-today');
+                if (iso === selectedDate) btn.classList.add('is-selected');
+                btn.setAttribute('aria-label', cd + ' ' + months[cm] + ' ' + cy + (hasEv ? ' (ada kegiatan)' : ''));
+                btn.appendChild(mk('span', '', cd));
+                if (hasEv) btn.appendChild(mk('span', 'pa-kcal-dot'));
+                (function(targetIso, yVal, mVal, outFlag){
+                    btn.addEventListener('click', function(){
+                        if (outFlag) { curY = yVal; curM = mVal; }
+                        selectedDate = (selectedDate === targetIso) ? '' : targetIso;
+                        renderCalendar();
+                        renderList();
+                    });
+                })(iso, cy, cm, isOut);
+                daysBox.appendChild(btn);
+            }
+        }
+
+        function renderList(){
+            if (!listBox) return;
+            clearEl(listBox);
+            if (aLbl) {
+                if (selectedDate) {
+                    var dp = selectedDate.split('-');
+                    aLbl.textContent = 'Agenda ' + parseInt(dp[2],10) + ' ' + months[parseInt(dp[1],10)-1] + ' ' + dp[0];
+                } else {
+                    aLbl.textContent = 'Agenda ' + months[curM] + ' ' + curY;
+                }
+            }
+            if (clearBtn) clearBtn.hidden = !selectedDate;
+
+            var filtered = events.filter(function(ev){
+                if (selectedCat && String(ev.category || '') !== selectedCat) return false;
+                return selectedDate ? coversDate(ev, selectedDate) : inMonth(ev, curY, curM);
+            }).slice(0, limit);
+
+            if (!filtered.length) {
+                listBox.appendChild(mk('div', 'pa-kcal-empty', selectedDate ? 'Tidak ada kegiatan terjadwal pada tanggal ini.' : 'Belum ada kegiatan terjadwal pada bulan ' + months[curM] + ' ' + curY + '.'));
+                return;
+            }
+
+            filtered.forEach(function(ev){
+                var item = mk('article', 'pa-kcal-item');
+                var sd = String(ev.start_date || '').split('-');
+                var dBox = mk('div', 'pa-kcal-date-box');
+                dBox.appendChild(mk('strong', '', sd[2] ? parseInt(sd[2],10) : '-'));
+                dBox.appendChild(mk('span', '', sd[1] ? monthsShort[parseInt(sd[1],10)-1] : ''));
+                item.appendChild(dBox);
+
+                var body = mk('div', '');
+                body.appendChild(mk('h4', 'pa-kcal-item-title', ev.title || 'Kegiatan'));
+
+                var meta = mk('div', 'pa-kcal-meta');
+                if (ev.jam) meta.appendChild(mk('span', '', '🕒 ' + ev.jam));
+                if (ev.end_date && ev.end_date !== ev.start_date) {
+                    var ed = String(ev.end_date).split('-');
+                    meta.appendChild(mk('span', '', '📅 s.d. ' + parseInt(ed[2],10) + ' ' + monthsShort[parseInt(ed[1],10)-1] + ' ' + ed[0]));
+                }
+                if (ev.location) meta.appendChild(mk('span', '', '📍 ' + ev.location));
+                body.appendChild(meta);
+
+                var badges = mk('div', 'pa-kcal-badges');
+                if (ev.category) badges.appendChild(mk('span', 'pa-kcal-badge' + (ev.is_online ? ' is-online' : ''), ev.is_online ? ('💻 ' + ev.category) : ev.category));
+                if (ev.source === 'gcal_ics') badges.appendChild(mk('span', 'pa-kcal-badge is-gcal', 'Google Calendar'));
+                if (ev.is_internal_link) {
+                    badges.appendChild(mk('span', 'pa-kcal-badge is-internal', ev.meeting_url ? '🔒 Link Internal (Admin)' : '🔒 Tautan Rapat Internal'));
+                }
+                body.appendChild(badges);
+
+                if (ev.notes) body.appendChild(mk('p', 'pa-kcal-notes', ev.notes));
+
+                var acts = mk('div', 'pa-kcal-item-actions');
+                if (ev.meeting_url) {
+                    var safeU = String(ev.meeting_url);
+                    if (/^https?:\/\//i.test(safeU)) {
+                        var zoomA = mk('a', 'pa-kcal-act-link is-zoom', ev.is_online ? 'Buka Tautan / Zoom ↗' : 'Info / Tautan ↗');
+                        zoomA.href = safeU;
+                        zoomA.target = '_blank';
+                        zoomA.rel = 'noopener noreferrer';
+                        acts.appendChild(zoomA);
+                    }
+                }
+                var addCal = mk('a', 'pa-kcal-act-link', '+ Google Calendar');
+                addCal.href = gcalAddUrl(ev);
+                addCal.target = '_blank';
+                addCal.rel = 'noopener noreferrer';
+                acts.appendChild(addCal);
+                body.appendChild(acts);
+
+                item.appendChild(body);
+                listBox.appendChild(item);
+            });
+        }
+
+        root.querySelectorAll('[data-kcal-nav]').forEach(function(btn){
+            btn.addEventListener('click', function(){
+                var step = parseInt(btn.getAttribute('data-kcal-nav') || '0', 10);
+                curM += step;
+                if (curM < 0) { curM = 11; curY--; }
+                if (curM > 11) { curM = 0; curY++; }
+                selectedDate = '';
+                renderCalendar();
+                renderList();
+            });
+        });
+        var tBtn = root.querySelector('[data-kcal-today]');
+        if (tBtn) {
+            tBtn.addEventListener('click', function(){
+                curY = ty; curM = tm; selectedDate = today;
+                renderCalendar();
+                renderList();
+            });
+        }
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function(){
+                selectedDate = '';
+                renderCalendar();
+                renderList();
+            });
+        }
+        root.querySelectorAll('[data-kcal-cat]').forEach(function(btn){
+            btn.addEventListener('click', function(){
+                selectedCat = btn.getAttribute('data-kcal-cat') || '';
+                root.querySelectorAll('[data-kcal-cat]').forEach(function(x){ x.classList.remove('is-active'); });
+                btn.classList.add('is-active');
+                renderCalendar();
+                renderList();
+            });
+        });
+
+        renderCalendar();
+        renderList();
+    })();
+    </script>
+    <?php
+    return (string) ob_get_clean();
+}
+add_shortcode('pa_kalender_kegiatan', 'pa_portal_render_kalender_kegiatan');

@@ -665,16 +665,9 @@ function pa_sinova_render_admin_page(): void {
                 'enforce_mfa'              => (string) ($cur['enforce_mfa'] ?? '0'),
                 'custom_login_slug'        => (string) ($cur['custom_login_slug'] ?? ''),
                 'hmac_secret'              => isset($_POST['hmac_secret']) ? trim(sanitize_text_field(wp_unslash((string) $_POST['hmac_secret']))) : (string) ($cur['hmac_secret'] ?? ''),
-                'turnstile_site_key'       => isset($_POST['turnstile_site_key'])
-                    ? (trim(sanitize_text_field(wp_unslash((string) $_POST['turnstile_site_key']))) === '' || (function_exists('pa_starter_is_valid_turnstile_key') && pa_starter_is_valid_turnstile_key((string) wp_unslash($_POST['turnstile_site_key'])))
-                        ? trim(sanitize_text_field(wp_unslash((string) $_POST['turnstile_site_key'])))
-                        : (string) ($cur['turnstile_site_key'] ?? ''))
-                    : (string) ($cur['turnstile_site_key'] ?? ''),
-                'turnstile_secret_key'     => isset($_POST['turnstile_secret_key'])
-                    ? (trim(sanitize_text_field(wp_unslash((string) $_POST['turnstile_secret_key']))) === '' || (function_exists('pa_starter_is_valid_turnstile_key') && pa_starter_is_valid_turnstile_key((string) wp_unslash($_POST['turnstile_secret_key'])))
-                        ? trim(sanitize_text_field(wp_unslash((string) $_POST['turnstile_secret_key'])))
-                        : (string) ($cur['turnstile_secret_key'] ?? ''))
-                    : (string) ($cur['turnstile_secret_key'] ?? ''),
+                'turnstile_site_key'       => (string) ($cur['turnstile_site_key'] ?? ''),
+                'turnstile_secret_key'     => (string) ($cur['turnstile_secret_key'] ?? ''),
+                'turnstile_verified_hash'  => (string) ($cur['turnstile_verified_hash'] ?? ''),
                 'accent_palette'           => $palette,
                 'custom_color_mode'        => $customColorMode,
                 'custom_primary_color'     => $customPrimaryColor,
@@ -1035,9 +1028,16 @@ function pa_sinova_render_admin_page(): void {
                 $tsErr     = '';
                 $tsSite    = '';
                 $tsSecret  = '';
+                $tsVerHash = '';
+                $tsPendingNote = '';
+                $tsTestTok = trim(sanitize_text_field(wp_unslash((string) ($_POST['turnstile_test_token'] ?? ''))));
+                $curTsSite = trim((string) ($cur['turnstile_site_key'] ?? ''));
+                $curTsHash = (string) ($cur['turnstile_verified_hash'] ?? '');
                 if ($tsClear || ($tsSiteIn === '' && $tsSecIn === '')) {
                     $tsSite   = '';
                     $tsSecret = '';
+                    $tsVerHash = '';
+                    delete_transient('pa_sinova_ts_runtime_warn');
                 } else {
                     $tsSite   = $tsSiteIn;
                     $tsSecret = ($tsSecIn !== '') ? $tsSecIn : ($tsValidFn($curTsSec) ? $curTsSec : '');
@@ -1047,6 +1047,24 @@ function pa_sinova_render_admin_page(): void {
                         $tsErr = 'Gagal: Format Cloudflare Turnstile Site Key / Secret Key tidak valid (harus berawalan 0x4... minimal 20 karakter). Pastikan kolom tidak terisi otomatis oleh password manager browser.';
                     } elseif (hash_equals($tsSite, $tsSecret)) {
                         $tsErr = 'Gagal: Turnstile Site Key dan Secret Key tidak boleh bernilai sama.';
+                    } elseif (function_exists('pa_starter_probe_turnstile_secret')) {
+                        $probe = pa_starter_probe_turnstile_secret($tsSecret, $tsTestTok);
+                        if (empty($probe['ok'])) {
+                            $tsErr = 'Gagal: ' . (string) ($probe['message'] ?? 'Verifikasi Cloudflare Turnstile gagal.');
+                        } else {
+                            $expectedHash = function_exists('pa_starter_turnstile_verification_hash')
+                                ? pa_starter_turnstile_verification_hash($tsSite, $tsSecret)
+                                : '';
+                            if (!empty($probe['live_verified'])) {
+                                $tsVerHash = $expectedHash;
+                                delete_transient('pa_sinova_ts_runtime_warn');
+                            } elseif ($tsSite === $curTsSite && $tsSecret === $curTsSec && $curTsHash !== '' && $curTsHash !== 'pending') {
+                                $tsVerHash = $curTsHash;
+                            } else {
+                                $tsVerHash = 'pending';
+                                $tsPendingNote = ' Kunci Turnstile disimpan dalam status Tertahan Aman karena widget belum berhasil dimuat/diuji di domain ini. Klik "Muat & Uji Widget Turnstile" lalu Simpan Pengaturan untuk mengaktifkan (saat ini login tetap memakai CAPTCHA offline agar Anda tidak terkunci).';
+                            }
+                        }
                     }
                 }
                 if ($tsErr !== '') {
@@ -1072,6 +1090,7 @@ function pa_sinova_render_admin_page(): void {
                         'hmac_secret'             => $secret,
                         'turnstile_site_key'      => $tsSite,
                         'turnstile_secret_key'    => $tsSecret,
+                        'turnstile_verified_hash' => $tsVerHash,
                         'custom_login_slug'       => $slugCheck['slug'],
                         'responsivevoice_api_key' => $rvKey,
                     ));
@@ -1084,6 +1103,7 @@ function pa_sinova_render_admin_page(): void {
                     $notice = 'Pengaturan Lanjutan IT (Mode CSP, Kunci HMAC API, Cloudflare Turnstile & URL Login Kustom) berhasil disimpan.'
                         . ($genKey ? ' Kunci HMAC baru berhasil digenerate!' : '')
                         . ($tsClear ? ' Cloudflare Turnstile dinonaktifkan (kembali ke CAPTCHA offline).' : '')
+                        . $tsPendingNote
                         . $rvNote;
                 }
             }
@@ -2262,13 +2282,98 @@ function pa_sinova_render_admin_page(): void {
                     $notice = 'Gagal: Tidak ada entri data valid yang dapat dihapus.';
                 }
             }
+        } elseif ($action === 'save_calendar_ics_sync' && in_array('data', $allowedTabs, true)) {
+            $activeTab = 'data';
+            $rawIcs    = isset($_POST['calendar_ics_url']) ? trim((string) wp_unslash((string) $_POST['calendar_ics_url'])) : '';
+            $hideExt   = !empty($_POST['calendar_hide_external_meeting_links']) ? '1' : '0';
+            if (!function_exists('pa_portal_normalize_calendar_ics_url')) {
+                $notice = 'Gagal: Modul Kalender Kegiatan belum tersedia.';
+            } else {
+                $norm = pa_portal_normalize_calendar_ics_url($rawIcs);
+                if (empty($norm['valid'])) {
+                    $notice = 'Gagal: ' . (string) ($norm['error'] ?? 'URL kalender tidak valid.');
+                } else {
+                    $rawS = get_option('pa_sinova_starter_settings', array());
+                    if (!is_array($rawS)) {
+                        $rawS = array();
+                    }
+                    $rawS['calendar_ics_url']                     = (string) ($norm['url'] ?? '');
+                    $rawS['calendar_hide_external_meeting_links'] = $hideExt;
+                    update_option('pa_sinova_starter_settings', $rawS, false);
+                    $GLOBALS['pa_sinova_settings_memo'] = null;
+                    delete_transient('pa_portal_gcal_ics_v1');
+                    if (function_exists('pa_home_page_cache_mark_stale')) {
+                        pa_home_page_cache_mark_stale();
+                    }
+                    if ($norm['url'] === '') {
+                        delete_option('pa_portal_gcal_sync_status');
+                        $notice = 'Integrasi Google Calendar / iCal (.ics) dinonaktifkan. Kalender kegiatan manual tetap tampil normal.';
+                    } else {
+                        $synced = function_exists('pa_portal_get_synced_ics_events') ? pa_portal_get_synced_ics_events(true) : array();
+                        $st     = get_option('pa_portal_gcal_sync_status', array());
+                        if (is_array($st) && ($st['status'] ?? '') === 'error') {
+                            $notice = 'Pengaturan kalender disimpan, namun sinkronisasi gagal: ' . (string) ($st['error'] ?? 'Periksa kembali tautan iCal publik.');
+                        } else {
+                            $notice = sprintf('Sinkronisasi Google Calendar / iCal berhasil: %d agenda kegiatan aktif diambil.', count($synced));
+                        }
+                    }
+                }
+            }
+        } elseif ($action === 'ensure_kalender_page' && in_array('data', $allowedTabs, true)) {
+            $activeTab = 'data';
+            $seeded    = get_option('pa_sinova_seeded_pages', array());
+            if (!is_array($seeded)) {
+                $seeded = array();
+            }
+            $existing = function_exists('pa_sinova_find_existing_page') ? pa_sinova_find_existing_page('kalender-kegiatan') : null;
+            if ($existing instanceof WP_Post && $existing->post_status === 'publish') {
+                $seeded['static:kalender-kegiatan'] = (int) $existing->ID;
+                update_option('pa_sinova_seeded_pages', $seeded, false);
+                $notice = 'Halaman Kalender Kegiatan sudah tersedia: ' . get_permalink($existing->ID);
+            } else {
+                $newId = (int) wp_insert_post(array(
+                    'post_type'    => 'page',
+                    'post_status'  => 'publish',
+                    'post_title'   => 'Kalender Kegiatan',
+                    'post_name'    => 'kalender-kegiatan',
+                    'post_content' => '<h2>Kalender Kegiatan &amp; Agenda Resmi Satuan Kerja</h2><p>Jadwal kegiatan kedinasan, rapat koordinasi, pembinaan daring, dan agenda resmi satuan kerja.</p>[pa_kalender_kegiatan]',
+                ));
+                if ($newId > 0) {
+                    $seeded['static:kalender-kegiatan'] = $newId;
+                    update_option('pa_sinova_seeded_pages', $seeded, false);
+                    pa_sinova_purge_html_cache_files();
+                    $notice = 'Halaman Kalender Kegiatan (/kalender-kegiatan/) berhasil dibuat.';
+                } else {
+                    $notice = 'Gagal: Tidak dapat membuat halaman Kalender Kegiatan.';
+                }
+            }
         } elseif ($action === 'mfa_setup_start' && in_array('security', $allowedTabs, true)) {
             $activeTab = 'security';
             if (function_exists('pa_starter_totp_generate_secret')) {
                 $uid = get_current_user_id();
                 $pending = pa_starter_totp_generate_secret(20);
                 update_user_meta($uid, 'pa_totp_pending_secret', $pending);
-                $notice = 'Kunci TOTP baru dibuat. Pindai kode QR pada aplikasi autentikator lalu masukkan kode 6 digit untuk mengaktifkan.';
+                $notice = 'Kunci TOTP baru dibuat. Pindai barcode QR dengan 2FA Authenticator (ekstensi browser) atau Google/Microsoft Authenticator, lalu masukkan kode 6 digit.';
+            }
+        } elseif ($action === 'mfa_setup_cancel' && in_array('security', $allowedTabs, true)) {
+            $activeTab = 'security';
+            delete_user_meta(get_current_user_id(), 'pa_totp_pending_secret');
+            $notice = 'Proses penyiapan MFA TOTP dibatalkan.';
+        } elseif ($action === 'mfa_regenerate_recovery' && in_array('security', $allowedTabs, true)) {
+            $activeTab = 'security';
+            $uid       = get_current_user_id();
+            $curUser   = get_userdata($uid);
+            $pwdCheck  = (string) ($_POST['mfa_regen_password'] ?? '');
+            if (!$curUser || $pwdCheck === '' || !wp_check_password($pwdCheck, (string) $curUser->user_pass, $uid)) {
+                $notice = 'Gagal: Kata sandi akun saat ini wajib dimasukkan dengan benar untuk membuat ulang kode cadangan.';
+            } elseif (function_exists('pa_starter_totp_generate_recovery_codes')) {
+                $rec = pa_starter_totp_generate_recovery_codes(8);
+                update_user_meta($uid, 'pa_totp_recovery_hashes', $rec['hashes']);
+                $mfaRecoveryOnce = $rec['plain'];
+                if (function_exists('pa_starter_security_log')) {
+                    pa_starter_security_log('mfa-recovery-regen', 'UID ' . $uid);
+                }
+                $notice = '8 kode cadangan baru berhasil dibuat. Kode lama sudah tidak berlaku — simpan kode baru ini di tempat aman.';
             }
         } elseif ($action === 'mfa_activate' && in_array('security', $allowedTabs, true)) {
             $activeTab = 'security';
@@ -6337,6 +6442,12 @@ function pa_sinova_render_admin_page(): void {
                 $formRecM2 = (string) ($editMeta['jarak'] ?? '');
                 $formRecM3 = (string) ($editMeta['biaya'] ?? '');
                 $formRecM4 = $formRecM5 = $formRecM6 = $formRecM7 = '';
+            } elseif ($isEditingRec && $formRecType === 'kegiatan') {
+                $formRecM1 = (string) ($editMeta['jam'] ?? '');
+                $formRecM2 = (string) ($editMeta['end_date'] ?? '');
+                $formRecM3 = (string) ($editMeta['meeting_url'] ?? '');
+                $formRecM4 = (string) ($editMeta['link_visibility'] ?? 'public');
+                $formRecM5 = $formRecM6 = $formRecM7 = '';
             } elseif ($isEditingRec) {
                 $formRecM1 = (string) ($editMeta['jam'] ?? '');
                 $formRecM2 = $formRecM3 = $formRecM4 = $formRecM5 = $formRecM6 = $formRecM7 = '';
@@ -6362,6 +6473,9 @@ function pa_sinova_render_admin_page(): void {
                 $formGhaibUploadRelaas = 'Relaas Panggilan Tergugat/Termohon Ghoib';
                 $formGhaibStatusHukum  = '';
             }
+            $formKegNotes = ($recordFormFailed && $formRecType === 'kegiatan')
+                ? sanitize_textarea_field(wp_unslash((string) ($_POST['rec_kegiatan_notes'] ?? '')))
+                : (($isEditingRec && $formRecType === 'kegiatan') ? (string) ($editMeta['notes'] ?? '') : '');
             $ghaibDropdowns = function_exists('pa_sinova_ghaib_dropdown_options') ? pa_sinova_ghaib_dropdown_options() : array();
 
             $recLimit = ($filterRecType === 'yurisdiksi') ? 300 : 100;
@@ -6483,6 +6597,72 @@ function pa_sinova_render_admin_page(): void {
                 $sippBadgeTxt = 'URL SIPP Belum Diatur';
             }
             ?>
+            <?php
+            $isKegiatanSection = ($filterRecType === 'kegiatan');
+            if ($isKegiatanSection) :
+                $calIcsUrlNow  = trim((string) ($cfg['calendar_ics_url'] ?? ''));
+                $calHideExtNow = ((string) ($cfg['calendar_hide_external_meeting_links'] ?? '1') !== '0');
+                $calSyncStat   = get_option('pa_portal_gcal_sync_status', array());
+                $calSyncStat   = is_array($calSyncStat) ? $calSyncStat : array();
+                $calPageUrl    = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('kalender-kegiatan') : home_url('/kalender-kegiatan/');
+                $calPageObj    = function_exists('pa_sinova_find_existing_page') ? pa_sinova_find_existing_page('kalender-kegiatan') : null;
+                $calHasPage    = ($calPageObj instanceof WP_Post && $calPageObj->post_status === 'publish');
+                $calBadgeBg    = '#f1f5f9';
+                $calBadgeClr   = '#334155';
+                $calBadgeTxt   = $calIcsUrlNow !== '' ? 'Menunggu Sinkronisasi' : 'Mode Manual';
+                if (($calSyncStat['status'] ?? '') === 'ok') {
+                    $calBadgeBg  = '#ecfdf5';
+                    $calBadgeClr = '#043927';
+                    $calBadgeTxt = 'Sinkron: ' . (int) ($calSyncStat['count'] ?? 0) . ' agenda';
+                } elseif (($calSyncStat['status'] ?? '') === 'error') {
+                    $calBadgeBg  = '#fef2f2';
+                    $calBadgeClr = '#991b1b';
+                    $calBadgeTxt = 'Perlu Cek URL iCal';
+                }
+            ?>
+                <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:16px 18px;margin-bottom:16px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+                        <div>
+                            <h2 style="margin:0;color:#056e4f;font-size:15.5px;">Integrasi Google Calendar / iCal (<code>.ics</code>) &amp; Halaman Kalender</h2>
+                            <p style="margin:4px 0 0;font-size:12.5px;color:#475569;">Gabungkan kegiatan manual di bawah dengan Google Calendar satker (cukup tempel <strong>Alamat Publik iCal (.ics)</strong>, tautan <em>Embed</em>, atau <strong>Calendar ID</strong>). Tanpa API Key / OAuth berbayar.</p>
+                        </div>
+                        <span style="padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:<?php echo esc_attr($calBadgeBg); ?>;color:<?php echo esc_attr($calBadgeClr); ?>;"><?php echo esc_html($calBadgeTxt); ?></span>
+                    </div>
+                    <?php if (!empty($calSyncStat['error'])) : ?>
+                        <div style="padding:8px 10px;border-radius:7px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px;margin-bottom:10px;">
+                            <strong>Kendala Sinkronisasi Terakhir:</strong> <?php echo esc_html((string) $calSyncStat['error']); ?>
+                        </div>
+                    <?php elseif (!empty($calSyncStat['updated_at'])) : ?>
+                        <div style="font-size:12px;color:#475569;margin-bottom:10px;">Terakhir disinkronkan: <strong><?php echo esc_html((string) $calSyncStat['updated_at']); ?></strong> (diperbarui otomatis tiap 30 menit).</div>
+                    <?php endif; ?>
+                    <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:10px;">
+                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                        <input type="hidden" name="pa_sinova_action" value="save_calendar_ics_sync">
+                        <div style="flex:1 1 360px;">
+                            <label for="pa-cal-ics-inp" style="display:block;font-size:12px;font-weight:700;color:#0f172a;margin-bottom:4px;">URL iCal (.ics) / Embed Google Calendar / Calendar ID</label>
+                            <input type="text" id="pa-cal-ics-inp" name="calendar_ics_url" class="regular-text" style="width:100%;" value="<?php echo esc_attr($calIcsUrlNow); ?>" placeholder="https://calendar.google.com/calendar/ical/.../public/basic.ics">
+                            <label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:#334155;">
+                                <input type="checkbox" name="calendar_hide_external_meeting_links" value="1" <?php checked($calHideExtNow); ?>>
+                                Sembunyikan URL rapat tertutup (Zoom / Meet / Teams) dari pengunjung umum (tampilkan lencana Daring saja)
+                            </label>
+                        </div>
+                        <button type="submit" class="button button-primary">Simpan &amp; Sinkronkan Sekarang</button>
+                    </form>
+                    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:10px;border-top:1px solid #e2e8f0;font-size:12px;">
+                        <?php if ($calHasPage) : ?>
+                            <a href="<?php echo esc_url($calPageUrl); ?>" target="_blank" rel="noopener noreferrer" class="button button-small">Buka Halaman /kalender-kegiatan/ ↗</a>
+                        <?php else : ?>
+                            <form method="post" action="<?php echo esc_url($dataViewUrl); ?>" style="margin:0;">
+                                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                <input type="hidden" name="pa_sinova_action" value="ensure_kalender_page">
+                                <button type="submit" class="button button-small">Buat Halaman /kalender-kegiatan/ (1-Klik)</button>
+                            </form>
+                        <?php endif; ?>
+                        <span style="color:#64748b;">Shortcode manual: <code>[pa_kalender_kegiatan]</code></span>
+                    </div>
+                </div>
+            <?php endif; ?>
+
             <?php if ($isPerkaraSection) :
                 $lpSrcModeNow  = sanitize_key((string) ($cfg['sipp_list_source_mode'] ?? 'auto'));
                 $lpImported    = function_exists('pa_sipp_list_perkara_get_imported') ? pa_sipp_list_perkara_get_imported() : array();
@@ -7421,6 +7601,14 @@ function pa_sinova_render_admin_page(): void {
                                     <option value="Radius III"></option>
                                     <option value="Radius Khusus"></option>
                                 </datalist>
+                                <datalist id="pa-keg-cat-list">
+                                    <option value="Rapat & Pembinaan"></option>
+                                    <option value="Zoom / Daring"></option>
+                                    <option value="Pelantikan & Apel"></option>
+                                    <option value="Sidang Keliling"></option>
+                                    <option value="Bimtek & Sosialisasi"></option>
+                                    <option value="Kegiatan Eksternal"></option>
+                                </datalist>
                             </td></tr>
                             <tr><th id="pa-lbl-m1">Meta 1</th><td>
                                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -7498,6 +7686,14 @@ function pa_sinova_render_admin_page(): void {
                             <tr class="pa-peg-extra" <?php echo $formRecType !== 'pegawai' ? 'style="display:none;"' : ''; ?>><th>Riwayat Pendidikan</th><td><textarea name="rec_meta_6" rows="2" class="regular-text" placeholder="S1 Syariah (2005); S2 Ilmu Hukum (2012)"><?php echo esc_textarea($formRecM6); ?></textarea></td></tr>
                             <tr class="pa-peg-extra" <?php echo $formRecType !== 'pegawai' ? 'style="display:none;"' : ''; ?>><th>Riwayat Jabatan / Diklat</th><td><textarea name="rec_meta_7" rows="2" class="regular-text" placeholder="Hakim PA A (2018); Wakil Ketua PA B (2023)"><?php echo esc_textarea($formRecM7); ?></textarea></td></tr>
                             <tr class="pa-stat-extra" <?php echo $formRecType !== 'statistik' ? 'style="display:none;"' : ''; ?>><th>Perkara E-Court (Opsional) <?php echo pa_sinova_info_tip('Jumlah perkara masuk lewat e-Court pada bulan terkait untuk ditampilkan di grafik & rasio e-Court.', 'Info Perkara E-Court'); ?></th><td><input type="number" min="0" name="rec_meta_4_ecourt" class="regular-text" value="<?php echo esc_attr(($recordFormFailed && $formRecType === 'statistik') ? sanitize_text_field(wp_unslash((string) ($_POST['rec_meta_4_ecourt'] ?? ''))) : ($formRecType === 'statistik' ? $formRecM4 : '')); ?>" placeholder="0"></td></tr>
+                            <tr class="pa-keg-extra" <?php echo $formRecType !== 'kegiatan' ? 'style="display:none;"' : ''; ?>><th>Visibilitas Tautan Rapat <?php echo pa_sinova_info_tip('Pilih Internal Aparatur agar URL / passcode Zoom rapat internal tidak tampil kepada publik umum (publik tetap melihat badge Daring/Zoom).', 'Info Privasi Tautan'); ?></th><td>
+                                <?php $curKegVis = ($recordFormFailed && $formRecType === 'kegiatan') ? sanitize_key((string) ($_POST['rec_kegiatan_visibility'] ?? 'public')) : (($formRecType === 'kegiatan' && $formRecM4 === 'internal') ? 'internal' : 'public'); ?>
+                                <select name="rec_kegiatan_visibility" class="regular-text">
+                                    <option value="public" <?php selected($curKegVis, 'public'); ?>>Publik — Tampilkan tombol buka tautan / Zoom</option>
+                                    <option value="internal" <?php selected($curKegVis, 'internal'); ?>>Internal Aparatur — Sembunyikan URL rapat dari publik</option>
+                                </select>
+                            </td></tr>
+                            <tr class="pa-keg-extra" <?php echo $formRecType !== 'kegiatan' ? 'style="display:none;"' : ''; ?>><th>Catatan Singkat (Opsional)</th><td><textarea name="rec_kegiatan_notes" rows="2" class="regular-text" placeholder="Contoh: Pakaian PDH, diikuti seluruh hakim &amp; pegawai."><?php echo esc_textarea($formKegNotes); ?></textarea></td></tr>
                             <tr><th id="pa-lbl-date"><?php echo $formRecType === 'ghaib' ? 'Tanggal Relaas' : 'Tanggal'; ?></th><td><input type="date" name="rec_date" value="<?php echo esc_attr($formRecDate); ?>"></td></tr>
                             <tr><th><span id="pa-lbl-order-txt"><?php echo $formRecType === 'ghaib' ? 'Nomor Urut' : 'Urutan'; ?></span> <?php echo pa_sinova_info_tip('Setiap data disimpan dengan ID unik sehingga angka urutan yang sama TIDAK akan menimpa data sebelumnya.', 'Info Urutan'); ?></th><td><input type="number" id="pa-rec-sort-order" name="rec_sort_order" data-editing="<?php echo $isEditingRec ? '1' : '0'; ?>" value="<?php echo esc_attr((string) $formRecOrder); ?>" style="width:90px;"></td></tr>
                         </table>
@@ -7518,6 +7714,7 @@ function pa_sinova_render_admin_page(): void {
                             var sortInp = document.getElementById('pa-rec-sort-order');
                             var map = {
                                 jadwal:     ['Nomor Perkara', 'Agenda Sidang', 'Ruang Sidang', 'Jam (' + tzLabel + ')', 'Catatan', 'Opsional'],
+                                kegiatan:   ['Nama Kegiatan / Agenda', 'Lokasi / Ruang / Penyelenggara', 'Kategori Kegiatan', 'Waktu (' + tzLabel + ')', 'Tanggal Selesai (Opsional, YYYY-MM-DD)', 'Tautan Zoom / Meet / Undangan (HTTPS)'],
                                 putusan:    ['Nomor Perkara / Judul Putusan', 'Amar / Ringkasan Putusan', 'Jenis Perkara', 'URL Salinan PDF / Putusan3 (HTTPS)', 'Majelis Hakim (Opsional)', 'Status Hukum (BHT / Kasasi)'],
                                 pegawai:    ['Nama Lengkap', 'Jabatan', 'Kelompok (Pimpinan/Hakim/dll)', 'NIP', 'Pangkat / Golongan', 'Pendidikan Terakhir'],
                                 ghaib:      ['Nomor Perkara', 'Status Pihak (Cadangan)', 'Jenis Perkara', 'Nama Pihak Dipanggil (Opsional)', 'Upload Relaas / Tautan PDF', ''],
@@ -7534,6 +7731,8 @@ function pa_sinova_render_admin_page(): void {
                                 ids.forEach(function(id, i){ var el = document.getElementById(id); if (el) el.textContent = cfg[i]; });
                                 document.querySelectorAll('.pa-peg-extra').forEach(function(tr){ tr.style.display = (sel.value === 'pegawai') ? '' : 'none'; });
                                 document.querySelectorAll('.pa-stat-extra').forEach(function(tr){ tr.style.display = (sel.value === 'statistik') ? '' : 'none'; });
+                                var isKeg = sel.value === 'kegiatan';
+                                document.querySelectorAll('.pa-keg-extra').forEach(function(tr){ tr.style.display = isKeg ? '' : 'none'; });
                                 var isGh = sel.value === 'ghaib';
                                 document.querySelectorAll('.pa-ghaib-extra').forEach(function(tr){ tr.style.display = isGh ? '' : 'none'; });
                                 var subRow = document.getElementById('pa-lbl-sub');
@@ -7551,16 +7750,16 @@ function pa_sinova_render_admin_page(): void {
                                 var m2Inp = document.getElementById('pa-rec-meta-2');
                                 if (m2Inp) m2Inp.placeholder = isGh ? 'https://drive.google.com/... atau klik Pilih / Unggah PDF' : (sel.value === 'ucapan' ? 'Contoh: Keluarga Besar Pengadilan Agama' : '');
                                 var lblDate = document.getElementById('pa-lbl-date');
-                                if (lblDate) lblDate.textContent = isGh ? 'Tanggal Relaas' : 'Tanggal';
+                                if (lblDate) lblDate.textContent = isGh ? 'Tanggal Relaas' : (isKeg ? 'Tanggal Mulai' : 'Tanggal');
                                 var lblOrd = document.getElementById('pa-lbl-order-txt');
                                 if (lblOrd) lblOrd.textContent = isGh ? 'Nomor Urut' : 'Urutan';
                                 var catInp = document.getElementById('pa-rec-cat-inp');
-                                if (catInp) catInp.setAttribute('list', isGh ? 'pa-ghaib-cat-list' : (sel.value === 'yurisdiksi' ? 'pa-yur-rad-list' : 'pa-peg-groups-list'));
+                                if (catInp) catInp.setAttribute('list', isGh ? 'pa-ghaib-cat-list' : (sel.value === 'yurisdiksi' ? 'pa-yur-rad-list' : (isKeg ? 'pa-keg-cat-list' : 'pa-peg-groups-list')));
                                 var titleInp = document.getElementById('pa-rec-title-inp');
                                 if (titleInp) {
                                     if (sel.value === 'yurisdiksi') titleInp.setAttribute('list', 'pa-yur-kec-list');
                                     else titleInp.removeAttribute('list');
-                                    titleInp.placeholder = isGh ? 'Contoh: 0214/Pdt.G/2026/PA.Cth' : '';
+                                    titleInp.placeholder = isGh ? 'Contoh: 0214/Pdt.G/2026/PA.Cth' : (isKeg ? 'Contoh: Rapat Koordinasi Bulanan' : '');
                                 }
                                 document.getElementById('pa-lbl-m3').parentElement.hidden = isGh;
                                 if (fromChange && !recEditing && sortInp) {
@@ -7654,6 +7853,22 @@ function pa_sinova_render_admin_page(): void {
                                     $recEditUrl  = add_query_arg('edit_rec', $recRowId, $dataViewUrl);
                                     $rrMeta      = !empty($rr['meta_json']) ? json_decode((string) $rr['meta_json'], true) : array();
                                     $rrSrcTag    = '';
+                                    if (($rr['record_type'] ?? '') === 'kegiatan' && is_array($rrMeta)) {
+                                        $kEnd = trim((string) ($rrMeta['end_date'] ?? ''));
+                                        $kUrl = trim((string) ($rrMeta['meeting_url'] ?? ''));
+                                        $kVis = (string) ($rrMeta['link_visibility'] ?? 'public');
+                                        if ($kEnd !== '' && $kEnd !== (string) ($rr['event_date'] ?? '')) {
+                                            $rrSrcTag .= '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:10.5px;font-weight:700;">s.d. ' . esc_html($kEnd) . '</span>';
+                                        }
+                                        if (stripos((string) ($rr['category'] ?? ''), 'zoom') !== false || stripos((string) ($rr['category'] ?? ''), 'daring') !== false) {
+                                            $rrSrcTag .= '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:10.5px;font-weight:700;">Zoom / Daring</span>';
+                                        }
+                                        if ($kUrl !== '') {
+                                            $rrSrcTag .= ($kVis === 'internal')
+                                                ? '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#fffbeb;color:#92400e;font-size:10.5px;font-weight:700;">🔒 Link Internal</span>'
+                                                : '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#ecfdf5;color:#065f46;font-size:10.5px;font-weight:700;">🌐 Link Publik</span>';
+                                        }
+                                    }
                                     if (($rr['record_type'] ?? '') === 'jadwal') {
                                         $srcKey = is_array($rrMeta) ? (string) ($rrMeta['source'] ?? '') : '';
                                         if ($srcKey === 'sipp_web') {
@@ -11730,7 +11945,9 @@ function pa_sinova_render_admin_page(): void {
             $tsStatusNow  = function_exists('pa_starter_turnstile_config_status') ? pa_starter_turnstile_config_status($cfg) : array('status' => 'off', 'reason' => '');
             $tsIsValid    = (($tsStatusNow['status'] ?? '') === 'active');
             $tsIsBroken   = (($tsStatusNow['status'] ?? '') === 'invalid');
+            $tsIsPending  = (($tsStatusNow['status'] ?? '') === 'unverified');
             $tsDisabledCt = (($tsStatusNow['status'] ?? '') === 'disabled');
+            $tsRtWarn     = get_transient('pa_sinova_ts_runtime_warn');
             $curTsSite    = (function_exists('pa_starter_is_valid_turnstile_key') && pa_starter_is_valid_turnstile_key($curTsSiteRaw)) ? $curTsSiteRaw : '';
             $curTsHasSec  = (function_exists('pa_starter_is_valid_turnstile_key') && pa_starter_is_valid_turnstile_key($curTsSecRaw));
             $curLogSlug   = (string) ($cfg['custom_login_slug'] ?? '');
@@ -11792,11 +12009,37 @@ function pa_sinova_render_admin_page(): void {
                                         </div>
                                     </td>
                                 </tr>
+                            <?php elseif ($tsIsPending) : ?>
+                                <tr>
+                                    <td colspan="2" style="padding:8px 0;">
+                                        <div style="padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-size:12.5px;">
+                                            <strong>Tertahan Aman (Belum Diuji):</strong> <?php echo esc_html((string) ($tsStatusNow['reason'] ?? 'Widget Turnstile belum lulus uji di domain ini.')); ?>
+                                            Klik tombol <strong>Muat &amp; Uji Widget Turnstile</strong> di bawah lalu klik <strong>Simpan Pengaturan</strong> untuk mengaktifkan.
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php elseif (is_string($tsRtWarn) && $tsRtWarn !== '') : ?>
+                                <tr>
+                                    <td colspan="2" style="padding:8px 0;">
+                                        <div style="padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-size:12.5px;">
+                                            <strong>Peringatan Login Turnstile:</strong> Halaman login sempat fallback ke CAPTCHA Hitung cadangan (<code><?php echo esc_html($tsRtWarn); ?></code>). Uji ulang widget di bawah atau pastikan tidak ada plugin Turnstile ganda (mis. Simple Cloudflare Turnstile) aktif bersamaan.
+                                        </div>
+                                    </td>
+                                </tr>
                             <?php elseif ($tsDisabledCt) : ?>
                                 <tr>
                                     <td colspan="2" style="padding:8px 0;">
                                         <div style="padding:10px 12px;border-radius:8px;background:#eff6ff;border:1px solid #3b82f6;color:#1e40af;font-size:12.5px;">
                                             <strong>Mode Pemulihan Darurat Aktif:</strong> <code>PA_DISABLE_TURNSTILE</code> aktif di <code>wp-config.php</code>. Hapus konstanta tersebut setelah kunci Turnstile diperbaiki/dikosongkan.
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
+                            <?php if (function_exists('pa_starter_has_third_party_turnstile_login') && pa_starter_has_third_party_turnstile_login()) : ?>
+                                <tr>
+                                    <td colspan="2" style="padding:8px 0;">
+                                        <div style="padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-size:12.5px;">
+                                            <strong>Deteksi Plugin Turnstile Ganda:</strong> Plugin Cloudflare Turnstile pihak ketiga terdeteksi aktif. PA SINOVA otomatis menonaktifkan render Turnstile gandanya agar tidak terjadi 2 widget bertumpuk dan kegagalan token single-use di halaman login.
                                         </div>
                                     </td>
                                 </tr>
@@ -11811,13 +12054,79 @@ function pa_sinova_render_admin_page(): void {
                                 <th>Turnstile Secret Key <?php echo pa_sinova_info_tip('Secret Key (0x4...) dari dashboard Cloudflare Turnstile. Bila Site Key dan Secret Key valid diisi keduanya, Turnstile aktif di halaman login WordPress.', 'Info Secret Key'); ?></th>
                                 <td>
                                     <input type="password" name="turnstile_secret_key" class="regular-text" value="" placeholder="<?php echo $curTsHasSec ? 'Secret Key valid tersimpan (kosongkan bila tidak diubah)' : '0x4AAAAAA...'; ?>" style="max-width:400px;" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true">
-                                    <?php if ($tsIsValid || $curTsSiteRaw !== '' || $curTsSecRaw !== '') : ?>
+                                    <?php if ($tsIsValid || $tsIsPending || $curTsSiteRaw !== '' || $curTsSecRaw !== '') : ?>
                                         <br>
                                         <label style="margin-top:6px;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#b91c1c;">
                                             <input type="checkbox" name="turnstile_clear" value="1">
                                             <span>Kosongkan &amp; Nonaktifkan Cloudflare Turnstile (kembali ke CAPTCHA offline bawaan)</span>
                                         </label>
                                     <?php endif; ?>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th>Uji Widget Turnstile <?php echo pa_sinova_info_tip('Mencegah admin terkunci: memuat widget Turnstile sungguhan menggunakan Site Key di atas pada domain ini sebelum diaktifkan di halaman login.', 'Info Uji Widget'); ?></th>
+                                <td>
+                                    <input type="hidden" name="turnstile_test_token" id="pa-ts-test-token" value="">
+                                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                        <button type="button" class="button button-secondary" id="pa-ts-test-btn">Muat &amp; Uji Widget Turnstile</button>
+                                        <span id="pa-ts-test-msg" style="font-size:12px;color:#475569;"></span>
+                                    </div>
+                                    <div id="pa-ts-live-preview" style="margin-top:10px;"></div>
+                                    <script>
+                                    (function(){
+                                        var btn = document.getElementById('pa-ts-test-btn');
+                                        var box = document.getElementById('pa-ts-live-preview');
+                                        var tok = document.getElementById('pa-ts-test-token');
+                                        var msg = document.getElementById('pa-ts-test-msg');
+                                        var siteInp = document.querySelector('input[name="turnstile_site_key"]');
+                                        if (!btn || !box || !tok || !msg || !siteInp) return;
+                                        var wid = null;
+                                        function setMsg(txt, clr){ msg.textContent = txt; msg.style.color = clr || '#475569'; }
+                                        function renderProbe(sk){
+                                            while (box.firstChild) box.removeChild(box.firstChild);
+                                            tok.value = '';
+                                            try {
+                                                wid = window.turnstile.render(box, {
+                                                    sitekey: sk,
+                                                    theme: 'light',
+                                                    action: 'login',
+                                                    callback: function(token){
+                                                        tok.value = token || '';
+                                                        setMsg('Widget valid di domain ini — klik Simpan Pengaturan untuk mengaktifkan.', '#047857');
+                                                    },
+                                                    'error-callback': function(code){
+                                                        tok.value = '';
+                                                        setMsg('Gagal memuat widget (' + (code || 'invalid sitekey/domain') + '). Periksa Site Key dan hostname di dashboard Cloudflare.', '#b91c1c');
+                                                    }
+                                                });
+                                            } catch (err) {
+                                                setMsg('Gagal merender widget Turnstile: ' + (err && err.message ? err.message : 'unknown'), '#b91c1c');
+                                            }
+                                        }
+                                        btn.addEventListener('click', function(){
+                                            var sk = (siteInp.value || '').trim();
+                                            if (!/^[0-3]x[A-Za-z0-9_-]{18,128}$/.test(sk)) {
+                                                setMsg('Isi Turnstile Site Key berawalan 0x4... yang valid terlebih dahulu.', '#b91c1c');
+                                                return;
+                                            }
+                                            setMsg('Memuat widget Cloudflare Turnstile...', '#475569');
+                                            if (window.turnstile && typeof window.turnstile.render === 'function') {
+                                                if (wid !== null && typeof window.turnstile.remove === 'function') {
+                                                    try { window.turnstile.remove(wid); } catch (e) {}
+                                                }
+                                                renderProbe(sk);
+                                                return;
+                                            }
+                                            var s = document.createElement('script');
+                                            s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+                                            s.async = true;
+                                            s.defer = true;
+                                            s.onload = function(){ renderProbe(sk); };
+                                            s.onerror = function(){ setMsg('Browser gagal memuat challenges.cloudflare.com (cek jaringan/adblocker).', '#b91c1c'); };
+                                            document.head.appendChild(s);
+                                        });
+                                    })();
+                                    </script>
                                 </td>
                             </tr>
 
@@ -11919,18 +12228,51 @@ function pa_sinova_render_admin_page(): void {
 
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:16px;">
                 <div style="background:#fff;border:1px solid #cbd5e1;border-top:4px solid #056e4f;border-radius:10px;padding:16px 18px;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-                        <h2 style="margin:0;color:#056e4f;font-size:15.5px;">MFA TOTP (RFC 6238) <?php echo pa_sinova_info_tip('Verifikasi 6 digit via Google Authenticator/FreeOTP/Aegis tanpa pihak ketiga. Pemulihan darurat: define("PA_DISABLE_CUSTOM_MFA", true); di wp-config.php.', 'Info MFA'); ?></h2>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                        <h2 style="margin:0;color:#056e4f;font-size:15.5px;">MFA TOTP (RFC 6238) <?php echo pa_sinova_info_tip('Verifikasi 6 digit via 2FA Authenticator (ekstensi browser), Google Authenticator, atau Microsoft Authenticator tanpa pihak ketiga. Pemulihan darurat: define("PA_DISABLE_CUSTOM_MFA", true); di wp-config.php.', 'Info MFA'); ?></h2>
                         <span class="pa-sec-pill <?php echo $mfaEnabled ? 'is-ok' : 'is-warn'; ?>"><?php echo $mfaEnabled ? '● Aktif' : '● Belum Aktif'; ?></span>
                     </div>
-                    <?php if (!empty($mfaRecoveryOnce)) : ?>
+                    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:9px 11px;margin-bottom:12px;font-size:12px;line-height:1.48;color:#334155;">
+                        <strong>Rekomendasi Autentikator:</strong>
+                        <a href="https://chromewebstore.google.com/publisher/kobaltstack-llc/u442ace0a1cb9ad527f0e75723e8972b8" target="_blank" rel="noopener noreferrer" style="color:#056e4f;font-weight:700;text-decoration:underline;">2FA Authenticator (Kobaltstack LLC) &#8599;</a>
+                        (ekstensi Chrome/Edge — tanpa HP: klik ikon ekstensi &rarr; <em>Scan QR</em> &rarr; sorot barcode di bawah) atau aplikasi ponsel Google / Microsoft Authenticator / 2FAS.
+                    </div>
+                    <?php if (!empty($mfaRecoveryOnce)) :
+                        $recTextJoined = implode("\n", array_map('strval', $mfaRecoveryOnce));
+                    ?>
                         <div style="background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:10px 12px;margin-bottom:12px;">
-                            <strong style="color:#92400e;font-size:12px;">Simpan 8 Kode Cadangan (Sekali Tampil):</strong>
-                            <div style="display:grid;grid-template-columns:repeat(4,minmax(80px,1fr));gap:6px;margin-top:6px;font-family:monospace;font-size:12px;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+                                <strong style="color:#92400e;font-size:12px;">Simpan 8 Kode Cadangan (Sekali Tampil):</strong>
+                                <div style="display:flex;gap:6px;">
+                                    <button type="button" class="button button-small" id="pa-mfa-copy-rec">Salin Semua</button>
+                                    <button type="button" class="button button-small" id="pa-mfa-dl-rec">Unduh .TXT</button>
+                                </div>
+                            </div>
+                            <div style="display:grid;grid-template-columns:repeat(4,minmax(80px,1fr));gap:6px;font-family:monospace;font-size:12px;">
                                 <?php foreach ($mfaRecoveryOnce as $rc) : ?>
                                     <code style="background:#fff;padding:3px 6px;border:1px solid #fcd34d;border-radius:4px;text-align:center;"><?php echo esc_html($rc); ?></code>
                                 <?php endforeach; ?>
                             </div>
+                            <script>
+                            (function(){
+                                var recTxt = <?php echo wp_json_encode($recTextJoined); ?>;
+                                var cpBtn = document.getElementById('pa-mfa-copy-rec');
+                                var dlBtn = document.getElementById('pa-mfa-dl-rec');
+                                if (cpBtn && navigator.clipboard) {
+                                    cpBtn.addEventListener('click', function(){
+                                        navigator.clipboard.writeText(recTxt).then(function(){ cpBtn.textContent = '✔ Tersalin'; setTimeout(function(){ cpBtn.textContent = 'Salin Semua'; }, 1800); });
+                                    });
+                                }
+                                if (dlBtn) {
+                                    dlBtn.addEventListener('click', function(){
+                                        var blob = new Blob(["Kode Cadangan MFA PA SINOVA\n\n" + recTxt + "\n"], {type:'text/plain;charset=utf-8'});
+                                        var url = URL.createObjectURL(blob);
+                                        var a = document.createElement('a'); a.href = url; a.download = 'kode-cadangan-mfa-sinova.txt'; a.click();
+                                        setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+                                    });
+                                }
+                            })();
+                            </script>
                         </div>
                     <?php endif; ?>
 
@@ -11944,24 +12286,96 @@ function pa_sinova_render_admin_page(): void {
                                 <button type="submit" class="button button-small" style="color:#b91c1c;">Nonaktifkan MFA</button>
                             </form>
                         </div>
+                        <details style="margin-top:10px;padding-top:8px;border-top:1px dashed #e2e8f0;">
+                            <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#475569;">Buat Ulang 8 Kode Cadangan</summary>
+                            <form method="post" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px;" onsubmit="return confirm('Kode cadangan lama akan diganti. Lanjutkan?');">
+                                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                <input type="hidden" name="pa_sinova_action" value="mfa_regenerate_recovery">
+                                <input type="password" name="mfa_regen_password" autocomplete="current-password" placeholder="Kata sandi akun" required style="width:155px;padding:3px 8px;font-size:12px;">
+                                <button type="submit" class="button button-small">Buat Kode Baru</button>
+                            </form>
+                        </details>
                     <?php elseif ($mfaPending !== '') : ?>
-                        <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px;">
-                            <div><?php echo $mfaQrSvg; ?></div>
-                            <div style="flex:1;min-width:180px;">
-                                <code style="display:block;font-size:12.5px;padding:4px 8px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;margin-bottom:8px;"><?php echo esc_html(trim(chunk_split($mfaPending, 4, ' '))); ?></code>
-                                <form method="post" style="display:flex;gap:6px;align-items:center;">
-                                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
-                                    <input type="hidden" name="pa_sinova_action" value="mfa_activate">
-                                    <input type="text" name="mfa_verify_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 digit OTP" required style="width:110px;font-weight:700;text-align:center;">
-                                    <button type="submit" class="button button-primary button-small">Verifikasi</button>
-                                </form>
+                        <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px;">
+                            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+                                <div id="pa-mfa-qr-box" style="background:#fff;padding:8px;border:1px solid #cbd5e1;border-radius:8px;line-height:0;">
+                                    <?php if ($mfaQrSvg !== '') : ?>
+                                        <?php echo $mfaQrSvg; ?>
+                                    <?php else : ?>
+                                        <span style="display:inline-block;padding:12px;font-size:11.5px;color:#991b1b;line-height:1.4;max-width:170px;text-align:center;">Barcode terlalu panjang, klik <strong>Buat Ulang QR</strong> atau salin kunci manual.</span>
+                                    <?php endif; ?>
+                                </div>
+                                <div style="display:flex;gap:6px;">
+                                    <?php if ($mfaQrSvg !== '') : ?>
+                                        <button type="button" class="button button-small" id="pa-mfa-dl-qr">Unduh QR</button>
+                                    <?php endif; ?>
+                                    <form method="post" style="margin:0;">
+                                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                        <input type="hidden" name="pa_sinova_action" value="mfa_setup_start">
+                                        <button type="submit" class="button button-small">Buat Ulang QR</button>
+                                    </form>
+                                </div>
+                            </div>
+                            <div style="flex:1;min-width:200px;font-size:12.5px;color:#334155;">
+                                <div style="margin-bottom:6px;"><strong>1.</strong> Pindai barcode QR di samping memakai <strong>2FA Authenticator</strong> atau aplikasi ponsel.</div>
+                                <div style="margin-bottom:4px;"><strong>2.</strong> Atau salin kunci rahasia manual:</div>
+                                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+                                    <code id="pa-mfa-secret-code" style="font-size:12px;padding:4px 8px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;word-break:break-all;"><?php echo esc_html(trim(chunk_split($mfaPending, 4, ' '))); ?></code>
+                                    <button type="button" class="button button-small" id="pa-mfa-copy-key" data-secret="<?php echo esc_attr($mfaPending); ?>">Salin Kunci</button>
+                                </div>
+                                <div style="margin-bottom:6px;"><strong>3.</strong> Masukkan 6 digit OTP (spasi otomatis dihapus):</div>
+                                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                                    <form method="post" style="display:flex;gap:6px;align-items:center;margin:0;">
+                                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                        <input type="hidden" name="pa_sinova_action" value="mfa_activate">
+                                        <input type="text" id="pa-mfa-otp-inp" name="mfa_verify_code" inputmode="numeric" pattern="[0-9\s\-]{6,8}" maxlength="8" autocomplete="one-time-code" placeholder="6 digit OTP" required style="width:118px;font-weight:700;text-align:center;">
+                                        <button type="submit" class="button button-primary button-small">Verifikasi &amp; Aktifkan</button>
+                                    </form>
+                                    <form method="post" style="margin:0;">
+                                        <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                        <input type="hidden" name="pa_sinova_action" value="mfa_setup_cancel">
+                                        <button type="submit" class="button button-small">Batal</button>
+                                    </form>
+                                </div>
                             </div>
                         </div>
+                        <script>
+                        (function(){
+                            var otp = document.getElementById('pa-mfa-otp-inp');
+                            if (otp) {
+                                otp.addEventListener('input', function(){
+                                    var clean = (otp.value || '').replace(/\D+/g, '').slice(0, 6);
+                                    if (otp.value !== clean) otp.value = clean;
+                                });
+                            }
+                            var cp = document.getElementById('pa-mfa-copy-key');
+                            if (cp && navigator.clipboard) {
+                                cp.addEventListener('click', function(){
+                                    navigator.clipboard.writeText(cp.getAttribute('data-secret') || '').then(function(){
+                                        cp.textContent = '✔ Tersalin';
+                                        setTimeout(function(){ cp.textContent = 'Salin Kunci'; }, 1800);
+                                    });
+                                });
+                            }
+                            var dl = document.getElementById('pa-mfa-dl-qr');
+                            var qb = document.getElementById('pa-mfa-qr-box');
+                            if (dl && qb) {
+                                dl.addEventListener('click', function(){
+                                    var svg = qb.querySelector('svg');
+                                    if (!svg) return;
+                                    var blob = new Blob([svg.outerHTML], {type:'image/svg+xml;charset=utf-8'});
+                                    var url = URL.createObjectURL(blob);
+                                    var a = document.createElement('a'); a.href = url; a.download = 'qr-mfa-sinova.svg'; a.click();
+                                    setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+                                });
+                            }
+                        })();
+                        </script>
                     <?php else : ?>
                         <form method="post">
                             <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                             <input type="hidden" name="pa_sinova_action" value="mfa_setup_start">
-                            <button type="submit" class="button button-primary">Atur MFA TOTP (QR Lokal)</button>
+                            <button type="submit" class="button button-primary">Atur MFA TOTP (Tampilkan Barcode QR)</button>
                         </form>
                     <?php endif; ?>
 

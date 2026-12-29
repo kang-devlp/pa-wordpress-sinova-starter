@@ -27,6 +27,7 @@ if (!function_exists('pa_kd_builder_sinova_widgets')) {
             'pa_sinova_articles'           => 'Pojok Edukasi & Tab Artikel Hukum',
             'pa_central_feeds'             => 'Kanal Peradilan Pusat (MA / Badilag / PTA)',
             'pa_jadwal_sidang'             => 'Jadwal Sidang',
+            'pa_kalender_kegiatan'         => 'Kalender Kegiatan & Agenda Satker',
             'pa_sinova_schedule_dashboard' => 'Dashboard Jadwal Sidang & Slide SIPP',
             'pa_panggilan_ghaib'           => 'Daftar Panggilan Ghaib',
             'pa_panggilan_relaas'          => 'Daftar Panggilan Relaas & PBT',
