@@ -88,7 +88,7 @@ body {
   font-size: 0.75rem;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
   white-space: nowrap;
 }
 .sb-preset-btn:hover { background: rgba(255, 255, 255, 0.16); }
@@ -636,7 +636,7 @@ html[data-tone="dark"] .kpi-card strong { color: #34d399; }
 /* 4 Service Styles */
 .svc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 
-/* Style 1: clean_civic (Deneb & Elnath) */
+/* Style 1: clean_civic (Sirius Edisi Spesial & Elnath) */
 .svc-card-clean {
   display: flex; align-items: flex-start; gap: 12px;
   padding: 14px; border-radius: 12px;
@@ -701,7 +701,7 @@ html[data-tone="dark"] .svc-card-reg strong { color: #34d399; }
   background: #fef3c7; color: #92400e;
 }
 
-/* Jadwal & Statistik (Deneb 12-col vs Classic 7+5) */
+/* Jadwal & Statistik (Sirius 12-col vs Classic 7+5) */
 .sched-stats-classic { display: grid; grid-template-columns: 7fr 5fr; gap: 18px; align-items: stretch; }
 .sched-feed-wrap { display: flex; flex-direction: column; gap: 18px; }
 .feed-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
@@ -793,7 +793,7 @@ html[data-tone="dark"] .svc-card-reg strong { color: #34d399; }
 .leader-cf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .leader-cf-card {
   padding: 12px; border-radius: 12px; background: var(--p-surface-alt); border: 1px solid var(--p-border);
-  text-align: center; opacity: 0.78; transform: scale(0.95); transition: all 0.2s ease; cursor: pointer;
+  text-align: center; opacity: 0.78; transform: scale(0.95); transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease; cursor: pointer;
 }
 .leader-cf-card.is-center {
   opacity: 1; transform: scale(1); border-color: var(--p-accent);
@@ -910,6 +910,6 @@ html[data-tone="dark"] .svc-card-reg strong { color: #34d399; }
   padding: 10px 14px; border-radius: 10px;
   background: #022c22; color: #f3d678; border: 1px solid #f3d678;
   font-size: 0.8rem; font-weight: 700; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
-  opacity: 0; transform: translateY(10px); pointer-events: none; transition: all 0.2s ease;
+  opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease;
 }
 .demo-toast.is-visible { opacity: 1; transform: translateY(0); }

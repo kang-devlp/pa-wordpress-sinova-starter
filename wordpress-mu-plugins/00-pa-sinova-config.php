@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.3.5
+ * Version: 3.3.6
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.5');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261230-1');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.6');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261230-2');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -96,7 +96,7 @@ function pa_sinova_hero_pattern_catalog(): array {
 function pa_sinova_services_style_catalog(): array {
     return array(
         'cards'             => 'Kartu Standar Lega (4 Kolom)',
-        'clean_civic'       => 'Kartu Bersih Dwi-Warna (Deneb)',
+        'clean_civic'       => 'Kartu Bersih Dwi-Warna (Sirius)',
         'judicial_registry' => 'The Judicial Registry (Grand Registry × The Chancery)',
         'civic_ledger'      => 'Ledger Pelayanan Publik (Indeks Bernomor 01–08)',
         'emerald_band'      => 'Band Zamrud Kontras (Canopus)',
@@ -1480,6 +1480,22 @@ function pa_sinova_extract_iframe_urls_from_text(string $raw): array {
     if (stripos($norm, '[pa_iframe') !== false && preg_match_all('/\[pa_iframe\b[^\]]*\burl\s*=\s*(?:"(https:\/\/[^"]+)"|\'(https:\/\/[^\']+)\'|(https:\/\/[^\s\]]+))/i', $norm, $mSc, PREG_SET_ORDER)) {
         foreach ($mSc as $m) {
             $u = trim((string) ($m[1] ?: ($m[2] ?: ($m[3] ?? ''))));
+            if ($u !== '') {
+                $urls[] = $u;
+            }
+        }
+    }
+    if ((stripos($norm, 'data-preview-url') !== false || stripos($norm, 'data-url=') !== false) && preg_match_all('/\bdata-(?:preview-url|url)\s*=\s*(?:"(https:\/\/[^"]+)"|\'(https:\/\/[^\']+)\')/i', $norm, $mPrevAttr, PREG_SET_ORDER)) {
+        foreach ($mPrevAttr as $m) {
+            $u = trim((string) ($m[1] ?: ($m[2] ?? '')));
+            if ($u !== '') {
+                $urls[] = $u;
+            }
+        }
+    }
+    if (stripos($norm, '"preview_url"') !== false && preg_match_all('/"preview_url"\s*:\s*"(https:\/\/[^"]+)"/i', $norm, $mPrevJson, PREG_SET_ORDER)) {
+        foreach ($mPrevJson as $m) {
+            $u = trim((string) ($m[1] ?? ''));
             if ($u !== '') {
                 $urls[] = $u;
             }
@@ -4277,13 +4293,14 @@ function pa_sinova_sanitize_visual_setting_value(string $key, $raw) {
 }
 
 /**
- * Menormalisasi kunci paket tampilan lama ke nama resmi berurutan abjad (A–F):
- * 'sirius' -> 'deneb' (Opsi D), 'vega' -> 'elnath' (Opsi E).
+ * Menormalisasi kunci paket tampilan lama ke nama resmi:
+ * 'deneb' -> 'sirius' (Sirius Edisi Spesial; huruf D = Dubhe dicadangkan untuk v4.0),
+ * 'vega' -> 'elnath' (Opsi E).
  */
 function pa_sinova_normalize_theme_preset_key(string $raw): string {
     $k = sanitize_key($raw);
-    if ($k === 'sirius') {
-        return 'deneb';
+    if ($k === 'deneb') {
+        return 'sirius';
     }
     if ($k === 'vega') {
         return 'elnath';
@@ -4292,9 +4309,9 @@ function pa_sinova_normalize_theme_preset_key(string $raw): string {
 }
 
 /**
- * Daftar item layanan bawaan khusus Paket Deneb (dan Elnath; sebelumnya Sirius).
+ * Daftar item layanan bawaan khusus Paket Sirius Edisi Spesial (dan Elnath).
  */
-function pa_sinova_deneb_default_service_items(): array {
+function pa_sinova_sirius_default_service_items(): array {
     return array(
         array('slug' => 'statistik-perkara', 'url' => '', 'badge' => 'Statistik', 'title' => 'Statistik Perkara', 'tip' => 'Grafik keadaan perkara', 'icon_key' => 'bar_chart', 'image_url' => '', 'new_tab' => false),
         array('slug' => 'agenda-jadwal-persidangan', 'url' => '', 'badge' => 'SIPP', 'title' => 'Penelusuran Perkara', 'tip' => 'Cek status perkara di SIPP', 'icon_key' => 'search_doc', 'image_url' => '', 'new_tab' => false),
@@ -4308,10 +4325,10 @@ function pa_sinova_deneb_default_service_items(): array {
 }
 
 /**
- * Alias kompatibilitas mundur untuk pemanggilan lama pa_sinova_sirius_default_service_items().
+ * Alias kompatibilitas mundur untuk pemanggilan v3.3.5 pa_sinova_deneb_default_service_items().
  */
-function pa_sinova_sirius_default_service_items(): array {
-    return pa_sinova_deneb_default_service_items();
+function pa_sinova_deneb_default_service_items(): array {
+    return pa_sinova_sirius_default_service_items();
 }
 
 /**
@@ -4339,11 +4356,12 @@ function pa_sinova_service_items_are_bundled_default(array $items): bool {
         return true;
     }
     return $curSig === $sigOf(pa_sinova_default_service_items())
-        || $curSig === $sigOf(pa_sinova_deneb_default_service_items());
+        || $curSig === $sigOf(pa_sinova_sirius_default_service_items());
 }
 
 /**
- * Katalog 6 Paket Tampilan Utama Beranda (Altair, Baham, Canopus, Deneb, Elnath, & Profil Kustom Satker).
+ * Katalog 6 Paket Tampilan Utama Beranda (Altair, Baham, Canopus, Elnath, Sirius Edisi Spesial, & Custom Satker).
+ * Huruf D (Dubhe) dicadangkan khusus untuk generasi mayor v4.0.
  * Menu navigasi & sub-menu tetap utuh dan aman terhadap standar SK 2722/2026.
  */
 function pa_sinova_theme_presets_catalog(): array {
@@ -4383,10 +4401,10 @@ function pa_sinova_theme_presets_catalog(): array {
         array('id' => 'blk_directory', 'type' => 'directory', 'title' => 'Direktori Dokumen Publik', 'x' => 6, 'y' => 12, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array()),
     );
 
-    $denebServiceItems = pa_sinova_deneb_default_service_items();
-    $denebBlocks = array(
+    $siriusServiceItems = pa_sinova_sirius_default_service_items();
+    $siriusBlocks = array(
         array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Slider Utama / Hero', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('autoplay_sec' => 5)),
-        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'clean_civic', 'items' => $denebServiceItems)),
+        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'clean_civic', 'items' => $siriusServiceItems)),
         array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang Hari Ini', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('schedule_style' => 'clean_feed')),
         array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Keadaan & Statistik Perkara', 'x' => 1, 'y' => 4, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_welcome', 'type' => 'welcome', 'title' => 'Sambutan Pimpinan & Maklumat', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
@@ -4401,7 +4419,7 @@ function pa_sinova_theme_presets_catalog(): array {
 
     $elnathBlocks = array(
         array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Slider Utama / Hero', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('autoplay_sec' => 5)),
-        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'clean_civic', 'items' => $denebServiceItems)),
+        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'clean_civic', 'items' => $siriusServiceItems)),
         array('id' => 'blk_sipp_perkara', 'type' => 'sipp_perkara', 'title' => 'Daftar Perkara Terbaru (Live SIPP)', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5, 'ticker_scroll' => '1')),
         array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang Hari Ini', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('schedule_style' => 'clean_feed', 'height' => 460)),
         array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Statistik Perkara', 'x' => 8, 'y' => 4, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
@@ -4489,34 +4507,11 @@ function pa_sinova_theme_presets_catalog(): array {
             ),
             'blocks' => $canopusBlocks,
         ),
-        'deneb' => array(
-            'key'    => 'deneb',
-            'label'  => 'Opsi D · Deneb',
-            'sub'    => 'Putih Bersih & Presisi Tengah',
-            'badge'  => 'OPSI D',
-            'tip'    => 'Desain bersih super ringan: Header atas putih + bar menu putih tersusun simetris di tengah tanpa kapsul (otomatis gelap saat Dark Mode), 8 kartu layanan dwi-warna termasuk EAC & SIWAS, feed Jadwal Sidang beranimasi halus, dan panel Statistik Perkara modern.',
-            'visual' => array(
-                'navbar_style'         => 'clean_flat',
-                'header_top_style'     => 'white_auto_dark',
-                'accent_palette'       => 'gold',
-                'custom_color_mode'    => '0',
-                'hero_overlay_color'   => '',
-                'hero_overlay_opacity' => 72,
-                'hero_layout'          => 'editorial_slider',
-                'hero_pattern'         => 'emerald_silk',
-                'services_style'       => 'clean_civic',
-                'schedule_style'       => 'clean_feed',
-                'leader_display_mode'  => 'coverflow_pimpinan',
-                'home_scroll_fx'       => 'subtle',
-                'logo_bg_style'        => 'transparent',
-            ),
-            'blocks' => $denebBlocks,
-        ),
         'elnath' => array(
             'key'    => 'elnath',
             'label'  => 'Opsi E · Elnath',
             'sub'    => 'Satu Baris Eksekutif',
-            'badge'  => 'BARU v3.3.5',
+            'badge'  => 'BARU v3.3.6',
             'tip'    => 'Header satu baris terpadu yang ringkas dan berwibawa: identitas resmi bertingkat di kiri dengan rel navigasi garis aksen serta pencarian cepat di kanan, dipadukan Hero Split foto gedung, 8 kartu layanan dwi-warna, Kalender Kegiatan, dan ritme blok modern.',
             'visual' => array(
                 'navbar_style'         => 'inline_bar',
@@ -4535,9 +4530,32 @@ function pa_sinova_theme_presets_catalog(): array {
             ),
             'blocks' => $elnathBlocks,
         ),
+        'sirius' => array(
+            'key'    => 'sirius',
+            'label'  => 'Sirius ★ Edisi Spesial',
+            'sub'    => 'Putih Bersih & Presisi Tengah',
+            'badge'  => 'EDISI SPESIAL',
+            'tip'    => 'Edisi Spesial super ringan (huruf D = Dubhe dicadangkan untuk v4.0): Header atas putih + bar menu putih tersusun simetris di tengah tanpa kapsul (otomatis gelap saat Dark Mode), 8 kartu layanan dwi-warna termasuk EAC & SIWAS, feed Jadwal Sidang beranimasi halus, dan panel Statistik Perkara modern.',
+            'visual' => array(
+                'navbar_style'         => 'clean_flat',
+                'header_top_style'     => 'white_auto_dark',
+                'accent_palette'       => 'gold',
+                'custom_color_mode'    => '0',
+                'hero_overlay_color'   => '',
+                'hero_overlay_opacity' => 72,
+                'hero_layout'          => 'editorial_slider',
+                'hero_pattern'         => 'emerald_silk',
+                'services_style'       => 'clean_civic',
+                'schedule_style'       => 'clean_feed',
+                'leader_display_mode'  => 'coverflow_pimpinan',
+                'home_scroll_fx'       => 'subtle',
+                'logo_bg_style'        => 'transparent',
+            ),
+            'blocks' => $siriusBlocks,
+        ),
         'custom' => array(
             'key'    => 'custom',
-            'label'  => 'Opsi F · Custom Satker',
+            'label'  => 'Custom Satker',
             'sub'    => 'Profil Tersimpan Tahan Update',
             'badge'  => 'AMAN UPDATE',
             'tip'    => 'Tata letak & gaya kustom pilihan satuan kerja sendiri yang disimpan permanen di database WordPress (tidak pernah tertimpa saat plugin naik versi).',
@@ -4550,7 +4568,7 @@ function pa_sinova_theme_presets_catalog(): array {
 /**
  * Menyalin pengaturan konten/data milik satker (slide Hero, URL embed SIPP, item layanan/direktori kustom,
  * filter berita/artikel/YouTube, serta blok tambahan seperti iframe/banner/custom) ke susunan blok preset baru
- * agar berganti tampilan lintas versi (Altair/Baham/Canopus/Deneb/Elnath) selalu aman tanpa kehilangan konten satker.
+ * agar berganti tampilan lintas versi (Altair/Baham/Canopus/Elnath/Sirius) selalu aman tanpa kehilangan konten satker.
  */
 function pa_sinova_merge_satker_content_into_preset_blocks(array $presetBlocks, array $currentBlocks, string $targetPresetKey = ''): array {
     if (empty($currentBlocks)) {
@@ -4627,6 +4645,20 @@ function pa_sinova_merge_satker_content_into_preset_blocks(array $presetBlocks, 
                 $pCfg['items'] = $curCfg['items'];
             }
         }
+        if ($t === 'kalender_kegiatan' && is_array($curMatch)) {
+            $curKalId    = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($curMatch['id'] ?? ''));
+            $curKalTitle = trim((string) ($curMatch['title'] ?? ''));
+            $isDefaultKal = ($curKalId === 'blk_kalender' && ($curKalTitle === '' || $curKalTitle === 'Kalender Kegiatan & Agenda Satker'));
+            if (!$isDefaultKal) {
+                if ($curKalId !== '' && !isset($usedIds[$curKalId])) {
+                    $pb['id'] = $curKalId;
+                }
+                if ($curKalTitle !== '') {
+                    $pb['title'] = $curKalTitle;
+                }
+                $pb['enabled'] = !empty($curMatch['enabled']);
+            }
+        }
 
         $pb['config'] = $pCfg;
         $pId          = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($pb['id'] ?? ''));
@@ -4654,7 +4686,7 @@ function pa_sinova_merge_satker_content_into_preset_blocks(array $presetBlocks, 
     );
     $nextY = $maxY + 1;
     foreach ($currentBlocks as $cb) {
-        if (!is_array($cb) || empty($cb['enabled'])) {
+        if (!is_array($cb)) {
             continue;
         }
         $t = sanitize_key((string) ($cb['type'] ?? ''));
@@ -4679,6 +4711,7 @@ function pa_sinova_merge_satker_content_into_preset_blocks(array $presetBlocks, 
         $usedIds[$cId]    = true;
         $presentTypes[$t] = true;
         $cb['id']         = $cId;
+        $cb['enabled']    = !empty($cb['enabled']);
         $cb['x']          = 1;
         $cb['y']          = min(40, $nextY);
         $nextY            = min(40, $nextY + max(1, (int) ($cb['h'] ?? 1)));
@@ -4862,7 +4895,7 @@ function pa_sinova_restore_theme_backup(?string $historyId = null): array {
 }
 
 /**
- * Menerapkan salah satu dari 6 Paket Tampilan Utama (altair, baham, canopus, deneb, elnath, custom)
+ * Menerapkan salah satu dari 6 Paket Tampilan Utama (altair, baham, canopus, elnath, sirius, custom)
  * secara non-destruktif tanpa kehilangan menu navigasi, berita, dokumen, slide Hero, embed SIPP, maupun blok kustom satker.
  */
 function pa_sinova_apply_theme_preset(string $presetKey): array {

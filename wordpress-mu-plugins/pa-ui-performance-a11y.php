@@ -13861,7 +13861,7 @@ html[data-pa-theme="dark"] body.pa-nav-style-clean_flat .pa-shell-menu > li.curr
     }
 }
 
-/* Gaya Deneb: 1) Kartu Layanan Bersih Dwi-Warna (.pa-svc-clean-civic) */
+/* Gaya Sirius (Edisi Spesial): 1) Kartu Layanan Bersih Dwi-Warna (.pa-svc-clean-civic) */
 .pa-svc-clean-civic { margin-bottom: 26px; }
 .pa-scc-head { margin-bottom: 14px; text-align: left; }
 .pa-scc-head h2 { margin: 0 0 4px !important; font-size: clamp(1.1rem, 1.8vw, 1.38rem) !important; font-weight: 800 !important; color: #043927 !important; }
@@ -13932,7 +13932,7 @@ html[data-pa-theme="dark"] .pa-scc-card { background: #14241c; border-color: #2f
 html[data-pa-theme="dark"] .pa-scc-text strong { color: #ffffff; }
 html[data-pa-theme="dark"] .pa-scc-card:hover { border-color: #C9A227; background: #193126; }
 
-/* Gaya Deneb: 2) Feed Jadwal Sidang Bersih (.pa-sched-feed-card) */
+/* Gaya Sirius (Edisi Spesial): 2) Feed Jadwal Sidang Bersih (.pa-sched-feed-card) */
 .pa-sched-feed-card {
     background: #ffffff;
     border: 1px solid #d7e7df;
@@ -14719,11 +14719,13 @@ if ($rvKeyOpt !== '') :
             'fBrkE'   => (int) ($frCfg['break_end_min'] ?? 810),
             'fBrkLbl' => (string) ($frCfg['break_label'] ?? 'Istirahat / Shalat Jumat'),
         ),
-        'visitUrl'  => (string) rest_url('pa-portal/v1/visit'),
-        'feedsUrl'  => (string) rest_url('pa-portal/v1/official-feeds'),
-        'dirputUrl' => (string) rest_url('pa-portal/v1/dirput'),
-        'quickUrl'  => (string) rest_url('pa-portal/v1/quick-search'),
-        'caseUrl'   => (string) rest_url('pa-portal/v1/case-lookup'),
+        'visitUrl'     => (string) rest_url('pa-portal/v1/visit'),
+        'feedsUrl'     => (string) rest_url('pa-portal/v1/official-feeds'),
+        'dirputUrl'    => (string) rest_url('pa-portal/v1/dirput'),
+        'quickUrl'     => (string) rest_url('pa-portal/v1/quick-search'),
+        'caseUrl'      => (string) rest_url('pa-portal/v1/case-lookup'),
+        'cspMode'      => function_exists('pa_starter_effective_csp_mode') ? pa_starter_effective_csp_mode() : 'off',
+        'frameOrigins' => function_exists('pa_sinova_iframe_origins') ? array_values(pa_sinova_iframe_origins()) : array(),
     );
 ?>
 <script id="pa-a11y-cfg" type="application/json"><?php echo wp_json_encode($paJsCfg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?></script>
@@ -18309,6 +18311,32 @@ if ($rvKeyOpt !== '') :
             return mq || /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
         }
 
+        function canEmbedInFrame(rawUrl){
+            try {
+                var u = new URL(rawUrl, window.location.origin);
+                if(window.location.protocol === 'https:' && u.protocol !== 'https:') return false;
+                if(u.origin === window.location.origin) return true;
+                var mode = String(paCfg.cspMode || 'off');
+                var origins = Array.isArray(paCfg.frameOrigins) ? paCfg.frameOrigins : [];
+                if(mode === 'off' || !origins.length) return true;
+                var uOrigin = u.origin.toLowerCase();
+                var uHost = u.hostname.toLowerCase();
+                for(var i = 0; i < origins.length; i++){
+                    var tok = String(origins[i] || '').trim().toLowerCase();
+                    if(!tok) continue;
+                    if(tok === "'self'" && u.origin === window.location.origin) return true;
+                    if(tok === uOrigin) return true;
+                    var wc = tok.match(/^(https?:)\/\/\*\.([a-z0-9.-]+)$/);
+                    if(wc && u.protocol === wc[1] && (uHost === wc[2] || uHost.slice(-(wc[2].length + 1)) === ('.' + wc[2]))){
+                        return true;
+                    }
+                }
+                return false;
+            } catch(e){
+                return false;
+            }
+        }
+
         function loadIntoFrame(url){
             if(!frm) return;
             var safe = safeHref(url);
@@ -18422,11 +18450,21 @@ if ($rvKeyOpt !== '') :
                     imgEl.setAttribute('src', safePrev);
                 }
             } else if((kind === 'gdrive' || kind === 'gdocs') && safePrev !== ''){
-                if(driveNote) driveNote.hidden = false;
-                if(adminHint && document.getElementById('wpadminbar')) adminHint.hidden = false;
-                loadIntoFrame(safePrev);
+                if(!canEmbedInFrame(safePrev)){
+                    if(fbCard) fbCard.hidden = false;
+                    if(fbTitle) fbTitle.textContent = isDocFallback ? 'Dokumen Siap Dibuka di Tab Baru' : 'Berkas Relaas Siap Dibuka';
+                    if(fbDesc) fbDesc.textContent = 'Pratinjau disematkan dibatasi oleh kebijakan keamanan halaman. Klik tombol di bawah untuk membuka atau mengunduh dokumen resmi secara langsung.';
+                } else {
+                    if(driveNote) driveNote.hidden = false;
+                    if(adminHint && document.getElementById('wpadminbar')) adminHint.hidden = false;
+                    loadIntoFrame(safePrev);
+                }
             } else if(kind === 'pdf' && safePrev !== ''){
-                if(isMobilePdfEnv()){
+                if(!canEmbedInFrame(safePrev)){
+                    if(fbCard) fbCard.hidden = false;
+                    if(fbTitle) fbTitle.textContent = isDocFallback ? 'Dokumen Siap Dibuka di Tab Baru' : 'Berkas Relaas Siap Dibuka';
+                    if(fbDesc) fbDesc.textContent = 'Berkas disimpan pada server eksternal di luar domain portal. Klik tombol di bawah untuk membuka atau mengunduh dokumen resmi secara langsung.';
+                } else if(isMobilePdfEnv()){
                     pendingInlineUrl = safePrev;
                     if(fbCard) fbCard.hidden = false;
                     if(fbTitle) fbTitle.textContent = 'Pratinjau PDF (Mode Mobile)';
@@ -18436,18 +18474,25 @@ if ($rvKeyOpt !== '') :
                     loadIntoFrame(safePrev);
                 }
             } else {
+                var isPostOnly = (kind === 'none' && !!info.post_url && safeOpen !== '');
+                if(extBtn && isPostOnly) extBtn.textContent = 'Baca Pengumuman Lengkap ↗';
+                if(fbOpen && isPostOnly) fbOpen.textContent = 'Baca Pengumuman Lengkap ↗';
                 if(fbCard) fbCard.hidden = false;
                 if(fbTitle){
                     fbTitle.textContent = kind === 'folder'
                         ? 'Lampiran Berupa Folder Google Drive'
-                        : (safeOpen !== '' ? 'Berkas Relaas Siap Dibuka' : 'Rincian Pengumuman Relaas');
+                        : (isPostOnly
+                            ? ('Rincian Pengumuman ' + (info.jenis_relaas || 'Relaas'))
+                            : (safeOpen !== '' ? 'Berkas Relaas Siap Dibuka' : 'Rincian Pengumuman Relaas'));
                 }
                 if(fbDesc){
                     fbDesc.textContent = kind === 'folder'
                         ? 'Tautan relaas ini mengarah ke folder Google Drive yang tidak dapat disematkan langsung. Klik tombol di bawah untuk membuka daftar berkas resmi.'
-                        : (safeOpen !== ''
-                            ? (info.ket || 'Berkas resmi relaas dapat dibuka atau diunduh melalui tautan di bawah ini.')
-                            : (info.ket || 'Lampiran berkas relaas belum diunggah. Pantau pembaruan pada daftar resmi pengadilan.'));
+                        : (isPostOnly
+                            ? (info.ket || 'Buka halaman pengumuman untuk membaca informasi selengkapnya.')
+                            : (safeOpen !== ''
+                                ? (info.ket || 'Berkas resmi relaas dapat dibuka atau diunduh melalui tautan di bawah ini.')
+                                : (info.ket || 'Lampiran berkas relaas belum diunggah. Pantau pembaruan pada daftar resmi pengadilan.')));
                 }
             }
 
@@ -18464,7 +18509,6 @@ if ($rvKeyOpt !== '') :
             if(!target) return;
 
             if(target.classList.contains('pa-doc-preview-trigger') && !target.hasAttribute('data-pa-relaas-trigger')){
-                if(document.getElementById('pa-doc-preview-modal')) return;
                 var dPrev = target.getAttribute('data-preview-url') || '';
                 if(!dPrev) return;
                 e.preventDefault();

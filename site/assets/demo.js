@@ -41,19 +41,6 @@
       cfMode: 'coverflow',
       accent: 'orange'
     },
-    deneb: {
-      label: 'Opsi D · Deneb (Putih Bersih Presisi Tengah & Adaptif Dark Mode)',
-      hdr: 'white_auto_dark',
-      hdrLabel: 'Putih Bersih Rata Kiri (Gelap Otomatis di Dark Mode)',
-      nav: 'clean_flat',
-      hero: 'editorial_slider',
-      svc: 'clean_civic',
-      svcLabel: '8 Kartu Clean Civic (termasuk EAC & SIWAS)',
-      sched: 'clean_feed',
-      sippStrip: false,
-      cfMode: 'coverflow',
-      accent: 'emerald'
-    },
     elnath: {
       label: 'Opsi E · Elnath (Header Satu Baris Eksekutif & Mega-Menu)',
       hdr: 'white_auto_dark',
@@ -67,8 +54,21 @@
       cfMode: 'coverflow',
       accent: 'orange'
     },
+    sirius: {
+      label: 'Sirius ★ Edisi Spesial (Putih Bersih Presisi Tengah & Adaptif Dark Mode)',
+      hdr: 'white_auto_dark',
+      hdrLabel: 'Putih Bersih Rata Kiri (Gelap Otomatis di Dark Mode)',
+      nav: 'clean_flat',
+      hero: 'editorial_slider',
+      svc: 'clean_civic',
+      svcLabel: '8 Kartu Clean Civic (termasuk EAC & SIWAS)',
+      sched: 'clean_feed',
+      sippStrip: false,
+      cfMode: 'coverflow',
+      accent: 'emerald'
+    },
     custom: {
-      label: 'Opsi F · Custom Satker (Uji Palet & Susunan Sendiri)',
+      label: 'Custom Satker (Uji Palet & Susunan Sendiri)',
       hdr: 'white_auto_dark',
       hdrLabel: 'Kustom Pilihan Admin Satker',
       nav: 'clean_flat',
@@ -184,13 +184,13 @@
 
   function normalizePresetKey(k) {
     var key = String(k || '').toLowerCase();
-    if (key === 'sirius') return 'deneb';
+    if (key === 'deneb') return 'sirius';
     if (key === 'vega') return 'elnath';
-    return PRESETS[key] ? key : 'deneb';
+    return PRESETS[key] ? key : 'sirius';
   }
 
   var state = {
-    preset: 'deneb',
+    preset: 'sirius',
     tone: 'light',
     vp: 'desktop',
     slideIdx: 0,
@@ -307,9 +307,17 @@
     if (mode === 'split') {
       var split = el('div', 'hero-split');
       var left = el('div', '');
-      left.appendChild(el('span', 'dp-pill-badge', 'Opsi B · Baham · Modern Institusional'));
-      left.appendChild(el('h1', '', 'Portal Layanan Peradilan Transparan & Terpadu'));
-      left.appendChild(el('p', '', 'Tata letak split berwibawa dengan ringkasan KPI kinerja layanan langsung di bawah hero, kartu bernomor 01–08, dan Live SIPP terbaru.'));
+      var isElnath = state.preset === 'elnath';
+      var isCustomSplit = state.preset === 'custom';
+      left.appendChild(el('span', 'dp-pill-badge', isElnath
+        ? 'Opsi E · Elnath · Satu Baris Eksekutif'
+        : (isCustomSplit ? 'Custom Satker · Gaya Hero Split' : 'Opsi B · Baham · Modern Institusional')));
+      left.appendChild(el('h1', '', isElnath
+        ? 'Identitas Satu Baris, Mega-Menu Zamrud & Kalender Kegiatan'
+        : 'Portal Layanan Peradilan Transparan & Terpadu'));
+      left.appendChild(el('p', '', isElnath
+        ? 'Header satu baris terpadu dengan rel navigasi aksen oranye, dipadukan Hero Split gedung satker, 8 kartu layanan Clean Civic, feed jadwal sidang, dan kalender agenda.'
+        : 'Tata letak split berwibawa dengan ringkasan KPI kinerja layanan langsung di bawah hero, kartu bernomor 01–08, dan Live SIPP terbaru.'));
       var sBtns = el('div', 'dp-hero-btns');
       var sb1 = el('a', 'dp-btn-light', 'Cek Jadwal & Perkara →');
       sb1.href = '#dp-sched-sec';
@@ -324,7 +332,7 @@
       split.appendChild(art);
       mount.appendChild(split);
 
-      if (kpiMount) {
+      if (kpiMount && !isElnath) {
         var strip = el('div', 'kpi-strip');
         [
           { lbl: 'Rasio Penyelesaian', val: '92,3%' },
@@ -342,7 +350,7 @@
       return;
     }
 
-    // editorial_slider (Canopus / Deneb / Elnath / Custom)
+    // editorial_slider (Canopus / Sirius Edisi Spesial / Custom)
     var slider = el('div', 'hero-slider');
     var grid = el('div', 'hero-slide-grid');
     var sLeft = el('div', '');
@@ -839,6 +847,18 @@
     document.querySelectorAll('[data-demo-preset]').forEach(function (b) {
       b.setAttribute('aria-pressed', b.getAttribute('data-demo-preset') === key ? 'true' : 'false');
     });
+    document.querySelectorAll('[data-custom-accent]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-custom-accent') === p.accent ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-custom-hdr]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-custom-hdr') === p.hdr ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-custom-nav]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-custom-nav') === p.nav ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-custom-svc]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-custom-svc') === p.svc ? 'true' : 'false');
+    });
 
     if (!skipUrlUpdate && window.history && window.history.replaceState) {
       try {
@@ -907,11 +927,11 @@
   function init() {
     var params = new URLSearchParams(window.location.search || '');
     var hashPreset = (window.location.hash || '').replace(/^#/, '').toLowerCase();
-    var initial = normalizePresetKey(params.get('preset') || hashPreset || 'deneb');
+    var initial = normalizePresetKey(params.get('preset') || hashPreset || 'sirius');
 
     document.querySelectorAll('[data-demo-preset]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        applyPreset(btn.getAttribute('data-demo-preset') || 'deneb', false);
+        applyPreset(btn.getAttribute('data-demo-preset') || 'sirius', false);
       });
     });
 
@@ -973,13 +993,13 @@
     if (cfPrev) {
       cfPrev.addEventListener('click', function () {
         state.cfCenter = (state.cfCenter + LEADERS.length - 1) % LEADERS.length;
-        renderLeaders((PRESETS[state.preset] || PRESETS.deneb).cfMode);
+        renderLeaders((PRESETS[state.preset] || PRESETS.sirius).cfMode);
       });
     }
     if (cfNext) {
       cfNext.addEventListener('click', function () {
         state.cfCenter = (state.cfCenter + 1) % LEADERS.length;
-        renderLeaders((PRESETS[state.preset] || PRESETS.deneb).cfMode);
+        renderLeaders((PRESETS[state.preset] || PRESETS.sirius).cfMode);
       });
     }
 

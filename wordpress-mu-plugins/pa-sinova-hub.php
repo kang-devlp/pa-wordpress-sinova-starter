@@ -1852,6 +1852,13 @@ function pa_sinova_hub_emit_assets(): string {
         return '';
     }
     $assetsEmitted = true;
+    if (function_exists('pa_portal_emit_relaas_modal_markup') && function_exists('add_action')) {
+        add_action('wp_footer', static function () {
+            if (empty($GLOBALS['pa_relaas_modal_emitted'])) {
+                pa_portal_emit_relaas_modal_markup();
+            }
+        }, 98);
+    }
     $nonceAttr     = function_exists('pa_starter_csp_nonce') ? ' nonce="' . esc_attr((string) pa_starter_csp_nonce()) . '"' : '';
     ob_start();
     ?>
@@ -2008,7 +2015,7 @@ function pa_sinova_hub_emit_assets(): string {
                 <button type="button" id="pa-preview-modal-close" class="pa-preview-close" aria-label="Tutup pratinjau">✕ Tutup</button>
             </div>
         </div>
-        <div class="pa-preview-body"><iframe id="pa-preview-modal-frame" title="Pratinjau Dokumen PDF" src="about:blank" loading="lazy"></iframe></div>
+        <div class="pa-preview-body"><iframe id="pa-preview-modal-frame" title="Pratinjau Dokumen PDF" src="about:blank"></iframe></div>
     </dialog>
     <script id="pa-sinova-hub-js"<?php echo $nonceAttr; ?>>
         (function(){
@@ -2120,32 +2127,38 @@ function pa_sinova_hub_emit_assets(): string {
                     applyYr();
                 }
             });
-            var dlg = document.getElementById('pa-doc-preview-modal');
-            var frm = document.getElementById('pa-preview-modal-frame');
-            var ttl = document.getElementById('pa-preview-modal-title');
-            var ext = document.getElementById('pa-preview-modal-ext');
-            var cls = document.getElementById('pa-preview-modal-close');
-            if(dlg && frm){
-                function closeModal(){
-                    if(typeof dlg.close === 'function' && dlg.open) dlg.close();
-                    else dlg.removeAttribute('open');
-                    frm.src = 'about:blank';
+            if(!document.getElementById('pa-relaas-modal')){
+                var dlg = document.getElementById('pa-doc-preview-modal');
+                var frm = document.getElementById('pa-preview-modal-frame');
+                var ttl = document.getElementById('pa-preview-modal-title');
+                var ext = document.getElementById('pa-preview-modal-ext');
+                var cls = document.getElementById('pa-preview-modal-close');
+                function safeDocHref(u){
+                    var s = String(u || '').trim();
+                    return /^(\/(?!\/)|https?:\/\/)/i.test(s) ? s : '';
                 }
-                document.querySelectorAll('.pa-doc-preview-trigger').forEach(function(btn){
-                    btn.addEventListener('click', function(){
-                        var pv = btn.getAttribute('data-preview-url') || '';
-                        var op = btn.getAttribute('data-open-url') || pv;
-                        if(!pv) return;
-                        if(ttl) ttl.textContent = btn.getAttribute('data-preview-title') || 'Pratinjau Dokumen';
-                        if(ext) ext.href = op;
-                        frm.src = pv;
-                        if(typeof dlg.showModal === 'function') dlg.showModal();
-                        else dlg.setAttribute('open', 'open');
+                if(dlg && frm){
+                    function closeModal(){
+                        if(typeof dlg.close === 'function' && dlg.open) dlg.close();
+                        else dlg.removeAttribute('open');
+                        frm.src = 'about:blank';
+                    }
+                    document.querySelectorAll('.pa-doc-preview-trigger').forEach(function(btn){
+                        btn.addEventListener('click', function(){
+                            var pv = safeDocHref(btn.getAttribute('data-preview-url') || '');
+                            var op = safeDocHref(btn.getAttribute('data-open-url') || '') || pv;
+                            if(!pv) return;
+                            if(ttl) ttl.textContent = btn.getAttribute('data-preview-title') || 'Pratinjau Dokumen';
+                            if(ext) ext.href = op;
+                            frm.src = pv;
+                            if(typeof dlg.showModal === 'function') dlg.showModal();
+                            else dlg.setAttribute('open', 'open');
+                        });
                     });
-                });
-                if(cls) cls.addEventListener('click', closeModal);
-                dlg.addEventListener('close', function(){ frm.src = 'about:blank'; });
-                dlg.addEventListener('click', function(e){ if(e.target === dlg) closeModal(); });
+                    if(cls) cls.addEventListener('click', closeModal);
+                    dlg.addEventListener('close', function(){ frm.src = 'about:blank'; });
+                    dlg.addEventListener('click', function(e){ if(e.target === dlg) closeModal(); });
+                }
             }
         })();
     </script>

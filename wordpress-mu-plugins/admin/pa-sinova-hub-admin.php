@@ -1355,10 +1355,15 @@ function pa_sinova_render_admin_page(): void {
             $fxIn     = sanitize_key((string) ($_POST['home_scroll_fx'] ?? ($cur['home_scroll_fx'] ?? 'subtle')));
             $validPat = function_exists('pa_sinova_hero_pattern_catalog') ? array_keys(pa_sinova_hero_pattern_catalog()) : array('none', 'islamic');
             $validSvc = function_exists('pa_sinova_services_style_catalog') ? array_keys(pa_sinova_services_style_catalog()) : array('cards');
+            $curCustomColorOn = ((string) ($cur['custom_color_mode'] ?? '0') === '1');
+            $keepCustomColor  = ($palIn === 'keep_custom' && $curCustomColorOn);
             $patchQ = array(
                 'navbar_style'        => in_array($navIn, array('classic', 'ma_centered', 'clean_flat', 'inline_bar'), true) ? $navIn : 'classic',
                 'header_top_style'    => in_array($hdrTopIn, array('emerald', 'white_auto_dark'), true) ? $hdrTopIn : 'emerald',
-                'accent_palette'      => in_array($palIn, array('gold', 'badilag_orange', 'emerald_silver'), true) ? $palIn : 'gold',
+                'accent_palette'      => $keepCustomColor
+                    ? (string) ($cur['accent_palette'] ?? 'gold')
+                    : (in_array($palIn, array('gold', 'badilag_orange', 'emerald_silver'), true) ? $palIn : 'gold'),
+                'custom_color_mode'   => $keepCustomColor ? '1' : '0',
                 'hero_layout'         => $heroIn,
                 'hero_pattern'        => in_array($patIn, $validPat, true) ? $patIn : 'islamic',
                 'services_style'      => in_array($svcIn, $validSvc, true) ? $svcIn : 'cards',
@@ -3590,10 +3595,10 @@ function pa_sinova_render_admin_page(): void {
         .pa-twf-cell{border-radius:2px;background:#d1fae5;border:1px solid #86efac}
         .pa-twf.is-baham .pa-twf-cell:first-child{background:#056e4f;border-color:#034c37}
         .pa-twf.is-canopus .pa-twf-cell{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.25)}
-        .pa-twf.is-deneb .pa-twf-nav{background:#fff;border:1px solid #d8e2dd;position:relative;display:flex;align-items:center;gap:3px;padding:0 4px}
-        .pa-twf.is-deneb .pa-twf-nav::before{content:"";width:28px;height:3px;border-radius:2px;background:linear-gradient(90deg,#056e4f 0 9px,#94a3b8 11px 19px,#cbd5e1 21px 28px)}
-        .pa-twf.is-deneb .pa-twf-hero{background:linear-gradient(90deg,#043927,#056e4f)}
-        .pa-twf.is-deneb .pa-twf-cell{background:#f0fdf4;border-color:#a7f3d0}
+        .pa-twf.is-sirius .pa-twf-nav{background:#fff;border:1px solid #d8e2dd;position:relative;display:flex;align-items:center;gap:3px;padding:0 4px}
+        .pa-twf.is-sirius .pa-twf-nav::before{content:"";width:28px;height:3px;border-radius:2px;background:linear-gradient(90deg,#056e4f 0 9px,#94a3b8 11px 19px,#cbd5e1 21px 28px)}
+        .pa-twf.is-sirius .pa-twf-hero{background:linear-gradient(90deg,#043927,#056e4f)}
+        .pa-twf.is-sirius .pa-twf-cell{background:#f0fdf4;border-color:#a7f3d0}
         .pa-twf.is-elnath .pa-twf-nav{background:#fff;border:1px solid #cbd5e1;border-bottom:2px solid #ff9900;display:flex;align-items:center;justify-content:space-between;padding:0 4px}
         .pa-twf.is-elnath .pa-twf-nav::before{content:"";width:18px;height:4px;border-radius:1px;background:#056e4f}
         .pa-twf.is-elnath .pa-twf-nav::after{content:"";width:32px;height:3px;border-radius:2px;background:linear-gradient(90deg,#64748b 0 9px,#94a3b8 11px 20px,#ff9900 22px 32px)}
@@ -8974,7 +8979,7 @@ function pa_sinova_render_admin_page(): void {
                 <div class="pa-preset-head">
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                         <strong style="font-size:14.5px;color:#043927;">Pilih Paket Tampilan Beranda</strong>
-                        <?php echo pa_sinova_info_tip('Satker bebas berganti tampilan lintas versi (Altair, Baham, Canopus, Deneb, Elnath, & Custom Satker). Slide Hero, URL SIPP, blok kustom, menu navigasi, berita, & arsip dokumen tetap aman dipertahankan, dan 5 riwayat terakhir dicadangkan otomatis.', 'Info Paket Tampilan'); ?>
+                        <?php echo pa_sinova_info_tip('Satker bebas berganti tampilan lintas versi (Altair, Baham, Canopus, Elnath, Sirius Edisi Spesial, & Custom Satker; huruf D = Dubhe dicadangkan untuk v4.0). Slide Hero, URL SIPP, blok kustom (aktif maupun nonaktif), menu navigasi, berita, & arsip dokumen tetap aman dipertahankan, dan 5 riwayat terakhir dicadangkan otomatis.', 'Info Paket Tampilan'); ?>
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                         <?php if ($hasHomeBak) : ?>
@@ -8990,7 +8995,7 @@ function pa_sinova_render_admin_page(): void {
                 </div>
 
                 <div class="pa-theme-grid">
-                    <?php foreach (array('altair', 'baham', 'canopus', 'deneb', 'elnath', 'custom') as $tKey) :
+                    <?php foreach (array('altair', 'baham', 'canopus', 'elnath', 'sirius', 'custom') as $tKey) :
                         if (empty($themeCatalog[$tKey])) {
                             continue;
                         }
@@ -9003,7 +9008,7 @@ function pa_sinova_render_admin_page(): void {
                         <div class="pa-theme-card<?php echo $isAct ? ' is-active' : ''; ?>" title="<?php echo esc_attr($tipTxt); ?>">
                             <div>
                                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
-                                    <span class="pa-preset-badge" style="<?php echo $isCustomModified ? 'background:#fef3c7;color:#92400e;' : ($isAct ? 'background:#056e4f;color:#fff;' : ($tKey === 'canopus' ? 'background:#fef3c7;color:#92400e;' : ($tKey === 'deneb' ? 'background:#d1fae5;color:#065f46;' : ($tKey === 'elnath' ? 'background:#ffedd5;color:#9a3412;' : 'background:#e2e8f0;color:#334155;')))); ?>"><?php echo esc_html($badgeTx); ?></span>
+                                    <span class="pa-preset-badge" style="<?php echo $isCustomModified ? 'background:#fef3c7;color:#92400e;' : ($isAct ? 'background:#056e4f;color:#fff;' : ($tKey === 'canopus' ? 'background:#fef3c7;color:#92400e;' : ($tKey === 'sirius' ? 'background:#d1fae5;color:#065f46;' : ($tKey === 'elnath' ? 'background:#ffedd5;color:#9a3412;' : 'background:#e2e8f0;color:#334155;')))); ?>"><?php echo esc_html($badgeTx); ?></span>
                                     <?php echo pa_sinova_info_tip($tipTxt, 'Info ' . $pr['label']); ?>
                                 </div>
                                 <div class="pa-twf is-<?php echo esc_attr($tKey); ?>" aria-hidden="true">
@@ -9130,10 +9135,10 @@ function pa_sinova_render_admin_page(): void {
                     <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                     <input type="hidden" name="pa_sinova_action" value="save_home_quick_styles">
                     <div class="pa-qf-item">
-                        <label for="pa-qf-navbar">1. Header <?php echo pa_sinova_info_tip('Pilih Klasik Zamrud 2 baris, Putih Bersih Deneb, Logo Tengah Canopus, atau Satu Baris Terpadu Elnath.', 'Info Header'); ?></label>
+                        <label for="pa-qf-navbar">1. Header <?php echo pa_sinova_info_tip('Pilih Klasik Zamrud 2 baris, Logo Tengah Canopus, Satu Baris Terpadu Elnath, atau Putih Bersih Sirius (Edisi Spesial).', 'Info Header'); ?></label>
                         <select id="pa-qf-navbar" name="navbar_style">
                             <option value="classic" <?php selected($curNavbar, 'classic'); ?>>Klasik 2 Baris</option>
-                            <option value="clean_flat" <?php selected($curNavbar, 'clean_flat'); ?>>Putih Bersih Rata Kiri (Deneb)</option>
+                            <option value="clean_flat" <?php selected($curNavbar, 'clean_flat'); ?>>Putih Bersih Rata Kiri (Sirius)</option>
                             <option value="ma_centered" <?php selected($curNavbar, 'ma_centered'); ?>>Logo Tengah (Khusus Gaya Canopus)</option>
                             <option value="inline_bar" <?php selected($curNavbar, 'inline_bar'); ?>>Satu Baris Terpadu (Elnath)</option>
                         </select>
@@ -9146,11 +9151,15 @@ function pa_sinova_render_admin_page(): void {
                         </select>
                     </div>
                     <div class="pa-qf-item">
-                        <label for="pa-qf-palette">2. Palet Aksen <?php echo pa_sinova_info_tip('Palet warna resmi Badilag: Zamrud-Emas, Hijau-Oranye #ff9900, atau Zamrud-Perak.', 'Info Palet'); ?></label>
+                        <?php $qfCustomClrOn = ((string) ($cfg['custom_color_mode'] ?? '0') === '1'); ?>
+                        <label for="pa-qf-palette">2. Palet Aksen <?php echo pa_sinova_info_tip('Palet warna resmi Badilag: Zamrud-Emas, Hijau-Oranye #ff9900, atau Zamrud-Perak. Memilih palet standar otomatis mematikan mode Warna Kustom.', 'Info Palet'); ?></label>
                         <select id="pa-qf-palette" name="accent_palette">
-                            <option value="gold" <?php selected($curPalette, 'gold'); ?>>Zamrud &amp; Emas</option>
-                            <option value="badilag_orange" <?php selected($curPalette, 'badilag_orange'); ?>>Badilag (#056e4f / #ff9900)</option>
-                            <option value="emerald_silver" <?php selected($curPalette, 'emerald_silver'); ?>>Zamrud &amp; Perak</option>
+                            <?php if ($qfCustomClrOn) : ?>
+                                <option value="keep_custom" selected>Warna Kustom Satker (Aktif)</option>
+                            <?php endif; ?>
+                            <option value="gold" <?php selected($qfCustomClrOn ? '' : $curPalette, 'gold'); ?>>Zamrud &amp; Emas</option>
+                            <option value="badilag_orange" <?php selected($qfCustomClrOn ? '' : $curPalette, 'badilag_orange'); ?>>Badilag (#056e4f / #ff9900)</option>
+                            <option value="emerald_silver" <?php selected($qfCustomClrOn ? '' : $curPalette, 'emerald_silver'); ?>>Zamrud &amp; Perak</option>
                         </select>
                     </div>
                     <div class="pa-qf-item">
@@ -11139,15 +11148,15 @@ function pa_sinova_render_admin_page(): void {
                             <summary><span>Header, Palet Warna &amp; Pintasan Layanan <?php echo pa_sinova_info_tip('Atur gaya navbar, warna institusional, serta gaya kartu layanan. Untuk memilih paket lengkap Altair / Baham / Canopus atau menggeser susunan blok Beranda 12 kolom, buka menu Tampilan Beranda di navigasi kiri.', 'Info Tampilan & Paket Beranda'); ?></span><span class="pa-acc-meta"><span class="pa-acc-chev" aria-hidden="true">▾</span></span></summary>
                             <div class="pa-set-acc-body">
                                 <table class="form-table">
-                                    <tr><th>Gaya Bilah Navigasi (Header) <?php echo pa_sinova_info_tip('Pilih gaya navbar klasik 2-baris zamrud-emas, Putih Bersih Rata Kiri (gaya Deneb tanpa kapsul 3D, otomatis gelap di Dark Mode), Logo Tengah Canopus (menu terbagi kiri-kanan), atau Satu Baris Terpadu (gaya Elnath).', 'Info Gaya Navigasi'); ?></th><td>
+                                    <tr><th>Gaya Bilah Navigasi (Header) <?php echo pa_sinova_info_tip('Pilih gaya navbar klasik 2-baris zamrud-emas, Putih Bersih Rata Kiri (gaya Sirius tanpa kapsul 3D, otomatis gelap di Dark Mode), Logo Tengah Canopus (menu terbagi kiri-kanan), atau Satu Baris Terpadu (gaya Elnath).', 'Info Gaya Navigasi'); ?></th><td>
                                         <select name="navbar_style" class="regular-text">
                                             <option value="classic" <?php selected($cfg['navbar_style'] ?? 'classic', 'classic'); ?>>Klasik Zamrud-Emas 2 Baris (Bawaan PA SINOVA)</option>
-                                            <option value="clean_flat" <?php selected($cfg['navbar_style'] ?? 'classic', 'clean_flat'); ?>>Putih Bersih Rata Kiri — Gaya Deneb (Otomatis Gelap di Dark Mode)</option>
+                                            <option value="clean_flat" <?php selected($cfg['navbar_style'] ?? 'classic', 'clean_flat'); ?>>Putih Bersih Rata Kiri — Gaya Sirius (Otomatis Gelap di Dark Mode)</option>
                                             <option value="ma_centered" <?php selected($cfg['navbar_style'] ?? 'classic', 'ma_centered'); ?>>Logo Tengah — Khusus Gaya Canopus (Menu Kiri-Kanan)</option>
                                             <option value="inline_bar" <?php selected($cfg['navbar_style'] ?? 'classic', 'inline_bar'); ?>>Satu Baris Terpadu — Identitas Kiri &amp; Rel Menu Kanan (Gaya Elnath)</option>
                                         </select>
                                     </td></tr>
-                                    <tr><th>Warna Header Utama <?php echo pa_sinova_info_tip('Putih Bersih cocok dipadukan dengan preset Deneb & Elnath; ketika pengunjung mengaktifkan Dark Mode, header otomatis kembali ke hijau zamrud resmi yang nyaman di mata.', 'Info Warna Header'); ?></th><td>
+                                    <tr><th>Warna Header Utama <?php echo pa_sinova_info_tip('Putih Bersih cocok dipadukan dengan preset Elnath & Sirius (Edisi Spesial); ketika pengunjung mengaktifkan Dark Mode, header otomatis kembali ke hijau zamrud resmi yang nyaman di mata.', 'Info Warna Header'); ?></th><td>
                                         <select name="header_top_style" class="regular-text">
                                             <option value="emerald" <?php selected($cfg['header_top_style'] ?? 'emerald', 'emerald'); ?>>Hijau Institusional Permanen (Bawaan)</option>
                                             <option value="white_auto_dark" <?php selected($cfg['header_top_style'] ?? 'emerald', 'white_auto_dark'); ?>>Putih Bersih (Otomatis Hijau Zamrud di Dark Mode)</option>
@@ -11203,7 +11212,7 @@ function pa_sinova_render_admin_page(): void {
                                     <tr><th>Gaya Jadwal Sidang Beranda <?php echo pa_sinova_info_tip('Kartu Klasik atau Clean Feed dengan lencana tanggal, pill jenis perkara, ruang sidang, serta gulir otomatis halus.', 'Info Jadwal Sidang'); ?></th><td>
                                         <select name="schedule_style" class="regular-text" aria-label="Gaya Jadwal Sidang Beranda">
                                             <option value="classic" <?php selected($cfg['schedule_style'] ?? 'classic', 'classic'); ?>>Kartu Grid Klasik</option>
-                                            <option value="clean_feed" <?php selected($cfg['schedule_style'] ?? 'classic', 'clean_feed'); ?>>Clean Feed Berjalan + Lencana Tanggal (Deneb)</option>
+                                            <option value="clean_feed" <?php selected($cfg['schedule_style'] ?? 'classic', 'clean_feed'); ?>>Clean Feed Berjalan + Lencana Tanggal (Sirius)</option>
                                         </select>
                                     </td></tr>
                                     <tr><th>Tampilan Folder Dokumen <?php echo pa_sinova_info_tip('Otomatis: folder explorer interaktif untuk DIPA, Zona Integritas, LKJIP, SAKIP, PBJ, & LHKPN sementara laporan berkas tunggal tetap rapi. Folder Explorer selalu bisa dibuka/tutup per tahun & dilengkapi pencarian cepat.', 'Info Tampilan Folder Dokumen'); ?></th><td>

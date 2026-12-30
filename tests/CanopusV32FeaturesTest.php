@@ -81,11 +81,11 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
 
     public function testV32WhiteAdaptiveHeaderSiriusPresetAndCleanCivic(): void {
         $presets = pa_sinova_theme_presets_catalog();
-        $this->assertTrue(isset($presets['deneb']));
-        $this->assertSame('clean_flat', $presets['deneb']['visual']['navbar_style'] ?? '');
-        $this->assertSame('white_auto_dark', $presets['deneb']['visual']['header_top_style'] ?? '');
-        $this->assertSame('clean_civic', $presets['deneb']['visual']['services_style'] ?? '');
-        $this->assertSame('clean_feed', $presets['deneb']['visual']['schedule_style'] ?? '');
+        $this->assertTrue(isset($presets['sirius']));
+        $this->assertSame('clean_flat', $presets['sirius']['visual']['navbar_style'] ?? '');
+        $this->assertSame('white_auto_dark', $presets['sirius']['visual']['header_top_style'] ?? '');
+        $this->assertSame('clean_civic', $presets['sirius']['visual']['services_style'] ?? '');
+        $this->assertSame('clean_feed', $presets['sirius']['visual']['schedule_style'] ?? '');
 
         $svcCat = pa_sinova_services_style_catalog();
         $this->assertTrue(isset($svcCat['clean_civic']));
@@ -645,11 +645,11 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
             $hist = pa_sinova_get_theme_history();
             $this->assertGreaterThan(1, count($hist), 'Rolling theme history must keep multiple previous snapshots.');
 
-            // Restore latest backup (legacy 'sirius' input normalized to 'deneb' — both visual & blocks!)
+            // Restore latest backup (Sirius Edisi Spesial — both visual & blocks!)
             $resUndo = pa_sinova_restore_theme_backup(null);
             $this->assertTrue((bool) ($resUndo['ok'] ?? false));
             $this->assertTrue((bool) ($resUndo['visual_restored'] ?? false));
-            $this->assertSame('deneb', pa_sinova_get_settings()['active_theme_preset']);
+            $this->assertSame('sirius', pa_sinova_get_settings()['active_theme_preset']);
             $this->assertSame('white_auto_dark', pa_sinova_get_settings()['header_top_style']);
 
             // Restore earlier Altair entry from history
@@ -679,8 +679,8 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
             $this->assertFalse((bool) ($resLeg['visual_restored'] ?? true));
             $this->assertSame('Hero Lama', pa_sinova_get_home_blocks()[0]['title'] ?? '');
 
-            // 5. Switching Deneb (with backward-compatible Sirius alias wrapper) service items to cards renders distinct icons (no star fallback)
-            $this->assertSame(pa_sinova_deneb_default_service_items(), pa_sinova_sirius_default_service_items());
+            // 5. Switching Sirius (with backward-compatible v3.3.5 Deneb alias wrapper) service items to cards renders distinct icons (no star fallback)
+            $this->assertSame(pa_sinova_sirius_default_service_items(), pa_sinova_deneb_default_service_items());
             $siriusAsCards = pa_sinova_render_home_block_item(
                 array('type' => 'services', 'title' => 'Layanan', 'w' => 12, 'config' => array('services_style' => 'cards', 'items' => pa_sinova_sirius_default_service_items())),
                 pa_sinova_get_settings()
@@ -967,7 +967,7 @@ final class CanopusV32FeaturesTest extends PA_Sinova_TestCase {
         $this->assertSame('classic', $presets['altair']['visual']['navbar_style'] ?? '');
         $this->assertSame('classic', $presets['baham']['visual']['navbar_style'] ?? '');
         $this->assertSame('ma_centered', $presets['canopus']['visual']['navbar_style'] ?? '');
-        $this->assertSame('clean_flat', $presets['deneb']['visual']['navbar_style'] ?? '');
+        $this->assertSame('clean_flat', $presets['sirius']['visual']['navbar_style'] ?? '');
 
         $this->assertSame('clean_flat', pa_sinova_sanitize_visual_setting_value('navbar_style', 'clean_flat'));
         $this->assertSame('classic', pa_sinova_sanitize_visual_setting_value('navbar_style', 'unknown_nav'));

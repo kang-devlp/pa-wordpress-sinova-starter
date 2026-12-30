@@ -168,18 +168,6 @@
         z2Title: 'Coverflow Pimpinan + YouTube',
         badge: 'Style: Canopus →'
       },
-      deneb: {
-        url: 'pa-contoh.go.id · Opsi D Deneb',
-        pill: 'Navbar Putih Rata Kiri (Dark Mode Hijau)',
-        kicker: 'Opsi D · Deneb · Putih Adaptif',
-        title: 'Bar Menu Putih Rata Kiri, 8 Kartu Dwi-Warna & Feed Jadwal',
-        sub: 'Otomatis hijau zamrud saat Dark Mode · Termasuk EAC & SIWAS + Statistik Perkara Modern',
-        z1Title: '8 Kartu Clean Civic + Feed Jadwal',
-        z1c1: 'Clean Civic (EAC & SIWAS)',
-        z1c2: 'Feed Jadwal Beranimasi',
-        z2Title: 'Keadaan Perkara & Explore',
-        badge: 'Default: Deneb ✓'
-      },
       elnath: {
         url: 'pa-contoh.go.id · Opsi E Elnath',
         pill: 'Header Satu Baris + Mega-Menu Zamrud',
@@ -190,12 +178,24 @@
         z1c1: 'Header Satu Baris',
         z1c2: 'Kalender & Live SIPP',
         z2Title: 'Mega-Menu & Statistik',
-        badge: 'Baru v3.3.5: Elnath ✓'
+        badge: 'Baru v3.3.6: Elnath ✓'
+      },
+      sirius: {
+        url: 'pa-contoh.go.id · Sirius Edisi Spesial',
+        pill: 'Navbar Putih Rata Kiri (Dark Mode Hijau)',
+        kicker: 'Sirius ★ Edisi Spesial · Putih Adaptif',
+        title: 'Bar Menu Putih Rata Kiri, 8 Kartu Dwi-Warna & Feed Jadwal',
+        sub: 'Otomatis hijau zamrud saat Dark Mode · Termasuk EAC & SIWAS + Statistik Perkara Modern',
+        z1Title: '8 Kartu Clean Civic + Feed Jadwal',
+        z1c1: 'Clean Civic (EAC & SIWAS)',
+        z1c2: 'Feed Jadwal Beranimasi',
+        z2Title: 'Keadaan Perkara & Explore',
+        badge: 'Spesial: Sirius ✓'
       },
       custom: {
-        url: 'pa-contoh.go.id · Opsi F Custom Satker',
+        url: 'pa-contoh.go.id · Custom Satker',
         pill: 'Warna & Susunan Bebas Diubah',
-        kicker: 'Opsi F · Custom Satker · Tahan Update',
+        kicker: 'Custom Satker · Tahan Update',
         title: 'Tata Letak & Palet Warna Pilihan Satuan Kerja',
         sub: 'Tersimpan permanen sebagai snapshot JSON — tidak pernah tertimpa saat plugin diperbarui',
         z1Title: 'Blok Grid 12-Kolom Pilihan Admin',
@@ -207,9 +207,9 @@
     };
 
     function applyPreset(key) {
-      if (key === 'sirius') key = 'deneb';
+      if (key === 'deneb') key = 'sirius';
       if (key === 'vega') key = 'elnath';
-      var m = PRESET_META[key] || PRESET_META.deneb;
+      var m = PRESET_META[key] || PRESET_META.sirius;
       viewport.setAttribute('data-preset', key);
       presetBtns.forEach(function (b) {
         b.setAttribute('aria-pressed', b.getAttribute('data-preset-pick') === key ? 'true' : 'false');
@@ -229,7 +229,7 @@
 
     presetBtns.forEach(function (btn) {
       btn.addEventListener('click', function () {
-        applyPreset(btn.getAttribute('data-preset-pick') || 'deneb');
+        applyPreset(btn.getAttribute('data-preset-pick') || 'sirius');
       });
     });
 
@@ -245,7 +245,7 @@
       });
     });
 
-    // Deneb & Elnath schedule feed interactive ticker & Pause toggle
+    // Sirius Edisi Spesial & Elnath schedule feed interactive ticker & Pause toggle
     var feedBtn = document.getElementById('m-feed-pause-btn');
     var feedRows = document.getElementById('m-feed-rows');
     var FEED_SETS = [
@@ -293,14 +293,14 @@
       if (!prefersReduced) {
         window.setInterval(function () {
           var curP = viewport.getAttribute('data-preset');
-          if (feedPaused || (curP !== 'deneb' && curP !== 'elnath')) return;
+          if (feedPaused || (curP !== 'sirius' && curP !== 'elnath')) return;
           feedTickIdx = (feedTickIdx + 1) % FEED_SETS.length;
           renderFeedRows(FEED_SETS[feedTickIdx]);
         }, 3800);
       }
     }
 
-    applyPreset(viewport.getAttribute('data-preset') || 'deneb');
+    applyPreset(viewport.getAttribute('data-preset') || 'sirius');
   }
 
   function initV32Showcase() {

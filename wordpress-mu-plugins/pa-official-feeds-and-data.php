@@ -1133,6 +1133,20 @@ function pa_portal_build_ghaib_post_modal_payload(WP_Post $gp): array {
         $rawDoc = html_entity_decode((string) $dm[0], ENT_QUOTES, 'UTF-8');
     } elseif ($body !== '' && preg_match('#https?://[^\s"\'<>)\]]+\.(?:pdf|jpe?g|png|webp)(?:\?[^\s"\'<>)\]]*)?#i', $body, $pm)) {
         $rawDoc = html_entity_decode((string) $pm[0], ENT_QUOTES, 'UTF-8');
+    } elseif ($body !== '' && preg_match('#(?:href|src)\s*=\s*["\'](/(?!/)\S+?\.(?:pdf|jpe?g|png|webp)(?:\?[^"\'\s<>]*)?)["\']#i', $body, $rm)) {
+        $relPath = html_entity_decode((string) $rm[1], ENT_QUOTES, 'UTF-8');
+        $rawDoc  = function_exists('home_url') ? (string) home_url($relPath) : $relPath;
+    } elseif (function_exists('get_the_post_thumbnail_url')) {
+        $featUrl = trim((string) get_the_post_thumbnail_url($gp, 'full'));
+        if ($featUrl !== '') {
+            $rawDoc = $featUrl;
+        }
+    }
+    if ($rawDoc === '' && function_exists('pa_portal_extract_post_thumb')) {
+        $thumbFallback = trim((string) pa_portal_extract_post_thumb($gp, 'full'));
+        if ($thumbFallback !== '') {
+            $rawDoc = $thumbFallback;
+        }
     }
     $docUrl   = $rawDoc !== '' ? esc_url_raw($rawDoc, array('http', 'https')) : '';
     $prevInfo = function_exists('pa_sinova_resolve_doc_preview_info')
@@ -4217,6 +4231,7 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
     }
 
     static $instCount       = 0;
+    static $cssEmitted      = false;
     static $filterJsEmitted = false;
     static $modalHooked     = false;
     $instCount++;
@@ -4266,11 +4281,47 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
     );
 
     ob_start();
+    if (!$cssEmitted) :
+        $cssEmitted = true;
+    ?>
+    <style id="pa-relaas-table-css">
+        .pa-relaas-perkara-filter{min-height:38px;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;font-size:13px;background:#fff;color:#0f172a;transition:border-color 150ms ease,background-color 150ms ease,color 150ms ease}
+        .pa-relaas-pills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+        .pa-relaas-pill{padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#0f172a;transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease}
+        .pa-relaas-pill:hover{border-color:#056e4f;background:#ecfdf5;color:#043927}
+        .pa-relaas-pill.is-active{border-color:#043927;background:#043927;color:#fff}
+        .pa-relaas-state{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700}
+        .pa-relaas-state.is-active{background:#dcfce7;color:#166534}
+        .pa-relaas-state.is-done{background:#f1f5f9;color:#475569}
+        .pa-relaas-jperkara{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;background:#eef2ff;color:#3730a3}
+        .pa-relaas-jkind{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700}
+        .pa-relaas-jkind.is-pbt{background:#fef3c7;color:#92400e}
+        .pa-relaas-jkind.is-call{background:#ecfdf5;color:#065f46}
+        .pa-relaas-pihak-sub{font-size:11.5px;color:#334155;font-weight:600}
+        .pa-relaas-pihak-note{font-size:11.5px;color:#64748b}
+        .pa-relaas-hukum-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#f1f5f9;color:#0f172a}
+        .pa-relaas-upload-note{font-size:10.5px;color:#475569;margin-bottom:3px;white-space:normal;max-width:190px}
+        .pa-relaas-empty-filter td{text-align:center;padding:18px 12px;color:#64748b;font-style:italic}
+        html[data-pa-theme="dark"] .pa-relaas-perkara-filter{background:#0f241c;border-color:#2c4a3b;color:#e6f4ee}
+        html[data-pa-theme="dark"] .pa-relaas-pill{background:#0f241c;border-color:#2c4a3b;color:#d1fae5}
+        html[data-pa-theme="dark"] .pa-relaas-pill:hover{background:#183a2d;border-color:#10b981;color:#fff}
+        html[data-pa-theme="dark"] .pa-relaas-pill.is-active{background:#056e4f;border-color:#C9A227;color:#fde68a}
+        html[data-pa-theme="dark"] .pa-relaas-state.is-active{background:rgba(16,185,129,.22);color:#6ee7b7}
+        html[data-pa-theme="dark"] .pa-relaas-state.is-done{background:#1e293b;color:#cbd5e1}
+        html[data-pa-theme="dark"] .pa-relaas-jperkara{background:rgba(99,102,241,.24);color:#c7d2fe}
+        html[data-pa-theme="dark"] .pa-relaas-jkind.is-pbt{background:rgba(245,158,11,.22);color:#fcd34d}
+        html[data-pa-theme="dark"] .pa-relaas-jkind.is-call{background:rgba(16,185,129,.2);color:#6ee7b7}
+        html[data-pa-theme="dark"] .pa-relaas-pihak-sub{color:#e2e8f0}
+        html[data-pa-theme="dark"] .pa-relaas-pihak-note,html[data-pa-theme="dark"] .pa-relaas-upload-note,html[data-pa-theme="dark"] .pa-relaas-empty-filter td{color:#94a3b8}
+        html[data-pa-theme="dark"] .pa-relaas-hukum-pill{background:#1e293b;color:#e2e8f0}
+    </style>
+    <?php
+    endif;
     ?>
     <div class="pa-ops-wrap pa-relaas-wrap" data-pa-relaas-wrap="<?php echo esc_attr($tblId); ?>">
         <div class="pa-ops-toolbar" style="flex-wrap:wrap;gap:8px;">
             <input type="search" class="pa-ops-search" data-ops-table="<?php echo esc_attr($tblId); ?>" aria-label="<?php echo esc_attr('Saring ' . $svcLbl); ?>" placeholder="Cari nomor perkara, nama/status pihak, atau status hukum...">
-            <select class="pa-relaas-perkara-filter" data-pa-relaas-perkara="<?php echo esc_attr($tblId); ?>" aria-label="Filter Jenis Perkara" style="min-height:38px;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;font-size:13px;background:#fff;color:#0f172a;">
+            <select class="pa-relaas-perkara-filter" data-pa-relaas-perkara="<?php echo esc_attr($tblId); ?>" aria-label="Filter Jenis Perkara">
                 <option value="all">Semua Jenis Perkara</option>
                 <option value="Gugatan">Gugatan</option>
                 <option value="Permohonan">Permohonan</option>
@@ -4278,9 +4329,9 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
             <span class="pa-ops-badge"><?php echo esc_html($svcLbl); ?> · Pasal 27 PP 9/1975</span>
         </div>
         <?php if ($jenisDef === 'all') : ?>
-            <div class="pa-relaas-pills" role="group" aria-label="Filter Jenis Relaas" style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;">
+            <div class="pa-relaas-pills" role="group" aria-label="Filter Jenis Relaas">
                 <?php foreach ($filterTabs as $ftIdx => $ft) : ?>
-                    <button type="button" class="pa-relaas-pill<?php echo $ftIdx === 0 ? ' is-active' : ''; ?>" data-pa-relaas-pill="<?php echo esc_attr($ft['k']); ?>" data-pa-relaas-target="<?php echo esc_attr($tblId); ?>" style="padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid <?php echo $ftIdx === 0 ? '#043927' : '#cbd5e1'; ?>;background:<?php echo $ftIdx === 0 ? '#043927' : '#fff'; ?>;color:<?php echo $ftIdx === 0 ? '#fff' : '#0f172a'; ?>;"><?php echo esc_html($ft['l']); ?></button>
+                    <button type="button" class="pa-relaas-pill<?php echo $ftIdx === 0 ? ' is-active' : ''; ?>" data-pa-relaas-pill="<?php echo esc_attr($ft['k']); ?>" data-pa-relaas-target="<?php echo esc_attr($tblId); ?>" aria-pressed="<?php echo $ftIdx === 0 ? 'true' : 'false'; ?>"><?php echo esc_html($ft['l']); ?></button>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
@@ -4345,25 +4396,25 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
                                     <strong><?php echo esc_html((string) $r['title']); ?></strong>
                                 </button>
                                 <div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;">
-                                    <span style="display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;<?php echo $isActive ? 'background:#dcfce7;color:#166534;' : 'background:#f1f5f9;color:#64748b;'; ?>"><?php echo $isActive ? '● Aktif' : 'Selesai'; ?></span>
-                                    <span style="display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;background:#eef2ff;color:#3730a3;"><?php echo esc_html($jPerkara); ?></span>
+                                    <span class="pa-relaas-state <?php echo $isActive ? 'is-active' : 'is-done'; ?>"><?php echo $isActive ? '● Aktif' : 'Selesai'; ?></span>
+                                    <span class="pa-relaas-jperkara"><?php echo esc_html($jPerkara); ?></span>
                                 </div>
                             </td>
                             <td>
-                                <span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;<?php echo $isPbt ? 'background:#fef3c7;color:#92400e;' : 'background:#ecfdf5;color:#065f46;'; ?>"><?php echo esc_html($jRelaas); ?></span>
+                                <span class="pa-relaas-jkind <?php echo $isPbt ? 'is-pbt' : 'is-call'; ?>"><?php echo esc_html($jRelaas); ?></span>
                             </td>
                             <td>
                                 <strong><?php echo esc_html($statusPihak); ?></strong>
                                 <?php if ($pihakNama !== '' && strcasecmp($pihakNama, $statusPihak) !== 0 && strcasecmp($pihakNama, $sub) !== 0) : ?>
-                                    <div style="font-size:11.5px;color:#334155;font-weight:600;"><?php echo esc_html($pihakNama); ?></div>
+                                    <div class="pa-relaas-pihak-sub"><?php echo esc_html($pihakNama); ?></div>
                                 <?php endif; ?>
                                 <?php if ($sub !== '' && strcasecmp($sub, $statusPihak) !== 0) : ?>
-                                    <div style="font-size:11.5px;color:#64748b;"><?php echo esc_html($sub); ?></div>
+                                    <div class="pa-relaas-pihak-note"><?php echo esc_html($sub); ?></div>
                                 <?php endif; ?>
                             </td>
                             <td>
                                 <?php if ($statHukum !== '') : ?>
-                                    <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#f1f5f9;color:#0f172a;"><?php echo esc_html($statHukum); ?></span>
+                                    <span class="pa-relaas-hukum-pill"><?php echo esc_html($statHukum); ?></span>
                                 <?php else : ?>
                                     <span style="color:#94a3b8;">&mdash;</span>
                                 <?php endif; ?>
@@ -4372,7 +4423,7 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
                             <td style="white-space:nowrap;">
                                 <?php if ($doc !== '') : ?>
                                     <?php if ($uRelaas !== '') : ?>
-                                        <div style="font-size:10.5px;color:#475569;margin-bottom:3px;white-space:normal;max-width:190px;"><?php echo esc_html($uRelaas); ?></div>
+                                        <div class="pa-relaas-upload-note"><?php echo esc_html($uRelaas); ?></div>
                                     <?php endif; ?>
                                     <div style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center;">
                                         <?php if ($previewUrl !== '') : ?>
@@ -4385,7 +4436,9 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
                                 <?php endif; ?>
                             </td>
                         </tr>
-                    <?php endforeach; endif; ?>
+                    <?php endforeach; ?>
+                        <tr class="pa-relaas-empty-filter" data-relaas-empty-row="1" style="display:none;"><td colspan="7">Tidak ada data pengumuman yang cocok dengan filter atau pencarian ini.</td></tr>
+                    <?php endif; ?>
                 </tbody>
             </table>
         </div>
@@ -4411,13 +4464,18 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
                     var qIn = wrap.querySelector('.pa-ops-search[data-ops-table="' + tblId + '"]');
                     var q = qIn ? (qIn.value || '').toLowerCase() : '';
                     var trs = tbl.querySelectorAll('tbody tr[data-relaas-kind]');
+                    var visCount = 0;
                     for (var i = 0; i < trs.length; i++) {
                         var tr = trs[i];
                         var kOk = (kind === 'all' || tr.getAttribute('data-relaas-kind') === kind);
                         var pOk = (perkara === 'all' || (tr.getAttribute('data-jenis-perkara') || '').toLowerCase() === perkara.toLowerCase());
                         var qOk = (q === '' || (tr.textContent || '').toLowerCase().indexOf(q) !== -1);
-                        tr.style.display = (kOk && pOk && qOk) ? '' : 'none';
+                        var show = (kOk && pOk && qOk);
+                        tr.style.display = show ? '' : 'none';
+                        if (show) visCount++;
                     }
+                    var emptyRow = tbl.querySelector('tbody tr[data-relaas-empty-row]');
+                    if (emptyRow) emptyRow.style.display = visCount === 0 ? '' : 'none';
                 }
                 document.addEventListener('click', function(e){
                     var pill = e.target.closest ? e.target.closest('.pa-relaas-pill[data-pa-relaas-target]') : null;
@@ -4427,14 +4485,10 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
                     var peers = wrap.querySelectorAll('.pa-relaas-pill[data-pa-relaas-target="' + tid + '"]');
                     for (var j = 0; j < peers.length; j++) {
                         peers[j].classList.remove('is-active');
-                        peers[j].style.background = '#fff';
-                        peers[j].style.color = '#0f172a';
-                        peers[j].style.borderColor = '#cbd5e1';
+                        peers[j].setAttribute('aria-pressed', 'false');
                     }
                     pill.classList.add('is-active');
-                    pill.style.background = '#043927';
-                    pill.style.color = '#fff';
-                    pill.style.borderColor = '#043927';
+                    pill.setAttribute('aria-pressed', 'true');
                     applyRelaasFilters(tid);
                 });
                 document.addEventListener('change', function(e){
@@ -12132,7 +12186,7 @@ function pa_portal_get_synced_ics_events(bool $forceRefresh = false): array {
         'redirection'         => 3,
         'limit_response_size' => 1048576,
         'sslverify'           => true,
-        'user-agent'          => 'PA-SINOVA-CalendarSync/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.5'),
+        'user-agent'          => 'PA-SINOVA-CalendarSync/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.6'),
     ));
     $nowLbl = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : wp_date('d M Y H:i');
     if (is_wp_error($resp)) {

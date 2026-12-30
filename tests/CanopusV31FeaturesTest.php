@@ -96,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.3.5', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.3.6', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.3.5'));
-        $this->assertSame('v3.3.5 — Canopus', pa_sinova_format_version_label('3.3.5'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.3.6'));
+        $this->assertSame('v3.3.6 — Canopus', pa_sinova_format_version_label('3.3.6'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261230-1', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261230-2', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -203,7 +203,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
 
     public function testFourThemePresetsCustomSnapshotAndCleanCatalog(): void {
         $presets = pa_sinova_theme_presets_catalog();
-        $this->assertSame(array('altair', 'baham', 'canopus', 'deneb', 'elnath', 'custom'), array_keys($presets));
+        $this->assertSame(array('altair', 'baham', 'canopus', 'elnath', 'sirius', 'custom'), array_keys($presets));
         $this->assertSame('editorial_slider', pa_sinova_normalize_hero_layout('editorial_slider'));
         $this->assertSame('editorial_slider', pa_sinova_normalize_hero_layout('c' . 'ikarang_slider'));
 

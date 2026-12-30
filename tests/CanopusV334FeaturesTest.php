@@ -250,21 +250,22 @@ final class CanopusV334FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString('z-index: 40 !important;', $uiSrc);
         $this->assertStringContainsString('align-items: stretch !important;', $uiSrc);
 
-        // 2. Feature #5: inline_bar navbar & Opsi E Elnath preset (clean-room, zero pa-jambi strings)
+        // 2. Feature #5: inline_bar navbar, Opsi E Elnath & Sirius Special Edition after Elnath (D = Dubhe reserved for v4.0)
         $presets = pa_sinova_theme_presets_catalog();
-        $this->assertTrue(isset($presets['deneb']));
-        $this->assertSame('Opsi D · Deneb', $presets['deneb']['label'] ?? '');
+        $this->assertSame(array('altair', 'baham', 'canopus', 'elnath', 'sirius', 'custom'), array_keys($presets));
         $this->assertTrue(isset($presets['elnath']));
         $this->assertSame('inline_bar', $presets['elnath']['visual']['navbar_style'] ?? '');
         $this->assertSame('white_auto_dark', $presets['elnath']['visual']['header_top_style'] ?? '');
         $this->assertSame('Opsi E · Elnath', $presets['elnath']['label'] ?? '');
-        $this->assertSame('Opsi F · Custom Satker', $presets['custom']['label'] ?? '');
+        $this->assertTrue(isset($presets['sirius']));
+        $this->assertSame('Sirius ★ Edisi Spesial', $presets['sirius']['label'] ?? '');
+        $this->assertSame('Custom Satker', $presets['custom']['label'] ?? '');
         $this->assertSame('inline_bar', pa_sinova_sanitize_visual_setting_value('navbar_style', 'inline_bar'));
         $this->assertStringContainsString('body.pa-nav-style-inline_bar', $uiSrc);
         $this->assertStringContainsString('initInlineBarNavbar', $uiSrc);
         $this->assertStringContainsString('value="inline_bar"', $admSrc);
-        $this->assertStringContainsString('pa-twf.is-deneb', $admSrc);
         $this->assertStringContainsString('pa-twf.is-elnath', $admSrc);
+        $this->assertStringContainsString('pa-twf.is-sirius', $admSrc);
         $this->assertStringNotContainsString('pa-jambi', strtolower($uiSrc));
         $this->assertStringNotContainsString('pa-jambi', strtolower($admSrc));
 
@@ -631,8 +632,8 @@ final class CanopusV334FeaturesTest extends PA_Sinova_TestCase {
                 'altair'  => array('classic', 'emerald', 'gold', '0', '', 72),
                 'baham'   => array('classic', 'emerald', 'gold', '0', '', 72),
                 'canopus' => array('ma_centered', 'emerald', 'badilag_orange', '0', '', 72),
-                'deneb'   => array('clean_flat', 'white_auto_dark', 'gold', '0', '', 72),
                 'elnath'  => array('inline_bar', 'white_auto_dark', 'badilag_orange', '0', '', 72),
+                'sirius'  => array('clean_flat', 'white_auto_dark', 'gold', '0', '', 72),
             );
             foreach ($expected as $presetKey => $exp) {
                 $res = pa_sinova_apply_theme_preset($presetKey);
@@ -665,17 +666,17 @@ final class CanopusV334FeaturesTest extends PA_Sinova_TestCase {
             $this->assertSame('Profil Resmi PA Luwuk', $snapAfter['label'] ?? '');
             $this->assertSame('#0f172a', $snapAfter['visual']['hero_overlay_color'] ?? '');
 
-            // Backward-compatible aliases: stored 'sirius' -> 'deneb', apply 'sirius' -> 'deneb', apply 'vega' -> 'elnath', legacy backup 'sirius' -> 'deneb'
+            // Two-way backward-compatible aliases: stored 'deneb' -> 'sirius', apply 'deneb' -> 'sirius', apply 'vega' -> 'elnath', legacy backup 'deneb' -> 'sirius'
             $rawAlias = get_option('pa_sinova_starter_settings', array());
-            $rawAlias['active_theme_preset'] = 'sirius';
+            $rawAlias['active_theme_preset'] = 'deneb';
             update_option('pa_sinova_starter_settings', $rawAlias, false);
             $GLOBALS['pa_sinova_settings_memo'] = null;
-            $this->assertSame('deneb', pa_sinova_get_settings()['active_theme_preset']);
+            $this->assertSame('sirius', pa_sinova_get_settings()['active_theme_preset']);
 
-            $resAliasSirius = pa_sinova_apply_theme_preset('sirius');
-            $this->assertTrue((bool) ($resAliasSirius['ok'] ?? false));
-            $this->assertSame('deneb', $resAliasSirius['preset'] ?? '');
-            $this->assertSame('deneb', pa_sinova_get_settings()['active_theme_preset']);
+            $resAliasDeneb = pa_sinova_apply_theme_preset('deneb');
+            $this->assertTrue((bool) ($resAliasDeneb['ok'] ?? false));
+            $this->assertSame('sirius', $resAliasDeneb['preset'] ?? '');
+            $this->assertSame('sirius', pa_sinova_get_settings()['active_theme_preset']);
 
             $resAliasVega = pa_sinova_apply_theme_preset('vega');
             $this->assertTrue((bool) ($resAliasVega['ok'] ?? false));
@@ -683,14 +684,14 @@ final class CanopusV334FeaturesTest extends PA_Sinova_TestCase {
             $this->assertSame('elnath', pa_sinova_get_settings()['active_theme_preset']);
 
             update_option('pa_sinova_home_blocks_backup', array(
-                'saved_at' => '29/12/2026 10:00',
-                'preset'   => 'sirius',
+                'saved_at' => '30/12/2026 14:00',
+                'preset'   => 'deneb',
                 'visual'   => array('navbar_style' => 'clean_flat', 'header_top_style' => 'white_auto_dark'),
-                'blocks'   => pa_sinova_theme_presets_catalog()['deneb']['blocks'],
+                'blocks'   => pa_sinova_theme_presets_catalog()['sirius']['blocks'],
             ), false);
             $resLegAlias = pa_sinova_restore_theme_backup(null);
             $this->assertTrue((bool) ($resLegAlias['ok'] ?? false));
-            $this->assertSame('deneb', pa_sinova_get_settings()['active_theme_preset']);
+            $this->assertSame('sirius', pa_sinova_get_settings()['active_theme_preset']);
 
             // Restore pinned custom preset
             $resCust = pa_sinova_apply_theme_preset('custom');
@@ -805,6 +806,105 @@ final class CanopusV334FeaturesTest extends PA_Sinova_TestCase {
         } finally {
             $GLOBALS['pa_test_options']         = $prevOpts;
             $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+        }
+    }
+
+    public function testV336BugFixesRegressionSuite(): void {
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+        try {
+            // Bug #1: Quick styles handler resets custom_color_mode unless keep_custom is chosen
+            $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+            $this->assertStringContainsString("'custom_color_mode'   => \$keepCustomColor ? '1' : '0'", $admSrc);
+            $this->assertStringContainsString('<option value="keep_custom" selected>', $admSrc);
+
+            // Bug #2: Disabled custom satker blocks survive preset switches while staying disabled
+            $withDisabled = pa_sinova_theme_presets_catalog()['canopus']['blocks'];
+            $withDisabled[] = array(
+                'id'      => 'blk_banner_ramadhan',
+                'type'    => 'image_banner',
+                'title'   => 'Banner Musiman',
+                'x'       => 1,
+                'y'       => 12,
+                'w'       => 12,
+                'h'       => 1,
+                'enabled' => false,
+                'config'  => array('image_url' => 'https://pa-contoh.go.id/banner.webp'),
+            );
+            $mergedDis = pa_sinova_merge_satker_content_into_preset_blocks(
+                pa_sinova_theme_presets_catalog()['sirius']['blocks'],
+                $withDisabled,
+                'sirius'
+            );
+            $kept = array_values(array_filter($mergedDis, static fn ($b) => ($b['id'] ?? '') === 'blk_banner_ramadhan'));
+            $this->assertCount(1, $kept, 'Disabled satker custom block must survive preset switches.');
+            $this->assertFalse((bool) ($kept[0]['enabled'] ?? true), 'Disabled custom block must remain disabled.');
+
+            // Bug #3: CSP frame-src extracts preview URLs & unified modal has no doc-preview bailout
+            $extUrls = pa_sinova_extract_iframe_urls_from_text(
+                '<button data-preview-url="https://arsip-eksternal.example.org/lipa7.pdf">Pratinjau</button>'
+                . '{"preview_url":"https:\/\/cdn-relaas.example.net\/814.pdf"}'
+            );
+            $this->assertTrue(in_array('https://arsip-eksternal.example.org/lipa7.pdf', $extUrls, true));
+            $this->assertTrue(in_array('https://cdn-relaas.example.net/814.pdf', $extUrls, true));
+
+            $uiSrc  = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+            $hubSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php');
+            $this->assertStringNotContainsString("if(document.getElementById('pa-doc-preview-modal')) return;", $uiSrc);
+            $this->assertStringContainsString('function canEmbedInFrame(', $uiSrc);
+            $this->assertStringNotContainsString('id="pa-preview-modal-frame" title="Pratinjau Dokumen PDF" src="about:blank" loading="lazy"', $hubSrc);
+
+            // Bug #4: Relative PDF path in ghaib post & dark-mode CSS / empty filter row in Relaas table
+            $gp               = new WP_Post();
+            $gp->ID           = 9102;
+            $gp->post_title   = 'Panggilan Ghaib 814/Pdt.G/2026';
+            $gp->post_content = '<p>Lampiran <a href="/wp-content/uploads/2026/12/relaas-814.pdf">Unduh Relaas</a></p>';
+            $gp->post_type    = 'post';
+            $gp->post_status  = 'publish';
+            $gpPay = pa_portal_build_ghaib_post_modal_payload($gp);
+            $this->assertSame('pdf', $gpPay['preview_kind'] ?? '');
+            $this->assertStringContainsString('/wp-content/uploads/2026/12/relaas-814.pdf', (string) ($gpPay['preview_url'] ?? ''));
+
+            $GLOBALS['pa_test_options']['pa_portal_records_db_ver'] = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+            $GLOBALS['wpdb'] = new class {
+                public string $prefix = 'wp_';
+                public function get_var($q) { return 'wp_pa_portal_records'; }
+                public function prepare($q, ...$args) { return $q; }
+                public function get_results($q, $output = null) {
+                    return array(
+                        array(
+                            'id'          => 1,
+                            'record_type' => 'ghaib',
+                            'title'       => '814/Pdt.G/2026/PA.Lwk',
+                            'subtitle'    => 'Tergugat Ghoib',
+                            'category'    => 'Gugatan',
+                            'event_date'  => '2026-12-30',
+                            'sort_order'  => 1,
+                            'meta_json'   => wp_json_encode(array(
+                                'jenis_relaas' => 'Relaas Pemberitahuan Putusan Ghoib',
+                                'doc_url'      => 'https://drive.google.com/file/d/1AbCdEfGhIjKl/view',
+                            )),
+                        ),
+                    );
+                }
+            };
+            $tblHtml  = pa_portal_render_panggilan_relaas_table(array('jenis' => 'all', 'limit' => 20));
+            $feedsSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');
+            $this->assertStringContainsString('pa-relaas-empty-filter', $tblHtml);
+            $this->assertStringContainsString('html[data-pa-theme="dark"] .pa-relaas-pill', $feedsSrc);
+            $this->assertStringNotContainsString('style="padding:6px 12px;border-radius:999px', $tblHtml);
+
+            // Bug #5: demo.css has zero transition: all & demo.js differentiates Elnath split hero
+            $demoCss = (string) file_get_contents(PA_SINOVA_ROOT . '/site/assets/demo.css');
+            $demoJs  = (string) file_get_contents(PA_SINOVA_ROOT . '/site/assets/demo.js');
+            $this->assertSame(0, (int) preg_match('/transition:\s*all\b/i', $demoCss));
+            $this->assertStringContainsString("var isElnath = state.preset === 'elnath';", $demoJs);
+            $this->assertStringContainsString("if (key === 'deneb') return 'sirius';", $demoJs);
+        } finally {
+            $GLOBALS['pa_test_options']         = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+            $GLOBALS['wpdb']                    = $prevWpdb;
         }
     }
 }
