@@ -178,7 +178,7 @@
         z1c1: 'Header Satu Baris',
         z1c2: 'Kalender & Live SIPP',
         z2Title: 'Mega-Menu & Statistik',
-        badge: 'Baru v3.3.6: Elnath ✓'
+        badge: 'Baru v3.3.7: WAF-Safe ✓'
       },
       sirius: {
         url: 'pa-contoh.go.id · Sirius Edisi Spesial',

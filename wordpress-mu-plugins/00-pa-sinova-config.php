@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.3.6
+ * Version: 3.3.7
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.6');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261230-2');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.7');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261230-3');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -1330,6 +1330,27 @@ function pa_sinova_sanitize_https_embed_url(string $rawUrl): array {
 }
 
 /**
+ * Menormalkan tautan dokumen eksternal (khususnya Google Drive/Docs multi-akun `/u/N/`) agar URL publik selalu kanonik.
+ */
+function pa_sinova_normalize_external_doc_url(string $url): string {
+    $clean = trim($url);
+    if ($clean === '') {
+        return '';
+    }
+    if (stripos($clean, 'http://') === 0 && preg_match('#^http://(?:drive|docs|drive\.usercontent)\.google\.com/#i', $clean)) {
+        $clean = 'https://' . substr($clean, 7);
+    }
+    if (preg_match('#^https://drive\.google\.com/#i', $clean)) {
+        $clean = (string) preg_replace('#^(https://drive\.google\.com/file/)u/\d+/(d/[A-Za-z0-9_-]+)#i', '$1$2', $clean);
+        $clean = (string) preg_replace('#^(https://drive\.google\.com/drive/)u/\d+/(folders/[A-Za-z0-9_-]+)#i', '$1$2', $clean);
+        $clean = (string) preg_replace('#^(https://drive\.google\.com/)u/\d+/((?:open|uc|thumbnail)\b)#i', '$1$2', $clean);
+    } elseif (preg_match('#^https://docs\.google\.com/#i', $clean)) {
+        $clean = (string) preg_replace('#^(https://docs\.google\.com/)u/\d+/((?:document|spreadsheets|presentation|forms)/d/[A-Za-z0-9_-]+)#i', '$1$2', $clean);
+    }
+    return $clean;
+}
+
+/**
  * Mengurai tautan dokumen/relaas menjadi info pratinjau terpadu (Google Drive, Docs, PDF, Gambar, Folder, atau Tautan Luar).
  */
 function pa_sinova_resolve_doc_preview_info(string $url, bool $knownPdf = false): array {
@@ -1348,6 +1369,7 @@ function pa_sinova_resolve_doc_preview_info(string $url, bool $knownPdf = false)
     if ($clean === '' || strpos($clean, '//') === 0) {
         return $empty;
     }
+    $clean = pa_sinova_normalize_external_doc_url($clean);
     if (stripos($clean, 'http://') === 0 && function_exists('pa_starter_is_https_request') && pa_starter_is_https_request()) {
         $host     = strtolower((string) parse_url($clean, PHP_URL_HOST));
         $siteHost = function_exists('home_url') ? strtolower((string) parse_url((string) home_url('/'), PHP_URL_HOST)) : '';
@@ -2004,9 +2026,12 @@ function pa_sinova_render_smart_iframe(string $rawUrl, string $title = 'Konten S
     $url    = $embed['url'];
     $height = max(200, min(3000, $height));
     $isAuto = (strtolower(trim($heightMode)) === 'auto');
-    if ($embed['origin'] === 'https://drive.google.com' && preg_match('#^/file/d/([a-zA-Z0-9_-]+)(?:/|$)#', (string) wp_parse_url($url, PHP_URL_PATH), $file)) {
+    if ($embed['origin'] === 'https://drive.google.com' && preg_match('#^/file/(?:u/\d+/)?d/([a-zA-Z0-9_-]+)(?:/|$)#', (string) wp_parse_url($url, PHP_URL_PATH), $file)) {
         $query = wp_parse_url($url, PHP_URL_QUERY);
         $url = 'https://drive.google.com/file/d/' . $file[1] . '/preview' . ($query ? '?' . $query : '');
+    } elseif ($embed['origin'] === 'https://docs.google.com' && preg_match('#^/(?:u/\d+/)?(document|spreadsheets|presentation)/d/([a-zA-Z0-9_-]+)(?:/|$)#i', (string) wp_parse_url($url, PHP_URL_PATH), $gdoc)) {
+        $query = wp_parse_url($url, PHP_URL_QUERY);
+        $url = 'https://docs.google.com/' . strtolower($gdoc[1]) . '/d/' . $gdoc[2] . '/preview' . ($query ? '?' . $query : '');
     }
 
     $initHeight = $height;
@@ -4511,7 +4536,7 @@ function pa_sinova_theme_presets_catalog(): array {
             'key'    => 'elnath',
             'label'  => 'Opsi E · Elnath',
             'sub'    => 'Satu Baris Eksekutif',
-            'badge'  => 'BARU v3.3.6',
+            'badge'  => 'BARU v3.3.7',
             'tip'    => 'Header satu baris terpadu yang ringkas dan berwibawa: identitas resmi bertingkat di kiri dengan rel navigasi garis aksen serta pencarian cepat di kanan, dipadukan Hero Split foto gedung, 8 kartu layanan dwi-warna, Kalender Kegiatan, dan ritme blok modern.',
             'visual' => array(
                 'navbar_style'         => 'inline_bar',
@@ -6146,7 +6171,7 @@ function pa_sinova_extract_links_from_post(int $postId, string $modSlug = '', in
             'period_order' => $perOrder,
             'title'        => $title,
             'source_type'  => $sourceType,
-            'doc_url'      => $cleanUrl,
+            'doc_url'      => pa_sinova_normalize_external_doc_url($cleanUrl),
             'anchor_text'  => $anchorText,
             'suggested'    => $suggested,
         );
@@ -6762,7 +6787,7 @@ function pa_sinova_build_record_payload(array $input): array {
         if ($rawDocUrl !== '' && !preg_match('#^https?://#i', $rawDocUrl) && preg_match('#^[a-z0-9.-]+\.[a-z]{2,}(?:/|$)#i', $rawDocUrl)) {
             $rawDocUrl = 'https://' . $rawDocUrl;
         }
-        $docUrl = esc_url_raw($rawDocUrl, array('http', 'https'));
+        $docUrl = pa_sinova_normalize_external_doc_url(esc_url_raw($rawDocUrl, array('http', 'https')));
         if ($rawDocUrl !== '' && (!preg_match('#^https?://#i', $rawDocUrl) || !wp_parse_url($docUrl, PHP_URL_HOST))) {
             return array('error' => 'Gagal: Tautan relaas harus berupa alamat web lengkap (contoh: https://drive.google.com/...) atau pilih PDF lewat tombol Pilih / Unggah PDF.');
         }
@@ -6824,7 +6849,7 @@ function pa_sinova_build_record_payload(array $input): array {
         $metaArr  = array('diterima' => (int) $recM1, 'diputus' => (int) $recM2, 'sisa' => (int) $recM3, 'ecourt' => max(0, (int) $ecourtIn));
     } elseif ($recType === 'putusan') {
         $metaArr = array(
-            'doc_url'      => esc_url_raw($recM1, array('http', 'https')),
+            'doc_url'      => pa_sinova_normalize_external_doc_url(esc_url_raw($recM1, array('http', 'https'))),
             'majelis'      => $recM2,
             'status_hukum' => ($recM3 !== '' ? $recM3 : 'Berkekuatan Hukum Tetap'),
         );

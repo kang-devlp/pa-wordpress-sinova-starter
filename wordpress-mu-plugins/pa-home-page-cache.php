@@ -86,8 +86,29 @@ function pa_home_page_cache_file(?string $path = null): string {
     return $pagesDir . '/page-' . md5($path) . '.html';
 }
 
+function pa_home_page_cache_is_error_subrequest(): bool {
+    foreach (array('REDIRECT_STATUS', 'REDIRECT_REDIRECT_STATUS') as $rk) {
+        if (isset($_SERVER[$rk]) && $_SERVER[$rk] !== '') {
+            $st = (int) $_SERVER[$rk];
+            if ($st >= 400) {
+                return true;
+            }
+        }
+    }
+    if (function_exists('http_response_code')) {
+        $cur = http_response_code();
+        if (is_int($cur) && $cur >= 400) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function pa_home_page_cache_is_early_eligible(): bool {
     if (PHP_SAPI === 'cli' || (defined('WP_ADMIN') && WP_ADMIN)) {
+        return false;
+    }
+    if (pa_home_page_cache_is_error_subrequest()) {
         return false;
     }
     if ((defined('DOING_AJAX') && DOING_AJAX) || (defined('DOING_CRON') && DOING_CRON) || (defined('REST_REQUEST') && REST_REQUEST) || (defined('XMLRPC_REQUEST') && XMLRPC_REQUEST)) {
@@ -345,6 +366,13 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
             $GLOBALS['pa_early_cache_html'] = $html;
         }
         if (!headers_sent()) {
+            if (!$isNotMod) {
+                if (function_exists('status_header')) {
+                    status_header(200);
+                } else {
+                    header('HTTP/1.1 200 OK', true, 200);
+                }
+            }
             if (function_exists('pa_starter_emit_security_headers')) {
                 pa_starter_emit_security_headers(true, $nonce);
             }
@@ -401,6 +429,11 @@ function pa_home_page_cache_send_body(string $html, bool $isHead): void {
         }
         if (!headers_sent()) {
             $isStrictCsp = function_exists('pa_starter_effective_csp_mode') && pa_starter_effective_csp_mode() === 'strict';
+            if (function_exists('status_header')) {
+                status_header(200);
+            } else {
+                header('HTTP/1.1 200 OK', true, 200);
+            }
             if (function_exists('pa_starter_emit_security_headers')) {
                 pa_starter_emit_security_headers(true, $nonce);
             }
@@ -490,7 +523,7 @@ function pa_home_page_cache_store($html) {
     );
 
     $hasBrokenOutput = (bool) preg_match('/\[pa_[a-z0-9_]+(?:\s+[^\]]*)?\]|<b>(?:Fatal|Parse) error<\/b>:/i', $html);
-    $canCache = ($code === 200 && !$hasSensitiveForm && !$hasBrokenOutput && pa_home_page_cache_is_eligible());
+    $canCache = ($code === 200 && !pa_home_page_cache_is_error_subrequest() && !$hasSensitiveForm && !$hasBrokenOutput && pa_home_page_cache_is_eligible());
 
     if ($canCache) {
         $optimized = preg_replace_callback('/<style\b([^>]*)>([\s\S]*?)<\/style>/i', static function ($m) {

@@ -2550,6 +2550,9 @@ function pa_sinova_render_admin_page(): void {
                 $idx      = (int) $rawIdx;
                 $rawUrl   = isset($urls[$idx]) ? trim(wp_unslash((string) $urls[$idx])) : '';
                 $cleanUrl = esc_url_raw($rawUrl, array('http', 'https'));
+                if ($cleanUrl !== '' && function_exists('pa_sinova_normalize_external_doc_url')) {
+                    $cleanUrl = pa_sinova_normalize_external_doc_url($cleanUrl);
+                }
                 if ($cleanUrl === '' || !preg_match('#^https?://#i', $cleanUrl)) {
                     continue;
                 }
@@ -2624,6 +2627,9 @@ function pa_sinova_render_admin_page(): void {
                 $title   = sanitize_text_field(wp_unslash((string) ($_POST['doc_title'] ?? '')));
                 $title   = function_exists('mb_substr') ? mb_substr($title, 0, 255, 'UTF-8') : substr($title, 0, 255);
                 $extUrl  = esc_url_raw(wp_unslash((string) ($_POST['doc_url'] ?? '')));
+                if ($extUrl !== '' && function_exists('pa_sinova_normalize_external_doc_url')) {
+                    $extUrl = pa_sinova_normalize_external_doc_url($extUrl);
+                }
                 $srcType = 'external';
                 $fileKb  = null;
 
@@ -2777,6 +2783,9 @@ function pa_sinova_render_admin_page(): void {
                         }
                     } elseif ($rawUrl !== '' && $rawUrl !== (string) ($origRow['doc_url'] ?? '')) {
                         $candUrl = esc_url_raw($rawUrl);
+                        if ($candUrl !== '' && function_exists('pa_sinova_normalize_external_doc_url')) {
+                            $candUrl = pa_sinova_normalize_external_doc_url($candUrl);
+                        }
                         if ($candUrl === '' || (stripos($candUrl, 'https://') !== 0 && stripos($candUrl, home_url()) !== 0 && stripos($candUrl, content_url()) !== 0)) {
                             $notice    = 'Gagal: Tautan URL pengganti harus menggunakan protokol HTTPS yang valid.';
                             $sourceOk  = false;
@@ -2872,8 +2881,9 @@ function pa_sinova_render_admin_page(): void {
             } elseif (!function_exists('pa_sinova_save_module_override')) {
                 $notice = 'Gagal: Fungsi penyimpanan kustomisasi banner modul belum tersedia.';
             } else {
-                $_GET['view']      = 'slots';
-                $_GET['slot_slug'] = $bannerSlug;
+                $_GET['view']     = 'grid';
+                $_GET['mod_slug'] = $bannerSlug;
+                unset($_GET['slot_slug']);
                 $resBanner         = pa_sinova_save_module_override($bannerSlug, array(
                     'title'    => wp_unslash((string) ($_POST['mod_banner_title'] ?? '')),
                     'subtitle' => wp_unslash((string) ($_POST['mod_banner_subtitle'] ?? '')),
@@ -2901,8 +2911,9 @@ function pa_sinova_render_admin_page(): void {
             } elseif (!function_exists('pa_sinova_reset_module_override')) {
                 $notice = 'Gagal: Fungsi reset banner modul belum tersedia.';
             } else {
-                $_GET['view']      = 'slots';
-                $_GET['slot_slug'] = $bannerSlug;
+                $_GET['view']     = 'grid';
+                $_GET['mod_slug'] = $bannerSlug;
+                unset($_GET['slot_slug']);
                 $resReset          = pa_sinova_reset_module_override($bannerSlug, !empty($_POST['mod_banner_sync_nav']));
                 if (!empty($resReset['ok'])) {
                     $notice = sprintf('Banner modul "%s" dikembalikan ke judul baku katalog (%s).', $bannerSlug, (string) ($resReset['title'] ?? $bannerSlug));
@@ -5208,25 +5219,25 @@ function pa_sinova_render_admin_page(): void {
             $docQuery      = isset($_GET['doc_q']) ? trim(sanitize_text_field(wp_unslash((string) $_GET['doc_q']))) : '';
             $hasTableQuery = ($filterCat !== 'all' || $filterSlug !== 'all' || $filterYear > 0 || ($filterPeriod !== 'ALL' && $filterPeriod !== '') || $docQuery !== '');
             $rawDocView    = isset($_GET['view']) ? sanitize_key((string) $_GET['view']) : '';
-            $docView       = ($rawDocView === 'table' || ($rawDocView === '' && $hasTableQuery)) ? 'table' : 'slots';
+            $docView       = ($rawDocView === 'table' || ($rawDocView === '' && $hasTableQuery)) ? 'table' : 'grid';
 
             $slotSlug = (is_array($lastUploadedDoc) && !empty($lastUploadedDoc['slug']))
                 ? sanitize_key((string) $lastUploadedDoc['slug'])
-                : (isset($_GET['slot_slug']) ? sanitize_key((string) $_GET['slot_slug']) : '');
+                : (isset($_GET['mod_slug']) ? sanitize_key((string) $_GET['mod_slug']) : (isset($_GET['slot_slug']) ? sanitize_key((string) $_GET['slot_slug']) : ''));
             if ($slotSlug === '' || !isset($uploadCatalog[$slotSlug])) {
                 $slotSlug = isset($uploadCatalog[$preSlug]) ? $preSlug : ($uploadKeys[0] ?? 'lra');
             }
             $slotYear = (is_array($lastUploadedDoc) && !empty($lastUploadedDoc['year']))
                 ? (int) $lastUploadedDoc['year']
-                : (isset($_GET['slot_year']) ? (int) $_GET['slot_year'] : 0);
+                : (isset($_GET['mod_year']) ? (int) $_GET['mod_year'] : (isset($_GET['slot_year']) ? (int) $_GET['slot_year'] : 0));
             if ($slotYear < 2017 || $slotYear > $maxYear) {
                 $slotYear = (int) wp_date('Y');
             }
 
             $uploadViewArgs = array('page' => 'pa-sinova-starter', 'tab' => 'upload', 'view' => $docView);
-            if ($docView === 'slots') {
-                $uploadViewArgs['slot_slug'] = $slotSlug;
-                $uploadViewArgs['slot_year'] = $slotYear;
+            if ($docView === 'grid') {
+                $uploadViewArgs['mod_slug'] = $slotSlug;
+                $uploadViewArgs['mod_year'] = $slotYear;
             } else {
                 if ($filterCat !== 'all') {
                     $uploadViewArgs['filter_cat'] = $filterCat;
@@ -5246,11 +5257,11 @@ function pa_sinova_render_admin_page(): void {
             }
             $uploadViewUrl  = add_query_arg($uploadViewArgs, admin_url('admin.php'));
             $slotsSwitchUrl = add_query_arg(array(
-                'page'      => 'pa-sinova-starter',
-                'tab'       => 'upload',
-                'view'      => 'slots',
-                'slot_slug' => ($filterSlug !== 'all' ? $filterSlug : $slotSlug),
-                'slot_year' => ($filterYear > 0 ? $filterYear : $slotYear),
+                'page'     => 'pa-sinova-starter',
+                'tab'      => 'upload',
+                'view'     => 'grid',
+                'mod_slug' => ($filterSlug !== 'all' ? $filterSlug : $slotSlug),
+                'mod_year' => ($filterYear > 0 ? $filterYear : $slotYear),
             ), admin_url('admin.php'));
             $tableSwitchUrl = add_query_arg(array(
                 'page' => 'pa-sinova-starter',
@@ -5276,7 +5287,7 @@ function pa_sinova_render_admin_page(): void {
                 $formSlug = sanitize_key((string) ($_POST['doc_slug'] ?? $slotSlug));
             } elseif (is_array($lastUploadedDoc) && !empty($lastUploadedDoc['slug'])) {
                 $formSlug = (string) $lastUploadedDoc['slug'];
-            } elseif ($docView === 'slots') {
+            } elseif ($docView === 'grid') {
                 $formSlug = $slotSlug;
             } else {
                 $formSlug = $preSlug;
@@ -5299,6 +5310,9 @@ function pa_sinova_render_admin_page(): void {
                 $formPer   = strtoupper(sanitize_key((string) ($_POST['doc_period'] ?? $modDefaultPer)));
                 $formTitle = sanitize_text_field(wp_unslash((string) ($_POST['doc_title'] ?? '')));
                 $formUrl   = esc_url_raw(wp_unslash((string) ($_POST['doc_url'] ?? '')));
+                if ($formUrl !== '' && function_exists('pa_sinova_normalize_external_doc_url')) {
+                    $formUrl = pa_sinova_normalize_external_doc_url($formUrl);
+                }
             } elseif ($isEditingDoc) {
                 $formYear  = (int) $editDoc['year'];
                 $formSub   = (string) $editDoc['sub_group'];
@@ -5312,7 +5326,7 @@ function pa_sinova_render_admin_page(): void {
                 $formTitle = '';
                 $formUrl   = '';
             } else {
-                $formYear  = ($docView === 'slots') ? $slotYear : (int) wp_date('Y');
+                $formYear  = ($docView === 'grid') ? $slotYear : (int) wp_date('Y');
                 $formSub   = (string) ($uploadCatalog[$formSlug]['sub_groups'][0] ?? 'SERAPAN 01');
                 $formPer   = $modDefaultPer;
                 $formTitle = '';
@@ -5643,7 +5657,7 @@ function pa_sinova_render_admin_page(): void {
 
                 <div class="pa-doc-viewbar">
                     <div class="pa-doc-viewpills" role="navigation" aria-label="Mode Tampilan Arsip">
-                        <a href="<?php echo esc_url($slotsSwitchUrl); ?>" class="pa-doc-viewbtn<?php echo $docView === 'slots' ? ' is-active' : ''; ?>">
+                        <a href="<?php echo esc_url($slotsSwitchUrl); ?>" class="pa-doc-viewbtn<?php echo $docView === 'grid' ? ' is-active' : ''; ?>">
                             <span>🗂 Tampilan Slot per Modul</span>
                             <?php echo pa_sinova_info_tip('Kelola arsip layaknya folder: pilih Bidang, Modul, dan Tahun, lalu klik slot kosong untuk langsung unggah PDF atau tautan Drive.', 'Info Tampilan Slot'); ?>
                         </a>
@@ -5656,7 +5670,7 @@ function pa_sinova_render_admin_page(): void {
                 </div>
 
                 <div class="pa-doc-list-card">
-                <?php if ($docView === 'slots') :
+                <?php if ($docView === 'grid') :
                     $slotModCfg  = $uploadCatalog[$slotSlug] ?? (function_exists('pa_sinova_module_config') ? pa_sinova_module_config($slotSlug) : array());
                     $slotRows    = $wpdb->get_results($wpdb->prepare(
                         "SELECT * FROM `{$table}` WHERE page_slug = %s AND year = %d ORDER BY sub_group ASC, period_order ASC, id DESC",
@@ -5718,11 +5732,11 @@ function pa_sinova_render_admin_page(): void {
                     $mbKickerVal  = (string) ($slotModCfg['kicker'] ?? (defined('PA_SINOVA_DEFAULT_HERO_KICKER') ? PA_SINOVA_DEFAULT_HERO_KICKER : 'Keterbukaan Informasi Publik · Arsip Dokumen Resmi'));
                     $mbDefTitle   = (string) ($slotModCfg['default_title'] ?? $mbTitleVal);
                     $mbSlotUrl    = add_query_arg(array(
-                        'page'      => 'pa-sinova-starter',
-                        'tab'       => 'upload',
-                        'view'      => 'slots',
-                        'slot_slug' => $slotSlug,
-                        'slot_year' => $slotYear,
+                        'page'     => 'pa-sinova-starter',
+                        'tab'      => 'upload',
+                        'view'     => 'grid',
+                        'mod_slug' => $slotSlug,
+                        'mod_year' => $slotYear,
                     ), admin_url('admin.php'));
                     ?>
                     <details style="margin:0 0 12px;border:1px solid #d5e6dc;border-radius:10px;background:#f8fcfa;padding:9px 13px;">
@@ -5778,11 +5792,11 @@ function pa_sinova_render_admin_page(): void {
                             $catMods = array_keys($cGrp['modules']);
                             $firstCatMod = $catMods[0] ?? $slotSlug;
                             $catSlotUrl  = add_query_arg(array(
-                                'page'      => 'pa-sinova-starter',
-                                'tab'       => 'upload',
-                                'view'      => 'slots',
-                                'slot_slug' => ($slotCatKey === $cKey ? $slotSlug : $firstCatMod),
-                                'slot_year' => $slotYear,
+                                'page'     => 'pa-sinova-starter',
+                                'tab'      => 'upload',
+                                'view'     => 'grid',
+                                'mod_slug' => ($slotCatKey === $cKey ? $slotSlug : $firstCatMod),
+                                'mod_year' => $slotYear,
                             ), admin_url('admin.php'));
                         ?>
                             <a href="<?php echo esc_url($catSlotUrl); ?>" class="pa-doc-cat-pill<?php echo $slotCatKey === $cKey ? ' is-active' : ''; ?>">
@@ -5797,11 +5811,11 @@ function pa_sinova_render_admin_page(): void {
                         <div class="pa-doc-mod-chips" aria-label="Pilih Cepat Modul dalam Bidang Ini">
                             <?php foreach ($docCatMap[$slotCatKey]['modules'] as $cmSlug => $cmCfg) :
                                 $cmUrl = add_query_arg(array(
-                                    'page'      => 'pa-sinova-starter',
-                                    'tab'       => 'upload',
-                                    'view'      => 'slots',
-                                    'slot_slug' => $cmSlug,
-                                    'slot_year' => $slotYear,
+                                    'page'     => 'pa-sinova-starter',
+                                    'tab'      => 'upload',
+                                    'view'     => 'grid',
+                                    'mod_slug' => $cmSlug,
+                                    'mod_year' => $slotYear,
                                 ), admin_url('admin.php'));
                             ?>
                                 <a href="<?php echo esc_url($cmUrl); ?>" class="pa-doc-mod-chip<?php echo $slotSlug === $cmSlug ? ' is-active' : ''; ?>">
@@ -5814,8 +5828,8 @@ function pa_sinova_render_admin_page(): void {
                     <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="pa-slot-toolbar">
                         <input type="hidden" name="page" value="pa-sinova-starter">
                         <input type="hidden" name="tab" value="upload">
-                        <input type="hidden" name="view" value="slots">
-                        <select name="slot_slug" id="pa-slot-slug-select" aria-label="Pilih Modul Dokumen" onchange="this.form.submit();">
+                        <input type="hidden" name="view" value="grid">
+                        <select name="mod_slug" id="pa-slot-slug-select" aria-label="Pilih Modul Dokumen" onchange="this.form.submit();">
                             <?php foreach ($docCatMap as $cGrp) : ?>
                                 <optgroup label="<?php echo esc_attr($cGrp['label']); ?>">
                                     <?php foreach ($cGrp['modules'] as $slug => $m) : ?>
@@ -5827,18 +5841,18 @@ function pa_sinova_render_admin_page(): void {
                         <div class="pa-slot-years" aria-label="Pilih Tahun">
                             <?php foreach ($slotYears as $sy) :
                                 $yrUrl = add_query_arg(array(
-                                    'page'      => 'pa-sinova-starter',
-                                    'tab'       => 'upload',
-                                    'view'      => 'slots',
-                                    'slot_slug' => $slotSlug,
-                                    'slot_year' => $sy,
+                                    'page'     => 'pa-sinova-starter',
+                                    'tab'      => 'upload',
+                                    'view'     => 'grid',
+                                    'mod_slug' => $slotSlug,
+                                    'mod_year' => $sy,
                                 ), admin_url('admin.php'));
                             ?>
                                 <a href="<?php echo esc_url($yrUrl); ?>" class="pa-slot-yr-pill<?php echo (int) $slotYear === (int) $sy ? ' is-active' : ''; ?>"><?php echo esc_html((string) $sy); ?></a>
                             <?php endforeach; ?>
                         </div>
                         <div style="display:flex;gap:6px;align-items:center;">
-                            <input type="number" name="slot_year" min="2017" max="<?php echo esc_attr((string) $maxYear); ?>" value="<?php echo esc_attr((string) $slotYear); ?>" aria-label="Tahun lain" style="width:86px;min-height:32px;">
+                            <input type="number" name="mod_year" min="2017" max="<?php echo esc_attr((string) $maxYear); ?>" value="<?php echo esc_attr((string) $slotYear); ?>" aria-label="Tahun lain" style="width:86px;min-height:32px;">
                             <button type="submit" class="button">Buka</button>
                         </div>
                     </form>

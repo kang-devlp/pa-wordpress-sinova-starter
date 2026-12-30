@@ -272,7 +272,7 @@ function pa_sinova_module_default_catalog(): array {
         'mou' => array(
             'category'   => 'Layanan Publik, PPID & Kepatuhan',
             'title'      => 'Arsip Surat Perjanjian Pihak Ketiga (MoU & PKS)',
-            'subtitle'   => 'Slot Terjadwal Nota Kesepakatan & Perjanjian Kerja Sama s.d. 2027',
+            'subtitle'   => 'Arsip Terjadwal Nota Kesepakatan & Perjanjian Kerja Sama s.d. 2027',
             'sub_groups' => array('MOU PEMDA & INSTANSI', 'PKS POSBAKUM & MEDIASI', 'PKS LAYANAN & LAINNYA'),
             'periods'    => 'months',
             'start'      => 2021,
@@ -1228,13 +1228,13 @@ function pa_sinova_build_preview_url(string $url, bool $isPdf = false): string {
         return in_array($info['kind'], array('gdrive', 'gdocs', 'pdf', 'image'), true) ? (string) $info['preview_url'] : '';
     }
     $clean = trim($url);
-    if ($clean === '' || preg_match('#drive\.google\.com/(?:drive/)?folders/#i', $clean)) {
+    if ($clean === '' || preg_match('#drive\.google\.com/(?:drive/(?:u/\d+/)?)?folders/#i', $clean)) {
         return '';
     }
-    if (preg_match('#drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^\#]*&)?id=)([A-Za-z0-9_-]+)#i', $clean, $dm)) {
+    if (preg_match('#drive\.google\.com/(?:file/(?:u/\d+/)?d/|(?:u/\d+/)?open\?id=|(?:u/\d+/)?uc\?(?:[^\#]*&)?id=)([A-Za-z0-9_-]+)#i', $clean, $dm)) {
         return 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
     }
-    if (preg_match('#docs\.google\.com/(document|spreadsheets|presentation)/d/([A-Za-z0-9_-]+)#i', $clean, $gm)) {
+    if (preg_match('#docs\.google\.com/(?:u/\d+/)?(document|spreadsheets|presentation)/d/([A-Za-z0-9_-]+)#i', $clean, $gm)) {
         return 'https://docs.google.com/' . strtolower($gm[1]) . '/d/' . $gm[2] . '/preview';
     }
     if ($isPdf || preg_match('/\.pdf(?:$|\?|\#)/i', $clean)) {
@@ -2954,7 +2954,7 @@ function pa_sinova_complementary_dashboard_modules(?array $docStats = null): arr
             'total_docs'    => $total,
             'cur_year_docs' => $curCount,
             'public_url'    => function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url((string) $slug) : home_url('/' . $slug . '/'),
-            'manage_url'    => admin_url('admin.php?page=pa-sinova-starter&tab=upload&view=slots&slot_slug=' . rawurlencode((string) $slug)),
+            'manage_url'    => admin_url('admin.php?page=pa-sinova-starter&tab=upload&view=grid&mod_slug=' . rawurlencode((string) $slug)),
         );
     }
 

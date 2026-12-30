@@ -136,6 +136,9 @@ if (!function_exists('pa_sv_store_quarterly_doc')) {
         $sub    = 'LAPORAN SURVEI GABUNGAN (SKM, SPAK & SPKP)';
         $per    = 'TW' . $q;
         $docUrl = $extUrl;
+        if ($docUrl !== '' && function_exists('pa_sinova_normalize_external_doc_url')) {
+            $docUrl = pa_sinova_normalize_external_doc_url($docUrl);
+        }
         $srcTyp = 'external';
         $fileKb = null;
 
@@ -582,7 +585,7 @@ if (!function_exists('pa_sv_render_tab')) {
         <div class="pa-sv-card" style="margin-top:18px;">
             <h2>
                 <span>Riwayat Nilai Survei per Triwulan (<?php echo count($hist); ?>)</span>
-                <a href="<?php echo esc_url(admin_url('admin.php?page=pa-sinova-starter&tab=upload&view=slots&slot_slug=survei-pelayanan')); ?>" class="button button-secondary button-small">📂 Kelola Arsip PDF Survei →</a>
+                <a href="<?php echo esc_url(admin_url('admin.php?page=pa-sinova-starter&tab=upload&view=grid&mod_slug=survei-pelayanan')); ?>" class="button button-secondary button-small">📂 Kelola Arsip PDF Survei →</a>
             </h2>
             <?php if (empty($hist)) : ?>
                 <p style="margin:0;color:#64748b;font-size:13px;">Belum ada riwayat tersimpan. Isi formulir di atas untuk menyimpan triwulan pertama.</p>

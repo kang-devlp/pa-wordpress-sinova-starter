@@ -406,7 +406,7 @@ if (!function_exists('pa_kd_builder_compile_block')) {
                 $embedUrl = function_exists('pa_sinova_build_preview_url')
                     ? (pa_sinova_build_preview_url($rawUrl, false) ?: $rawUrl)
                     : $rawUrl;
-                if ($embedUrl === $rawUrl && preg_match('#drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^\#]*&)?id=)([A-Za-z0-9_-]+)#i', $rawUrl, $m)) {
+                if ($embedUrl === $rawUrl && preg_match('#drive\.google\.com/(?:file/(?:u/\d+/)?d/|(?:u/\d+/)?open\?id=|(?:u/\d+/)?uc\?(?:[^\#]*&)?id=)([A-Za-z0-9_-]+)#i', $rawUrl, $m)) {
                     $embedUrl = 'https://drive.google.com/file/d/' . $m[1] . '/preview';
                 }
                 if ($embedUrl !== '') {

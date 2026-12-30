@@ -907,4 +907,96 @@ final class CanopusV334FeaturesTest extends PA_Sinova_TestCase {
             $GLOBALS['wpdb']                    = $prevWpdb;
         }
     }
+
+    public function testV337WafSafeUploadParamsErrorSubrequestGuardAndGdriveMultiAccountUrls(): void {
+        if (!function_exists('pa_home_page_cache_is_early_eligible')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-home-page-cache.php';
+        }
+
+        // 1. Outgoing query params and form field names in wordpress-mu-plugins must never emit WAF-triggering 'slot' params
+        $phpFiles = array_merge(
+            glob(PA_SINOVA_ROOT . '/wordpress-mu-plugins/*.php') ?: array(),
+            glob(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/*.php') ?: array()
+        );
+        foreach ($phpFiles as $pf) {
+            $src = (string) file_get_contents($pf);
+            $rel = str_replace(PA_SINOVA_ROOT . '/', '', $pf);
+            $filtered = str_replace(
+                array(
+                    "unset(\$_GET['slot_slug']);",
+                    "isset(\$_GET['slot_slug']) ? sanitize_key((string) \$_GET['slot_slug'])",
+                    "isset(\$_GET['slot_year']) ? (int) \$_GET['slot_year']",
+                ),
+                '',
+                $src
+            );
+            $this->assertStringNotContainsString('view=slots', $filtered, "Found view=slots in {$rel}");
+            $this->assertStringNotContainsString("'slot_slug'", $filtered, "Found outgoing slot_slug in {$rel}");
+            $this->assertStringNotContainsString("'slot_year'", $filtered, "Found outgoing slot_year in {$rel}");
+            $this->assertStringNotContainsString('name="slot_', $filtered, "Found form input name=\"slot_* in {$rel}");
+            $this->assertStringNotContainsString('slot_slug=', $filtered, "Found slot_slug= URL in {$rel}");
+            $this->assertStringNotContainsString('slot_year=', $filtered, "Found slot_year= URL in {$rel}");
+        }
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $this->assertStringContainsString("'view'     => 'grid'", $admSrc);
+        $this->assertStringContainsString('name="mod_slug"', $admSrc);
+        $this->assertStringContainsString('name="mod_year"', $admSrc);
+
+        // 2. Google Drive / Docs multi-account /u/N/ URL normalization and smart iframe preview conversion
+        $u2File = 'https://drive.google.com/file/u/2/d/1oI4AHZzIDVKEqyvkX-yaCUiQIryRMrvj/view';
+        $canon  = 'https://drive.google.com/file/d/1oI4AHZzIDVKEqyvkX-yaCUiQIryRMrvj/view';
+        $this->assertSame($canon, pa_sinova_normalize_external_doc_url($u2File));
+        $this->assertSame(
+            'https://drive.google.com/drive/folders/1AbCdEfGhIj',
+            pa_sinova_normalize_external_doc_url('http://drive.google.com/drive/u/3/folders/1AbCdEfGhIj')
+        );
+        $this->assertSame(
+            'https://docs.google.com/document/d/1DocId12345/edit',
+            pa_sinova_normalize_external_doc_url('https://docs.google.com/u/1/document/d/1DocId12345/edit')
+        );
+        $info = pa_sinova_resolve_doc_preview_info($u2File, false);
+        $this->assertSame('gdrive', $info['kind']);
+        $this->assertSame($canon, $info['open_url']);
+        $this->assertSame('https://drive.google.com/file/d/1oI4AHZzIDVKEqyvkX-yaCUiQIryRMrvj/preview', $info['preview_url']);
+
+        $prevCheck = pa_sinova_render_smart_iframe($u2File, 'Laporan Tahunan 2025', 480);
+        $this->assertStringContainsString('https://drive.google.com/file/d/1oI4AHZzIDVKEqyvkX-yaCUiQIryRMrvj/preview', $prevCheck);
+        $docFrame = pa_sinova_render_smart_iframe('https://docs.google.com/u/2/document/d/1DocId12345/edit', 'Dokumen Uji', 480);
+        $this->assertStringContainsString('https://docs.google.com/document/d/1DocId12345/preview', $docFrame);
+
+        // 3. ErrorDocument 403/404 subrequest guard in pa-home-page-cache.php
+        $prevServer = $_SERVER;
+        try {
+            $_SERVER['REQUEST_METHOD'] = 'GET';
+            $_SERVER['REQUEST_URI']    = '/laporan-tahunan/';
+            $_SERVER['QUERY_STRING']   = '';
+            $_SERVER['HTTP_HOST']      = (string) parse_url(home_url('/'), PHP_URL_HOST);
+            $_SERVER['HTTPS']          = (parse_url(home_url('/'), PHP_URL_SCHEME) === 'https') ? 'on' : 'off';
+            $_COOKIE                   = array();
+
+            unset($_SERVER['REDIRECT_STATUS'], $_SERVER['REDIRECT_REDIRECT_STATUS']);
+            $this->assertFalse(pa_home_page_cache_is_error_subrequest());
+
+            $_SERVER['REDIRECT_STATUS'] = '403';
+            $this->assertTrue(pa_home_page_cache_is_error_subrequest());
+
+            $_SERVER['REDIRECT_STATUS'] = '404';
+            $this->assertTrue(pa_home_page_cache_is_error_subrequest());
+
+            unset($_SERVER['REDIRECT_STATUS']);
+            $_SERVER['REDIRECT_REDIRECT_STATUS'] = '403';
+            $this->assertTrue(pa_home_page_cache_is_error_subrequest());
+
+            unset($_SERVER['REDIRECT_REDIRECT_STATUS']);
+            $_SERVER['REDIRECT_STATUS'] = '200';
+            $this->assertFalse(pa_home_page_cache_is_error_subrequest());
+
+            $cacheSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-home-page-cache.php');
+            $this->assertStringContainsString('if (pa_home_page_cache_is_error_subrequest()) {', $cacheSrc);
+            $this->assertStringContainsString('status_header(200);', $cacheSrc);
+            $this->assertStringContainsString('!pa_home_page_cache_is_error_subrequest()', $cacheSrc);
+        } finally {
+            $_SERVER = $prevServer;
+        }
+    }
 }

@@ -1067,10 +1067,10 @@ function pa_portal_build_ghaib_modal_payload(array $gr, array $meta = array()): 
         $prevUrlFallback = '';
         $kindFallback    = $docUrl !== '' ? 'external' : 'none';
         $srcFallback     = $docUrl !== '' ? 'Tautan Resmi' : '';
-        if ($docUrl !== '' && preg_match('#drive\.google\.com/(?:drive/)?folders/#i', $docUrl)) {
+        if ($docUrl !== '' && preg_match('#drive\.google\.com/(?:drive/(?:u/\d+/)?)?folders/#i', $docUrl)) {
             $kindFallback = 'folder';
             $srcFallback  = 'Folder Google Drive';
-        } elseif ($docUrl !== '' && preg_match('#drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^\#]*&)?id=)([A-Za-z0-9_-]{5,})#i', $docUrl, $dm)) {
+        } elseif ($docUrl !== '' && preg_match('#drive\.google\.com/(?:file/(?:u/\d+/)?d/|(?:u/\d+/)?open\?id=|(?:u/\d+/)?uc\?(?:[^\#]*&)?id=)([A-Za-z0-9_-]{5,})#i', $docUrl, $dm)) {
             $kindFallback    = 'gdrive';
             $prevUrlFallback = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
             $srcFallback     = 'Google Drive';
@@ -12186,7 +12186,7 @@ function pa_portal_get_synced_ics_events(bool $forceRefresh = false): array {
         'redirection'         => 3,
         'limit_response_size' => 1048576,
         'sslverify'           => true,
-        'user-agent'          => 'PA-SINOVA-CalendarSync/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.6'),
+        'user-agent'          => 'PA-SINOVA-CalendarSync/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.7'),
     ));
     $nowLbl = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : wp_date('d M Y H:i');
     if (is_wp_error($resp)) {
