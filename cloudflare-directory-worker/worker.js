@@ -1,11 +1,11 @@
 /**
  * PA SINOVA Community Directory Worker (Opt-In Sukarela)
  *
- * Sumber terbuka & transparan — hanya mencatat 4 metadata publik situs yang
+ * Sumber terbuka & transparan — hanya mencatat metadata publik situs yang
  * secara eksplisit memilih "Setuju & Daftarkan" di WP Admin (default OFF):
  *   1. Nama Satker (satker_name)
  *   2. Domain situs (domain)
- *   3. Versi & build PA SINOVA (version, build, runtime_mode)
+ *   3. Versi, build & paket tampilan PA SINOVA (version, build, runtime_mode, theme_preset, navbar_style)
  *   4. Versi PHP & WordPress (php_version, wp_version)
  *
  * TIDAK menyimpan alamat IP, kredensial, isi database perkara, maupun akses balik.
@@ -21,6 +21,55 @@ const STAGING_SUBDOMAIN_PREFIXES = new Set([
   "test", "web", "website", "portal", "wp", "wd", "abw", "blog",
   "latihan", "nova", "sinova", "lama", "old", "simulasi", "trial",
 ]);
+
+const VALID_THEME_PRESETS = new Set([
+  "altair", "baham", "canopus", "elnath", "fomalhaut", "sirius", "custom", "adoption",
+]);
+
+const THEME_LABELS = {
+  altair: "Opsi A · Altair",
+  baham: "Opsi B · Baham",
+  canopus: "Opsi C · Canopus",
+  elnath: "Opsi E · Elnath",
+  fomalhaut: "Opsi F · Fomalhaut",
+  sirius: "Sirius ★ Spesial",
+  custom: "Custom Satker",
+  adoption: "Mode Adopsi",
+};
+
+function normalizeThemePreset(raw) {
+  const k = String(raw ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  if (k === "deneb") return "sirius";
+  if (k === "vega") return "elnath";
+  return VALID_THEME_PRESETS.has(k) ? k : "";
+}
+
+function getThemeLabel(presetKey) {
+  const norm = normalizeThemePreset(presetKey);
+  return norm ? (THEME_LABELS[norm] || norm) : "Belum Terdeteksi";
+}
+
+function detectThemeFromHtml(html, isSinova) {
+  const src = String(html || "");
+  if (!src) return "";
+  const bodyMatch = src.match(/<body\b[^>]*class\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/i);
+  const bodyCls = bodyMatch ? String(bodyMatch[1] || bodyMatch[2] || "") : "";
+  if (!bodyCls) return "";
+
+  const mPreset = bodyCls.match(/\bpa-preset-(altair|baham|canopus|elnath|fomalhaut|sirius|custom|deneb|vega)\b/i);
+  if (mPreset) {
+    const p = normalizeThemePreset(mPreset[1]);
+    if (p) return p;
+  }
+  if (/\bpa-nav-style-inline_bar\b/i.test(bodyCls)) return "elnath";
+  if (/\bpa-nav-style-clean_flat\b/i.test(bodyCls)) return "sirius";
+  if (/\bpa-nav-style-ma_centered\b/i.test(bodyCls)) return "canopus";
+  if (/\bpa-custom-colors\b/i.test(bodyCls)) return "custom";
+  if (/\bpa-nav-style-classic\b/i.test(bodyCls) && /\bpa-scroll-fx-reveal\b/i.test(bodyCls)) return "altair";
+  if (/\bpa-nav-style-classic\b/i.test(bodyCls)) return "baham";
+  if (isSinova && !/\bpa-sinova-portal\b/i.test(bodyCls)) return "adoption";
+  return "";
+}
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -205,6 +254,8 @@ async function fetchAllSites(env, includeSiteId = false) {
           php_version: String(rec.php_version || "-"),
           wp_version: String(rec.wp_version || "-"),
           runtime_mode: String(rec.runtime_mode || "plugin"),
+          theme_preset: normalizeThemePreset(rec.theme_preset),
+          navbar_style: cleanText(rec.navbar_style, 24),
           first_seen: String(rec.first_seen || ""),
           last_seen: String(rec.last_seen || ""),
           ping_count: Number(rec.ping_count || 1),
@@ -255,6 +306,8 @@ function buildMetaRecord(fullRec) {
     php_version: String(fullRec.php_version || "-"),
     wp_version: String(fullRec.wp_version || "-"),
     runtime_mode: fullRec.runtime_mode === "mu-plugin" ? "mu-plugin" : "plugin",
+    theme_preset: normalizeThemePreset(fullRec.theme_preset),
+    navbar_style: cleanText(fullRec.navbar_style, 24),
     first_seen: String(fullRec.first_seen || ""),
     last_seen: String(fullRec.last_seen || ""),
     ping_count: Number(fullRec.ping_count || 1),
@@ -301,6 +354,8 @@ function mergeSiteRecords(targetRec, sourceRec, newDomain, migratedFrom) {
     php_version: String(newer?.php_version || "-"),
     wp_version: String(newer?.wp_version || "-"),
     runtime_mode: newer?.runtime_mode === "mu-plugin" ? "mu-plugin" : "plugin",
+    theme_preset: normalizeThemePreset(newer?.theme_preset) || normalizeThemePreset(targetRec?.theme_preset) || normalizeThemePreset(sourceRec?.theme_preset),
+    navbar_style: cleanText(newer?.navbar_style || targetRec?.navbar_style || sourceRec?.navbar_style, 24),
     first_seen: firstSeen,
     last_seen: sSeen > tSeen ? sSeen : tSeen,
     ping_count: Math.max(1, combinedCount),
@@ -397,15 +452,21 @@ async function probeSinovaDomain(domain) {
       /simtepa\.mahkamahagung\.go\.id|putusan3\.mahkamahagung\.go\.id/i.test(csp)
     );
     let isSinova = headerHit;
-    if (!isSinova && res.ok) {
-      const snippet = await readPartialBodyText(res, 24576);
-      isSinova = /pa-sinova|pa-starter|pa-shell-nav|pa-a11y|wp-content\/plugins\/pa-sinova-starter/i.test(snippet);
+    let detectedPreset = "";
+    if (res.ok) {
+      const snippet = await readPartialBodyText(res, 196608);
+      if (!isSinova) {
+        isSinova = /pa-sinova|pa-starter|pa-shell-nav|pa-a11y|wp-content\/plugins\/pa-sinova-starter/i.test(snippet);
+      }
+      if (isSinova) {
+        detectedPreset = detectThemeFromHtml(snippet, isSinova);
+      }
     } else if (res.body) {
       await res.body.cancel().catch(() => {});
     }
-    return { reachable: res.ok, status: res.status, finalDomain, isSinova };
+    return { reachable: res.ok, status: res.status, finalDomain, isSinova, detectedPreset };
   } catch {
-    return { reachable: false, status: 0, finalDomain: domain, isSinova: false };
+    return { reachable: false, status: 0, finalDomain: domain, isSinova: false, detectedPreset: "" };
   } finally {
     clearTimeout(timer);
   }
@@ -414,11 +475,14 @@ async function probeSinovaDomain(domain) {
 function summarizeSites(sites) {
   const byVersion = {};
   const byPhp = {};
+  const byTheme = {};
   for (const s of sites) {
     const verKey = s.build ? `${s.version} (${s.build})` : s.version;
     byVersion[verKey] = (byVersion[verKey] || 0) + 1;
     const phpKey = s.php_version || "-";
     byPhp[phpKey] = (byPhp[phpKey] || 0) + 1;
+    const thKey = getThemeLabel(s.theme_preset);
+    byTheme[thKey] = (byTheme[thKey] || 0) + 1;
   }
   const sortEntries = (obj) =>
     Object.entries(obj).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -428,6 +492,7 @@ function summarizeSites(sites) {
     target_milestone: 5,
     target_reached: sites.length > 5,
     by_version: Object.fromEntries(sortEntries(byVersion)),
+    by_theme: Object.fromEntries(sortEntries(byTheme)),
     by_php: Object.fromEntries(sortEntries(byPhp)),
   };
 }
@@ -495,6 +560,7 @@ function renderDashboardHtml(sites, summary, flashInfo = null) {
   const pct = Math.min(100, Math.round((total / 6) * 100));
   const targetHit = total > 5;
   const topVer = Object.entries(summary.by_version)[0]?.[0] || "-";
+  const topTheme = Object.entries(summary.by_theme || {})[0]?.[0] || "-";
   const topPhp = Object.entries(summary.by_php)[0]?.[0] || "-";
 
   let flashHtml = "";
@@ -534,10 +600,19 @@ function renderDashboardHtml(sites, summary, flashInfo = null) {
     return '<span class="st-pill is-off" title="Tidak dapat dijangkau saat pengecekan">Offline</span>';
   };
 
+  const renderThemePill = (s) => {
+    const norm = normalizeThemePreset(s.theme_preset);
+    const cls = norm || "unknown";
+    const lbl = getThemeLabel(norm);
+    return `<span class="th-pill is-${escapeHtml(cls)}">${escapeHtml(lbl)}</span>`;
+  };
+
   const rowsHtml = sites.length
     ? sites
         .map(
-          (s, idx) => `<tr data-search="${escapeHtml((s.satker_name + " " + s.domain + " " + s.migrated_from + " " + s.version + " " + s.php_version).toLowerCase())}">
+          (s, idx) => {
+            const thLbl = getThemeLabel(s.theme_preset);
+            return `<tr data-search="${escapeHtml((s.satker_name + " " + s.domain + " " + s.migrated_from + " " + s.version + " " + s.php_version + " " + s.theme_preset + " " + thLbl).toLowerCase())}">
             <td>${idx + 1}</td>
             <td><strong>${escapeHtml(s.satker_name)}</strong></td>
             <td>
@@ -546,6 +621,7 @@ function renderDashboardHtml(sites, summary, flashInfo = null) {
               ${s.migrated_from ? `<div class="muted" style="margin-top:2px;">ex: ${escapeHtml(s.migrated_from)}</div>` : ""}
             </td>
             <td><span class="ver-pill">v${escapeHtml(s.version)}</span>${s.build ? ` <small class="muted">${escapeHtml(s.build)}</small>` : ""}</td>
+            <td>${renderThemePill(s)}</td>
             <td><code>${escapeHtml(s.runtime_mode)}</code></td>
             <td>PHP ${escapeHtml(s.php_version)} · WP ${escapeHtml(s.wp_version)}</td>
             <td>${escapeHtml(formatWib(s.first_seen))}</td>
@@ -557,10 +633,11 @@ function renderDashboardHtml(sites, summary, flashInfo = null) {
                 <button type="submit" class="btn-del" title="Hapus entri">✕</button>
               </form>
             </td>
-          </tr>`
+          </tr>`;
+          }
         )
         .join("")
-    : '<tr><td colspan="9" style="text-align:center;padding:28px;color:#64748b;">Belum ada satker yang menekan <strong>Setuju &amp; Daftarkan</strong> pada banner Direktori Komunitas PA SINOVA.</td></tr>';
+    : '<tr><td colspan="10" style="text-align:center;padding:28px;color:#64748b;">Belum ada satker yang menekan <strong>Setuju &amp; Daftarkan</strong> pada banner Direktori Komunitas PA SINOVA.</td></tr>';
 
   return `<!DOCTYPE html>
 <html lang="id">
@@ -599,6 +676,18 @@ function renderDashboardHtml(sites, summary, flashInfo = null) {
   .bar-track{height:8px;border-radius:999px;background:#e2e8f0;overflow:hidden}
   .bar-fill{height:100%;border-radius:999px;background:#056e4f}
   .bar-fill.gold{background:#C9A227}
+  .bar-fill.teal{background:#0d9488}
+  .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin-bottom:16px}
+  .th-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;border:1px solid #cbd5e1;background:#f1f5f9;color:#334155}
+  .th-pill.is-altair{background:#f1f5f9;color:#334155;border-color:#cbd5e1}
+  .th-pill.is-baham{background:#e0f2fe;color:#075985;border-color:#bae6fd}
+  .th-pill.is-canopus{background:#fef3c7;color:#92400e;border-color:#fcd34d}
+  .th-pill.is-elnath{background:#ffedd5;color:#9a3412;border-color:#fdba74}
+  .th-pill.is-fomalhaut{background:#fef9c3;color:#854d0e;border-color:#fde047}
+  .th-pill.is-sirius{background:#d1fae5;color:#065f46;border-color:#6ee7b7}
+  .th-pill.is-custom{background:#ede9fe;color:#5b21b6;border-color:#ddd6fe}
+  .th-pill.is-adoption{background:#f1f5f9;color:#475569;border-color:#cbd5e1}
+  .th-pill.is-unknown{background:#f8fafc;color:#64748b;border-color:#e2e8f0}
   .tbl-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
   .search{padding:8px 12px;border:1.5px solid #cbd5e1;border-radius:9px;font-size:13px;min-width:240px}
   .tbl-wrap{overflow-x:auto}
@@ -649,23 +738,25 @@ function renderDashboardHtml(sites, summary, flashInfo = null) {
     <section class="kpis">
       <div class="kpi"><small>Total Satker Terdaftar</small><strong>${total}</strong></div>
       <div class="kpi"><small>Versi Paling Banyak</small><strong style="font-size:20px">${escapeHtml(topVer)}</strong></div>
+      <div class="kpi"><small>Tema Dominan</small><strong style="font-size:18px">${escapeHtml(topTheme)}</strong></div>
       <div class="kpi"><small>Versi PHP Dominan</small><strong style="font-size:20px">${topPhp === "-" ? "-" : `PHP ${escapeHtml(topPhp)}`}</strong></div>
       <div class="kpi"><small>Retensi Data Aktif</small><strong style="font-size:20px">180 Hari</strong></div>
     </section>
 
-    <section class="grid2">
+    <section class="grid3">
       <div class="panel"><h2>📦 Sebaran Versi PA SINOVA</h2>${renderBars(summary.by_version, "")}</div>
+      <div class="panel"><h2>🎨 Sebaran Paket Tampilan</h2>${renderBars(summary.by_theme || {}, "teal")}</div>
       <div class="panel"><h2>🐘 Sebaran Versi PHP Server</h2>${renderBars(summary.by_php, "gold")}</div>
     </section>
 
     <section class="panel">
       <div class="tbl-head">
         <h2 style="margin:0;">📋 Daftar Satker Pengadilan Agama (${total})</h2>
-        <input type="search" id="pa-filter" class="search" placeholder="Cari nama PA, domain, atau versi...">
+        <input type="search" id="pa-filter" class="search" placeholder="Cari nama PA, domain, tema, atau versi...">
       </div>
       <div class="tbl-wrap">
         <table>
-          <thead><tr><th>#</th><th>Nama Satker</th><th>Domain</th><th>Versi &amp; Build</th><th>Mode</th><th>Lingkungan</th><th>Pertama Daftar</th><th>Aktif Terakhir</th><th>Aksi</th></tr></thead>
+          <thead><tr><th>#</th><th>Nama Satker</th><th>Domain</th><th>Versi &amp; Build</th><th>Paket Tampilan</th><th>Mode</th><th>Lingkungan</th><th>Pertama Daftar</th><th>Aktif Terakhir</th><th>Aksi</th></tr></thead>
           <tbody id="pa-rows">${rowsHtml}</tbody>
         </table>
       </div>
@@ -719,7 +810,7 @@ export default {
           ok: true,
           service: "pa-sinova-directory",
           policy: "strict-opt-in-only (default OFF in WP plugin)",
-          stored_fields: ["satker_name", "domain", "version", "build", "php_version", "wp_version", "runtime_mode", "first_seen", "last_seen"],
+          stored_fields: ["satker_name", "domain", "version", "build", "php_version", "wp_version", "runtime_mode", "theme_preset", "navbar_style", "first_seen", "last_seen"],
           excluded_data: ["ip_address", "passwords", "database_content", "user_accounts", "remote_access"],
           retention_days: 180,
           source: REPO_URL,
@@ -772,6 +863,8 @@ export default {
           }
         }
 
+        const incomingTheme = normalizeThemePreset(body.theme_preset);
+        const existingTheme = existing ? normalizeThemePreset(existing.theme_preset) : "";
         const fullRecord = {
           domain,
           satker_name: cleanText(body.satker_name, 120) || domain,
@@ -780,6 +873,8 @@ export default {
           php_version: cleanText(body.php_version, 16) || "-",
           wp_version: cleanText(body.wp_version, 16) || "-",
           runtime_mode: runtimeMode,
+          theme_preset: incomingTheme || existingTheme,
+          navbar_style: cleanText(body.navbar_style, 24) || (existing ? cleanText(existing.navbar_style, 24) : ""),
           first_seen: mergedFirstSeen,
           last_seen: nowIso,
           ping_count: mergedPingCount + 1,
@@ -994,6 +1089,7 @@ export default {
                   ? mergeSiteRecords(existingTarget, liveRec, targetDom, curDomain)
                   : { ...liveRec, domain: targetDom, migrated_from: curDomain };
                 updated.live_status = "active";
+                if (probe.detectedPreset) updated.theme_preset = probe.detectedPreset;
                 updated.last_checked = nowIso;
                 await saveSiteRecord(env, targetDom, updated, sidHash);
                 await env.SINOVA_KV.delete(`site:${curDomain}`);
@@ -1016,6 +1112,7 @@ export default {
                       ? mergeSiteRecords(existingTarget, liveRec, targetDom, curDomain)
                       : { ...liveRec, domain: targetDom, migrated_from: curDomain };
                     updated.live_status = "active";
+                    if (pProbe.detectedPreset) updated.theme_preset = pProbe.detectedPreset;
                     updated.last_checked = nowIso;
                     await saveSiteRecord(env, targetDom, updated, sidHash);
                     await env.SINOVA_KV.delete(`site:${curDomain}`);
@@ -1031,6 +1128,7 @@ export default {
 
               if (probe.reachable && probe.isSinova) {
                 liveRec.live_status = "active";
+                if (probe.detectedPreset) liveRec.theme_preset = probe.detectedPreset;
                 active++;
               } else if (probe.reachable && !probe.isSinova) {
                 liveRec.live_status = "non_sinova";

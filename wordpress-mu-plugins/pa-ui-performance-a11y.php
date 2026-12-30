@@ -509,6 +509,12 @@ add_filter('body_class', static function ($classes) {
     $classes[] = 'pa-logo-style-' . $logoStyle;
     $classes[] = 'pa-scroll-fx-' . $scrollFx;
     $classes[] = 'pa-nav-style-' . $navStyle;
+    $presetKey = function_exists('pa_sinova_normalize_theme_preset_key')
+        ? pa_sinova_normalize_theme_preset_key((string) ($cfg['active_theme_preset'] ?? 'custom'))
+        : sanitize_key((string) ($cfg['active_theme_preset'] ?? 'custom'));
+    if ($presetKey !== '') {
+        $classes[] = 'pa-preset-' . $presetKey;
+    }
     if ((string) ($cfg['custom_color_mode'] ?? '0') === '1') {
         $classes[] = 'pa-custom-colors';
     }
@@ -1511,6 +1517,61 @@ function pa_sinova_render_services_clean_civic(array $svcItems, string $title, s
     return (string) ob_get_clean();
 }
 
+function pa_sinova_render_twotone_title(string $title): string {
+    $clean = trim($title);
+    if ($clean === '') {
+        return '';
+    }
+    $words = preg_split('/\s+/u', $clean);
+    if (!is_array($words) || count($words) < 3) {
+        return esc_html($clean);
+    }
+    $splitIdx = (int) ceil(count($words) * 0.52);
+    $head     = implode(' ', array_slice($words, 0, $splitIdx));
+    $tail     = implode(' ', array_slice($words, $splitIdx));
+    return esc_html($head) . ' <span class="pa-hp-gold">' . esc_html($tail) . '</span>';
+}
+
+function pa_sinova_render_services_floating_dock(array $svcItems, string $title, string $svcSub, callable $u): string {
+    $dockItems = array_values(array_filter(array_slice($svcItems, 0, 8), 'is_array'));
+    $dockCount = count($dockItems);
+    ob_start();
+    ?>
+    <section class="pa-section-block pa-svc-floating-dock" aria-label="<?php echo esc_attr($title ?: 'Layanan Utama'); ?>">
+        <div class="pa-sfd-grid" data-svc-count="<?php echo (int) $dockCount; ?>">
+            <?php foreach ($dockItems as $it) :
+                $itUrlRaw = trim((string) ($it['url'] ?? ''));
+                $itSlug   = sanitize_key((string) ($it['slug'] ?? ''));
+                $itHref   = ($itUrlRaw !== '' && $itUrlRaw !== '#') ? $itUrlRaw : ($itSlug !== '' ? (string) $u($itSlug) : '#');
+                $itTitle  = trim((string) ($it['title'] ?? 'Layanan'));
+                $itTip    = trim((string) ($it['tip'] ?? '')) ?: trim((string) ($it['badge'] ?? 'Akses layanan'));
+                $itImg    = esc_url_raw(trim((string) ($it['image_url'] ?? '')), array('http', 'https'));
+                $itIcoKey = sanitize_key((string) ($it['icon_key'] ?? 'checklist_doc'));
+                $itBlank  = !empty($it['new_tab']);
+            ?>
+                <a class="pa-sfd-card" href="<?php echo esc_url($itHref); ?>"<?php echo $itBlank ? ' target="_blank" rel="noopener noreferrer"' : ''; ?>>
+                    <span class="pa-sfd-top">
+                        <span class="pa-sfd-icon" aria-hidden="true">
+                            <?php if ($itImg !== '') : ?>
+                                <img src="<?php echo esc_url($itImg); ?>" alt="" loading="lazy" decoding="async">
+                            <?php else : ?>
+                                <?php echo pa_sinova_clean_civic_icon($itIcoKey); ?>
+                            <?php endif; ?>
+                        </span>
+                        <span class="pa-sfd-arrow" aria-hidden="true">&#8599;</span>
+                    </span>
+                    <span class="pa-sfd-text">
+                        <strong><?php echo esc_html($itTitle); ?></strong>
+                        <small><?php echo esc_html($itTip); ?></small>
+                    </span>
+                </a>
+            <?php endforeach; ?>
+        </div>
+    </section>
+    <?php
+    return (string) ob_get_clean();
+}
+
 function pa_sinova_registry_svg_icon(string $key): string {
     $svgs = array(
         'courthouse' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10h18"/><path d="M4 10L12 4l8 6"/><path d="M6 10v8M10 10v8M14 10v8M18 10v8"/><path d="M4 21h16"/><path d="M3 18h18"/></svg>',
@@ -1803,8 +1864,9 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
     $bCfgH   = isset($blk['config']) && is_array($blk['config']) ? $blk['config'] : array();
     $hAuto   = isset($bCfgH['autoplay_sec']) ? max(0, min(15, (int) $bCfgH['autoplay_sec'])) : 5;
 
-    if ($heroLayout === 'editorial_slider') {
-        $edSlides = array();
+    if ($heroLayout === 'editorial_slider' || $heroLayout === 'panorama_dock') {
+        $isPanorama = ($heroLayout === 'panorama_dock');
+        $edSlides   = array();
         $resolveSlideLink = static function (string $raw): string {
             $clean = function_exists('pa_sinova_sanitize_hero_slide_link')
                 ? pa_sinova_sanitize_hero_slide_link($raw)
@@ -1882,7 +1944,67 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
             }
         }
         ob_start();
+        if ($isPanorama) :
+            $firstKick = (string) ($edSlides[0]['kicker'] ?? ('WEBSITE RESMI ' . strtoupper($satker)));
         ?>
+        <section class="pa-hero-editorial pa-hero-panorama" data-pa-hero-slider data-pa-panorama="1" data-autoplay="<?php echo (int) $hAuto; ?>" aria-label="Informasi utama portal">
+            <div class="pa-hp-hud">
+                <div class="pa-hp-hud-l">
+                    <span class="pa-hp-live-dot" aria-hidden="true"></span>
+                    <span class="pa-hp-hud-kicker" data-pa-hp-kicker><?php echo esc_html($firstKick); ?></span>
+                </div>
+                <div class="pa-hp-prog" aria-hidden="true">
+                    <span class="pa-hp-prog-fill" style="--pa-hp-dur:<?php echo max(3, (int) ($hAuto ?: 6)); ?>s;"></span>
+                </div>
+                <span class="pa-hp-hud-court"><?php echo esc_html($satker); ?></span>
+            </div>
+            <svg class="pa-hp-waves" viewBox="0 0 1440 520" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                <path d="M-40,390 C280,290 560,470 920,340 C1180,250 1340,320 1490,280" fill="none" stroke="rgba(212,175,55,0.28)" stroke-width="1.35"/>
+                <path d="M-40,435 C300,345 640,510 980,390 C1210,310 1360,365 1490,335" fill="none" stroke="rgba(167,243,208,0.18)" stroke-width="1.15"/>
+                <path d="M-40,120 C340,210 680,40 1060,150 C1250,205 1370,130 1490,165" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.1"/>
+            </svg>
+            <div class="pa-he-slides">
+                <?php foreach ($edSlides as $cIdx => $cs) :
+                    $tagC  = ($cIdx === 0) ? 'h1' : 'h2';
+                    $cImg  = trim((string) ($cs['image_url'] ?? ''));
+                    $cLink = trim((string) ($cs['link_url'] ?? '')) ?: $u('agenda-jadwal-persidangan');
+                    $ecUrl = $u('e-court');
+                ?>
+                    <article class="pa-he-slide<?php echo $cIdx === 0 ? ' is-active' : ''; ?>" data-hs-slide="<?php echo (int) $cIdx; ?>" data-hs-kicker="<?php echo esc_attr((string) $cs['kicker']); ?>" aria-hidden="<?php echo $cIdx === 0 ? 'false' : 'true'; ?>"<?php echo $cIdx > 0 ? ' hidden' : ''; ?>>
+                        <?php if ($cImg !== '') : ?>
+                            <img class="pa-he-bg" src="<?php echo esc_url($cImg); ?>" alt="" width="1440" height="520" <?php echo $cIdx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'; ?> decoding="async">
+                        <?php endif; ?>
+                        <div class="pa-he-inner">
+                            <div class="pa-he-copy">
+                                <span class="pa-he-eyebrow pa-hp-pill"><?php echo esc_html((string) $cs['kicker']); ?></span>
+                                <<?php echo $tagC; ?> class="pa-he-title pa-hp-title"><?php echo pa_sinova_render_twotone_title((string) $cs['title']); ?></<?php echo $tagC; ?>>
+                                <?php if (!empty($cs['subtitle'])) : ?>
+                                    <p class="pa-he-lead"><?php echo esc_html((string) $cs['subtitle']); ?></p>
+                                <?php endif; ?>
+                                <div class="pa-he-actions">
+                                    <a class="pa-he-btn pa-hp-btn-gold" href="<?php echo esc_url($cLink); ?>"><?php echo esc_html((string) $cs['cta_label']); ?> <span aria-hidden="true">&rarr;</span></a>
+                                    <?php if ($cIdx === 0 && $cLink !== $ecUrl) : ?>
+                                        <a class="pa-he-btn-ghost" href="<?php echo esc_url($ecUrl); ?>">Pendaftaran e-Court</a>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+            <?php if (count($edSlides) > 1) : ?>
+                <div class="pa-he-controls pa-hp-controls">
+                    <button type="button" class="pa-he-arrow" data-hs-dir="-1" aria-label="Slide sebelumnya">&lsaquo;</button>
+                    <div class="pa-he-dots" role="group" aria-label="Pilih slide">
+                        <?php foreach ($edSlides as $cIdx => $_cs) : ?>
+                            <button type="button" class="pa-he-dot<?php echo $cIdx === 0 ? ' is-active' : ''; ?>" data-hs-to="<?php echo (int) $cIdx; ?>" aria-label="Slide <?php echo (int) ($cIdx + 1); ?>" aria-pressed="<?php echo $cIdx === 0 ? 'true' : 'false'; ?>"<?php echo $cIdx === 0 ? ' aria-current="true"' : ''; ?>></button>
+                        <?php endforeach; ?>
+                    </div>
+                    <button type="button" class="pa-he-arrow" data-hs-dir="1" aria-label="Slide berikutnya">&rsaquo;</button>
+                </div>
+            <?php endif; ?>
+        </section>
+        <?php else : ?>
         <section class="pa-hero-editorial" data-pa-hero-slider data-autoplay="<?php echo (int) $hAuto; ?>" aria-label="Informasi utama portal">
             <div class="pa-he-slides">
                 <?php foreach ($edSlides as $cIdx => $cs) :
@@ -1925,7 +2047,7 @@ function pa_sinova_render_home_hero_or_slider(array $cfg, array $blk): string {
                 </div>
             <?php endif; ?>
         </section>
-        <?php
+        <?php endif;
         return (string) ob_get_clean();
     }
 
@@ -2195,6 +2317,9 @@ function pa_sinova_render_home_block_item(array $blk, array $cfg): string {
         }
         if ($svcStyle === 'clean_civic') {
             return pa_sinova_render_services_clean_civic($svcItems, $title, $svcSub, $u);
+        }
+        if ($svcStyle === 'floating_dock') {
+            return pa_sinova_render_services_floating_dock($svcItems, $title, $svcSub, $u);
         }
         $inlineDesc = in_array($svcStyle, array('emerald_band', 'editorial_list'), true);
         ob_start();
@@ -2845,10 +2970,14 @@ function pa_sinova_render_beranda(): string {
         }
     }
     $slots = pa_sinova_normalize_home_grid_slots($slots);
+    $curPresetSlug = function_exists('pa_sinova_normalize_theme_preset_key')
+        ? pa_sinova_normalize_theme_preset_key((string) ($cfg['active_theme_preset'] ?? 'custom'))
+        : sanitize_key((string) ($cfg['active_theme_preset'] ?? 'custom'));
+    $isFomalhaut = ($curPresetSlug === 'fomalhaut' || (string) ($cfg['hero_layout'] ?? '') === 'panorama_dock');
 
     ob_start();
     ?>
-    <div class="pa-starter-showcase">
+    <div class="pa-starter-showcase<?php echo $isFomalhaut ? ' has-arch-rails' : ''; ?>">
         <?php if ($showTick && $tickerTxt !== '') : ?>
         <div class="pa-ticker-bar" role="region" aria-label="Informasi Terkini Layanan">
             <span class="pa-ticker-tag"><?php echo esc_html($tickLabel); ?></span>
@@ -2864,6 +2993,16 @@ function pa_sinova_render_beranda(): string {
         <?php endif; ?>
 
         <div class="pa-home-grid-12">
+            <?php if ($isFomalhaut) : ?>
+                <div class="pa-arch-rails" aria-hidden="true">
+                    <svg class="pa-arch-rails-svg" viewBox="0 0 1240 1800" preserveAspectRatio="none" focusable="false">
+                        <path class="pa-arch-rail-outer" d=""/>
+                        <path class="pa-arch-rail-inner" d=""/>
+                        <path class="pa-arch-rail-tracer is-gold" pathLength="1000" d=""/>
+                        <path class="pa-arch-rail-tracer is-emerald" pathLength="1000" d=""/>
+                    </svg>
+                </div>
+            <?php endif; ?>
             <?php foreach ($slots as $slot) : ?>
                 <div class="pa-hg-slot<?php echo esc_attr($slot['narrow_cls']); ?>" style="--pa-gx:<?php echo (int) $slot['x']; ?>;--pa-gy:<?php echo (int) $slot['y']; ?>;--pa-gw:<?php echo (int) $slot['w']; ?>;--pa-gh:<?php echo (int) $slot['h']; ?>;">
                     <?php echo $slot['html']; ?>
@@ -13932,6 +14071,462 @@ html[data-pa-theme="dark"] .pa-scc-card { background: #14241c; border-color: #2f
 html[data-pa-theme="dark"] .pa-scc-text strong { color: #ffffff; }
 html[data-pa-theme="dark"] .pa-scc-card:hover { border-color: #C9A227; background: #193126; }
 
+/* Opsi F · Fomalhaut — Panorama Hero + Floating Dock + Arch Glowing Rails + Kinetic Stats Deck */
+.pa-hero-panorama {
+    position: relative;
+    border-radius: 18px;
+    border: 1px solid rgba(5, 110, 79, 0.24);
+    box-shadow: 0 22px 48px -26px rgba(2, 44, 34, 0.55);
+    overflow: hidden;
+    min-height: 416px;
+}
+.pa-hero-panorama .pa-he-slides,
+.pa-hero-panorama .pa-he-slide { min-height: 416px; }
+.pa-hero-panorama .pa-he-slide::after {
+    background: linear-gradient(108deg, rgba(2, 44, 34, 0.92) 0%, rgba(4, 57, 39, 0.78) 46%, rgba(5, 110, 79, 0.36) 100%);
+}
+.pa-hero-panorama .pa-he-inner { padding-top: 72px; padding-bottom: 84px; }
+.pa-hp-hud {
+    position: absolute;
+    top: 14px;
+    left: 20px;
+    right: 20px;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: rgba(2, 44, 34, 0.58);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.pa-hp-hud-l { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-shrink: 1; }
+.pa-hp-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #fbbf24;
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.65);
+    animation: paHpPulse 2.1s ease-out infinite;
+    flex-shrink: 0;
+}
+@keyframes paHpPulse {
+    0% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.62); }
+    70% { box-shadow: 0 0 0 8px rgba(251, 191, 36, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0); }
+}
+.pa-hp-hud-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #fef3c7;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.pa-hp-prog {
+    flex: 1 1 80px;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    overflow: hidden;
+}
+.pa-hp-prog-fill {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #6ee7b7, #fbbf24);
+    transform-origin: left center;
+    transform: scaleX(0);
+    animation: paHpProgRun var(--pa-hp-dur, 6s) linear infinite;
+}
+.pa-hero-panorama:hover .pa-hp-prog-fill { animation-play-state: paused; }
+@keyframes paHpProgRun {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+.pa-hp-hud-court {
+    font-size: 11px;
+    font-weight: 700;
+    color: #d1fae5;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.pa-hp-waves {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    pointer-events: none;
+    animation: paHpWaveDrift 18s ease-in-out infinite alternate;
+}
+@keyframes paHpWaveDrift {
+    from { transform: translateX(0); }
+    to { transform: translateX(-22px); }
+}
+.pa-hp-pill {
+    background: rgba(212, 175, 55, 0.2) !important;
+    border: 1px solid rgba(253, 230, 138, 0.44) !important;
+    color: #fef3c7 !important;
+}
+.pa-hp-title .pa-hp-gold { color: #fcd34d; }
+.pa-hp-btn-gold {
+    background: linear-gradient(135deg, #f5d26a 0%, #c9a227 100%) !important;
+    color: #022c22 !important;
+    border: 1px solid #fde68a !important;
+    font-weight: 800 !important;
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), filter 160ms ease !important;
+}
+.pa-hp-btn-gold:active { transform: scale(0.97) !important; }
+.pa-hp-controls { bottom: 64px; }
+@media (max-width: 959px) {
+    .pa-hero-panorama, .pa-hero-panorama .pa-he-slides, .pa-hero-panorama .pa-he-slide { min-height: 360px; }
+    .pa-hero-panorama .pa-he-inner { padding-top: 64px; padding-bottom: 54px; }
+    .pa-hp-hud-court, .pa-hp-prog { display: none; }
+    .pa-hp-controls { bottom: 16px; }
+}
+
+/* Floating Overlap Civic Dock (.pa-svc-floating-dock) */
+.pa-svc-floating-dock { position: relative; z-index: 10; margin: 0 0 18px; padding: 0 12px; }
+@media (min-width: 960px) {
+    .pa-home-grid-12:has(.pa-hero-panorama) .pa-svc-floating-dock,
+    body.pa-preset-fomalhaut .pa-svc-floating-dock {
+        margin-top: -54px;
+        margin-bottom: 10px;
+    }
+}
+.pa-sfd-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+.pa-sfd-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 15px 15px 16px;
+    border-radius: 14px;
+    background: #ffffff;
+    border: 1px solid #d7e7df;
+    box-shadow: 0 14px 30px -18px rgba(2, 44, 34, 0.30);
+    text-decoration: none !important;
+    color: #0f172a !important;
+    overflow: hidden;
+    transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1), border-color 180ms ease, box-shadow 200ms ease;
+}
+.pa-sfd-card::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #056e4f 0%, #c9a227 100%);
+    transform: scaleX(0.32);
+    transform-origin: left center;
+    transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+    .pa-sfd-card:hover {
+        transform: translateY(-3px);
+        border-color: #056e4f;
+        box-shadow: 0 18px 34px -18px rgba(5, 110, 79, 0.34);
+    }
+    .pa-sfd-card:hover::after { transform: scaleX(1); }
+}
+.pa-sfd-card:active { transform: scale(0.98); }
+.pa-sfd-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pa-sfd-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #eef8f3;
+    border: 1px solid #d4e8de;
+    padding: 5px;
+    flex-shrink: 0;
+}
+.pa-sfd-icon svg, .pa-sfd-icon img { width: 100%; height: 100%; object-fit: contain; }
+.pa-sfd-arrow { font-size: 13px; color: #94a3b8; font-weight: 700; }
+.pa-sfd-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pa-sfd-text strong { font-size: 14px; font-weight: 800; color: #043927; line-height: 1.25; }
+.pa-sfd-text small { font-size: 12px; color: #64748b; line-height: 1.38; }
+@media (max-width: 959px) {
+    .pa-svc-floating-dock { padding: 0; margin-top: 4px; }
+    .pa-sfd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .pa-sfd-card { padding: 13px 12px 14px; }
+}
+html[data-pa-theme="dark"] .pa-sfd-card { background: #13231b; border-color: #2e4d3e; color: #f8fafc !important; }
+html[data-pa-theme="dark"] .pa-sfd-text strong { color: #fef3c7; }
+html[data-pa-theme="dark"] .pa-sfd-text small { color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-sfd-icon { background: #0a1f16; border-color: #2d5a46; }
+
+/* Architectural Double-Track Glowing SVG Rails */
+.pa-starter-showcase.has-arch-rails .pa-home-grid-12 { position: relative; }
+.pa-arch-rails {
+    position: absolute;
+    inset: -8px -18px;
+    pointer-events: none;
+    z-index: 0;
+    overflow: visible;
+}
+.pa-arch-rails-svg { width: 100%; height: 100%; overflow: visible; display: block; }
+.pa-arch-rail-outer { fill: none; stroke: rgba(5, 110, 79, 0.14); stroke-width: 1.25; }
+.pa-arch-rail-inner {
+    fill: none;
+    stroke: rgba(5, 110, 79, 0.22);
+    stroke-width: 1.25;
+    stroke-dasharray: 10 8;
+    animation: paArchDashFlow 1.4s linear infinite;
+}
+@keyframes paArchDashFlow {
+    from { stroke-dashoffset: 0; }
+    to { stroke-dashoffset: -36; }
+}
+.pa-arch-rail-tracer {
+    fill: none;
+    stroke-linecap: round;
+    stroke-dasharray: 28 1060;
+    animation: paArchTracerRun 12s linear infinite;
+}
+.pa-arch-rail-tracer.is-gold {
+    stroke: #d99316;
+    stroke-width: 2.3;
+    filter: drop-shadow(0 0 4px rgba(217, 147, 22, 0.5));
+}
+.pa-arch-rail-tracer.is-emerald {
+    stroke: #056e4f;
+    stroke-width: 2.1;
+    animation-delay: -6s;
+    filter: drop-shadow(0 0 4px rgba(5, 110, 79, 0.4));
+}
+@keyframes paArchTracerRun {
+    0% { stroke-dashoffset: 28; opacity: 0; }
+    5%, 94% { opacity: 0.92; }
+    100% { stroke-dashoffset: -1000; opacity: 0; }
+}
+.pa-starter-showcase.has-arch-rails .pa-hg-slot { position: relative; z-index: 1; }
+@media (max-width: 1079px) { .pa-arch-rails { display: none; } }
+html[data-pa-theme="dark"] .pa-arch-rail-outer { stroke: rgba(110, 231, 183, 0.16); }
+html[data-pa-theme="dark"] .pa-arch-rail-inner { stroke: rgba(251, 191, 36, 0.22); }
+
+/* Parallel 6px Double-Dashed Heading Rules & Contrast Emerald Survey Card (Fomalhaut) */
+body.pa-preset-fomalhaut .pa-gp-head { align-items: center; }
+body.pa-preset-fomalhaut .pa-gp-head .pa-gp-title {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+body.pa-preset-fomalhaut .pa-gp-head .pa-gp-title::after {
+    content: "";
+    flex: 1 1 36px;
+    min-width: 24px;
+    height: 6px;
+    margin: 0 12px;
+    border-top: 1px dashed rgba(5, 110, 79, 0.34);
+    border-bottom: 1px dashed rgba(5, 110, 79, 0.34);
+}
+body.pa-preset-fomalhaut .pa-starter-survey {
+    background: linear-gradient(155deg, #022c22 0%, #05553e 100%);
+    color: #ffffff;
+    border: 1px solid rgba(212, 175, 55, 0.44);
+    border-radius: 16px;
+    padding: 20px;
+}
+body.pa-preset-fomalhaut .pa-starter-survey h3 { color: #fef3c7; }
+body.pa-preset-fomalhaut .pa-starter-survey .survey-card {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(212, 175, 55, 0.36);
+    color: #ffffff;
+}
+body.pa-preset-fomalhaut .pa-starter-survey .survey-card strong { color: #fcd34d; }
+body.pa-preset-fomalhaut .pa-starter-survey .survey-card span { color: #d1fae5; }
+body.pa-preset-fomalhaut .pa-starter-survey .pa-mk-btn {
+    background: linear-gradient(135deg, #f5d26a 0%, #c9a227 100%);
+    color: #022c22 !important;
+    font-weight: 800;
+}
+
+/* Kinetic Statistics Deck (.pa-kd-panel-wrap) */
+.pa-kd-panel-wrap {
+    background: #ffffff;
+    border: 1px solid #d5e5de;
+    border-radius: 16px;
+    padding: 18px 20px 14px;
+    box-shadow: 0 12px 28px -18px rgba(2, 44, 34, 0.22);
+}
+.pa-kd-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.pa-kd-yr-pill {
+    display: inline-flex;
+    padding: 2px 9px;
+    margin-left: 8px;
+    border-radius: 999px;
+    background: #eef8f3;
+    border: 1px solid #b7e2cd;
+    color: #043927;
+    font-size: 12px;
+    font-weight: 800;
+    vertical-align: middle;
+}
+.pa-kd-head-r { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.pa-kd-tabs {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 10px;
+    background: #eef3f1;
+    border: 1px solid #d5e5de;
+    gap: 3px;
+}
+.pa-kd-tab {
+    border: 0;
+    background: transparent;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pa-kd-tab:active { transform: scale(0.97); }
+.pa-kd-tab.is-active { background: #056e4f; color: #ffffff; box-shadow: 0 4px 10px -4px rgba(5, 110, 79, 0.45); }
+.pa-kd-inspector {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 9px 14px;
+    border-radius: 11px;
+    background: #f4faf7;
+    border: 1px solid #d5e5de;
+    margin-bottom: 10px;
+    font-size: 12.5px;
+}
+.pa-kd-insp-mo { color: #043927; font-size: 13px; }
+.pa-kd-insp-metrics { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; color: #334155; font-variant-numeric: tabular-nums; }
+.pa-kd-insp-metrics b { color: #056e4f; }
+.pa-kd-insp-metrics b.is-gold { color: #b45309; }
+.pa-kd-insp-metrics b.is-muted { color: #475569; }
+.pa-kd-insp-pill { padding: 2px 9px; border-radius: 999px; background: #056e4f; color: #ffffff !important; font-weight: 700; }
+.pa-kd-insp-pill b { color: #fde68a !important; }
+.pa-kd-svg-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.pa-kd-iso-svg, .pa-kd-radial-svg { width: 100%; min-width: 600px; height: auto; display: block; }
+.pa-kd-iso-col { cursor: pointer; outline: none; transition: opacity 180ms ease; }
+.pa-kd-iso-svg.has-hover .pa-kd-iso-col:not(.is-hovered) { opacity: 0.42; }
+.pa-kd-iso-col:focus-visible polygon:last-of-type { stroke: #c9a227; stroke-width: 2; }
+.pa-kd-cap-txt { font-size: 7.5px; font-weight: 800; fill: #ffffff; letter-spacing: 0.03em; }
+.pa-kd-mo-lbl { font-size: 10.5px; font-weight: 800; fill: #043927; }
+.pa-kd-mo-val { font-size: 9.5px; font-weight: 600; fill: #64748b; }
+.pa-kd-radial-item { cursor: pointer; outline: none; transition: opacity 180ms ease; }
+.pa-kd-radial-svg.has-hover .pa-kd-radial-item:not(.is-hovered) { opacity: 0.36; }
+.pa-kd-ring-num { font-size: 10.5px; font-weight: 800; }
+.pa-kd-ring-pct { font-size: 19px; font-weight: 900; }
+.pa-kd-ring-lbl { font-size: 12px; font-weight: 600; fill: #334155; }
+.pa-kd-hub-kicker { font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; fill: #64748b; }
+.pa-kd-hub-val { font-size: 19px; font-weight: 900; fill: #043927; }
+.pa-kd-hub-sub { font-size: 9.5px; font-weight: 700; fill: #94a3b8; }
+.pa-kd-others { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.pa-kd-others-lbl { font-size: 11.5px; font-weight: 700; color: #64748b; }
+.pa-kd-other-pill { font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #f1f5f3; border: 1px solid #d5e5de; color: #334155; }
+.pa-kd-other-pill b { color: #056e4f; margin-left: 3px; }
+.pa-kd-insights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.pa-kd-ins-card {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 13px;
+    background: #f8fbf9;
+    border: 1px solid #d5e5de;
+}
+.pa-kd-ins-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pa-kd-ins-kicker { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; }
+.pa-kd-ins-name { font-size: 13px; font-weight: 800; color: #0f172a; }
+.pa-kd-ins-num { font-size: 24px; font-weight: 900; color: #056e4f; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.pa-kd-ins-num.is-gold { color: #d97706; }
+.pa-kd-ins-txt small { font-size: 11.5px; color: #64748b; }
+.pa-kd-wave-bars { display: flex; align-items: flex-end; gap: 5px; height: 42px; flex-shrink: 0; padding-bottom: 2px; }
+.pa-kd-wave-bars span {
+    width: 10px;
+    border-radius: 4px 4px 2px 2px;
+    background: linear-gradient(180deg, #10b981 0%, #056e4f 100%);
+    transform-origin: bottom center;
+    animation: paKdBarWave 2.4s ease-in-out infinite;
+}
+.pa-kd-wave-bars span:nth-child(1) { height: 22px; animation-delay: 0s; }
+.pa-kd-wave-bars span:nth-child(2) { height: 32px; animation-delay: 0.35s; }
+.pa-kd-wave-bars span:nth-child(3) { height: 40px; animation-delay: 0.7s; }
+@keyframes paKdBarWave {
+    0%, 100% { transform: scaleY(0.88); }
+    50% { transform: scaleY(1.12); }
+}
+.pa-kd-spark { width: 124px; height: 52px; flex-shrink: 0; overflow: visible; }
+.pa-kd-spark-area { animation: paKdAreaSweep 3.4s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+@keyframes paKdAreaSweep {
+    0% { clip-path: inset(0 100% 0 0); opacity: 0.25; }
+    55%, 85% { clip-path: inset(0 0 0 0); opacity: 1; }
+    100% { clip-path: inset(0 0 0 0); opacity: 0.2; }
+}
+.pa-kd-spark-draw {
+    stroke-dasharray: 100;
+    animation: paKdSparkLoop 3.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes paKdSparkLoop {
+    0% { stroke-dashoffset: 100; opacity: 0.3; }
+    55%, 88% { stroke-dashoffset: 0; opacity: 1; }
+    100% { stroke-dashoffset: 0; opacity: 0.25; }
+}
+.pa-kd-spark-halo { opacity: 0.32; transform-origin: center; animation: paKdHaloBeat 2.2s ease-in-out infinite; }
+@keyframes paKdHaloBeat {
+    0%, 100% { opacity: 0.22; }
+    50% { opacity: 0.56; }
+}
+.pa-kd-spark-dot { animation: paKdDotBeat 3.4s ease-in-out infinite; }
+.pa-kd-spark-dot.d2 { animation-delay: 0.32s; }
+.pa-kd-spark-dot.d3 { animation-delay: 0.64s; }
+.pa-kd-spark-dot.d4 { animation-delay: 0.96s; }
+@keyframes paKdDotBeat {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 1; }
+}
+@media (max-width: 720px) {
+    .pa-kd-insights { grid-template-columns: 1fr; }
+    .pa-kd-panel-wrap { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .pa-hp-live-dot, .pa-hp-prog-fill, .pa-hp-waves,
+    .pa-arch-rail-inner, .pa-arch-rail-tracer,
+    .pa-kd-wave-bars span, .pa-kd-spark-area, .pa-kd-spark-draw, .pa-kd-spark-halo, .pa-kd-spark-dot {
+        animation: none !important;
+    }
+    .pa-hp-prog-fill { transform: scaleX(1); }
+    .pa-kd-spark-area { clip-path: none; }
+    .pa-kd-spark-draw { stroke-dashoffset: 0; }
+}
+html[data-pa-theme="dark"] .pa-kd-panel-wrap { background: #102018; border-color: #2c4c3d; }
+html[data-pa-theme="dark"] .pa-kd-tabs { background: #0a1912; border-color: #2c4c3d; }
+html[data-pa-theme="dark"] .pa-kd-tab { color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-kd-inspector,
+html[data-pa-theme="dark"] .pa-kd-ins-card { background: #142a20; border-color: #2f5140; }
+html[data-pa-theme="dark"] .pa-kd-insp-mo,
+html[data-pa-theme="dark"] .pa-kd-ins-name,
+html[data-pa-theme="dark"] .pa-kd-mo-lbl,
+html[data-pa-theme="dark"] .pa-kd-ring-lbl { color: #f1f5f9; fill: #e2e8f0; }
+html[data-pa-theme="dark"] .pa-kd-insp-metrics,
+html[data-pa-theme="dark"] .pa-kd-ins-txt small { color: #cbd5e1; }
+html[data-pa-theme="dark"] .pa-kd-mo-val { fill: #94a3b8; }
+
 /* Gaya Sirius (Edisi Spesial): 2) Feed Jadwal Sidang Bersih (.pa-sched-feed-card) */
 .pa-sched-feed-card {
     background: #ffffff;
@@ -17167,6 +17762,17 @@ if ($rvKeyOpt !== '') :
                 d.setAttribute('aria-pressed', on ? 'true' : 'false');
                 if(on) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current');
             });
+            var kNode = slider.querySelector('[data-pa-hp-kicker]');
+            if(kNode && slides[cur]){
+                var nk = slides[cur].getAttribute('data-hs-kicker') || '';
+                if(nk) kNode.textContent = nk;
+            }
+            var pFill = slider.querySelector('.pa-hp-prog-fill');
+            if(pFill){
+                pFill.style.animation = 'none';
+                void pFill.offsetWidth;
+                pFill.style.animation = '';
+            }
         }
         slider.querySelectorAll('[data-hs-dir]').forEach(function(btn){
             btn.addEventListener('click', function(){ showSlide(cur + (parseInt(btn.getAttribute('data-hs-dir'), 10) || 1)); });
@@ -17690,6 +18296,136 @@ if ($rvKeyOpt !== '') :
             if(!el.classList.contains('is-inview')) el.classList.add('is-inview');
         });
     }, 1400);
+    });
+
+    safeInit(function(){
+    document.querySelectorAll('[data-pa-kinetic-stats]').forEach(function(deck){
+        var tabs = Array.prototype.slice.call(deck.querySelectorAll('[data-pa-kd-tab]'));
+        var panels = Array.prototype.slice.call(deck.querySelectorAll('[data-pa-kd-panel]'));
+        tabs.forEach(function(tab){
+            tab.addEventListener('click', function(){
+                var target = tab.getAttribute('data-pa-kd-tab') || 'monthly';
+                tabs.forEach(function(t){
+                    var on = (t === tab);
+                    t.classList.toggle('is-active', on);
+                    t.setAttribute('aria-selected', on ? 'true' : 'false');
+                    t.setAttribute('tabindex', on ? '0' : '-1');
+                });
+                panels.forEach(function(p){
+                    if((p.getAttribute('data-pa-kd-panel') || '') === target) p.removeAttribute('hidden');
+                    else p.setAttribute('hidden', '');
+                });
+            });
+        });
+
+        var isoSvg = deck.querySelector('.pa-kd-iso-svg');
+        if(isoSvg){
+            var cols = Array.prototype.slice.call(isoSvg.querySelectorAll('[data-pa-kd-col]'));
+            var fMo = deck.querySelector('[data-pa-kd-f="month"]');
+            var fIn = deck.querySelector('[data-pa-kd-f="in"]');
+            var fOut = deck.querySelector('[data-pa-kd-f="out"]');
+            var fRem = deck.querySelector('[data-pa-kd-f="rem"]');
+            var fPct = deck.querySelector('[data-pa-kd-f="pct"]');
+            function activateCol(col){
+                isoSvg.classList.add('has-hover');
+                cols.forEach(function(c){ c.classList.toggle('is-hovered', c === col); });
+                if(fMo) fMo.textContent = col.getAttribute('data-m-label') || '';
+                if(fIn) fIn.textContent = col.getAttribute('data-m-in') || '0';
+                if(fOut) fOut.textContent = col.getAttribute('data-m-out') || '0';
+                if(fRem) fRem.textContent = col.getAttribute('data-m-rem') || '0';
+                if(fPct) fPct.textContent = col.getAttribute('data-m-pct') || '0%';
+            }
+            cols.forEach(function(col){
+                col.addEventListener('mouseenter', function(){ activateCol(col); });
+                col.addEventListener('focus', function(){ activateCol(col); });
+            });
+            isoSvg.addEventListener('mouseleave', function(){ isoSvg.classList.remove('has-hover'); });
+        }
+
+        var radSvg = deck.querySelector('.pa-kd-radial-svg');
+        if(radSvg){
+            var items = Array.prototype.slice.call(radSvg.querySelectorAll('.pa-kd-radial-item'));
+            items.forEach(function(it){
+                function onIt(){
+                    radSvg.classList.add('has-hover');
+                    items.forEach(function(x){ x.classList.toggle('is-hovered', x === it); });
+                }
+                it.addEventListener('mouseenter', onIt);
+                it.addEventListener('focus', onIt);
+            });
+            radSvg.addEventListener('mouseleave', function(){
+                radSvg.classList.remove('has-hover');
+                items.forEach(function(x){ x.classList.remove('is-hovered'); });
+            });
+        }
+    });
+    });
+
+    safeInit(function(){
+    var showcase = document.querySelector('.pa-starter-showcase.has-arch-rails');
+    if(!showcase) return;
+    var grid = showcase.querySelector('.pa-home-grid-12');
+    var svg = showcase.querySelector('.pa-arch-rails-svg');
+    if(!grid || !svg) return;
+    var pOuter = svg.querySelector('.pa-arch-rail-outer');
+    var pInner = svg.querySelector('.pa-arch-rail-inner');
+    var pGold = svg.querySelector('.pa-arch-rail-tracer.is-gold');
+    var pEm = svg.querySelector('.pa-arch-rail-tracer.is-emerald');
+    function roundedPolylinePath(pts, rad){
+        if(pts.length < 2) return '';
+        var d = 'M ' + pts[0][0] + ' ' + pts[0][1];
+        for(var i = 1; i < pts.length - 1; i++){
+            var a = pts[i - 1], b = pts[i], c = pts[i + 1];
+            var v1x = a[0] - b[0], v1y = a[1] - b[1];
+            var v2x = c[0] - b[0], v2y = c[1] - b[1];
+            var l1 = Math.hypot(v1x, v1y) || 1;
+            var l2 = Math.hypot(v2x, v2y) || 1;
+            var r = Math.min(rad, l1 * 0.45, l2 * 0.45);
+            var sx = (b[0] + (v1x / l1) * r).toFixed(1);
+            var sy = (b[1] + (v1y / l1) * r).toFixed(1);
+            var ex = (b[0] + (v2x / l2) * r).toFixed(1);
+            var ey = (b[1] + (v2y / l2) * r).toFixed(1);
+            d += ' L ' + sx + ' ' + sy + ' Q ' + b[0] + ' ' + b[1] + ' ' + ex + ' ' + ey;
+        }
+        var last = pts[pts.length - 1];
+        d += ' L ' + last[0] + ' ' + last[1];
+        return d;
+    }
+    var rafId = 0;
+    function drawRails(){
+        if(window.innerWidth < 1080) return;
+        var w = Math.max(600, Math.round(grid.clientWidth + 36));
+        var h = Math.max(400, Math.round(grid.scrollHeight + 16));
+        svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+        var slots = Array.prototype.slice.call(grid.querySelectorAll('.pa-hg-slot'));
+        var yMid1 = Math.round(h * 0.34);
+        var yMid2 = Math.round(h * 0.68);
+        if(slots.length >= 4){
+            var gTop = grid.getBoundingClientRect().top;
+            var sRect = slots[Math.min(2, slots.length - 1)].getBoundingClientRect();
+            yMid1 = Math.max(180, Math.round((sRect.bottom - gTop) + 8));
+            var s2Rect = slots[Math.min(6, slots.length - 1)].getBoundingClientRect();
+            yMid2 = Math.max(yMid1 + 220, Math.round((s2Rect.bottom - gTop) + 8));
+        }
+        var ptsOut = [[8, 90], [8, yMid1], [w - 8, yMid1], [w - 8, yMid2], [8, yMid2], [8, h - 14]];
+        var ptsIn  = [[14, 90], [14, yMid1 + 6], [w - 14, yMid1 + 6], [w - 14, yMid2 + 6], [14, yMid2 + 6], [14, h - 14]];
+        var ptsCtr = [[11, 90], [11, yMid1 + 3], [w - 11, yMid1 + 3], [w - 11, yMid2 + 3], [11, yMid2 + 3], [11, h - 14]];
+        if(pOuter) pOuter.setAttribute('d', roundedPolylinePath(ptsOut, 22));
+        if(pInner) pInner.setAttribute('d', roundedPolylinePath(ptsIn, 20));
+        var dCtr = roundedPolylinePath(ptsCtr, 21);
+        if(pGold) pGold.setAttribute('d', dCtr);
+        if(pEm) pEm.setAttribute('d', dCtr);
+    }
+    function scheduleDraw(){
+        if(rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(drawRails);
+    }
+    scheduleDraw();
+    window.addEventListener('resize', scheduleDraw, { passive: true });
+    if('ResizeObserver' in window){
+        var ro = new ResizeObserver(scheduleDraw);
+        ro.observe(grid);
+    }
     });
 
     safeInit(function(){

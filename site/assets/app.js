@@ -178,7 +178,19 @@
         z1c1: 'Header Satu Baris',
         z1c2: 'Kalender & Live SIPP',
         z2Title: 'Mega-Menu & Statistik',
-        badge: 'Baru v3.3.7: WAF-Safe ✓'
+        badge: 'Gaya: Elnath ✓'
+      },
+      fomalhaut: {
+        url: 'pa-contoh.go.id · Opsi F Fomalhaut',
+        pill: 'Panorama HUD + Rel Garis Bercahaya',
+        kicker: 'Opsi F · Fomalhaut · Baru v3.3.8',
+        title: 'Banner Gambar Panorama, Dock Mengambang & Statistik 3D/Radial',
+        sub: 'Rel arsitektural ganda bercahaya · Pembatas garis-putus kembar · Grafik perkara interaktif',
+        z1Title: 'Floating Dock + Panggung Statistik Hidup',
+        z1c1: '3D Isometric + Radial SVG',
+        z1c2: 'Sparkline & Wave Bars',
+        z2Title: 'Rel Garis Ganda & Survei',
+        badge: 'Baru v3.3.8: Fomalhaut ✓'
       },
       sirius: {
         url: 'pa-contoh.go.id · Sirius Edisi Spesial',

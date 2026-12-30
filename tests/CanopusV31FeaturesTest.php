@@ -96,13 +96,13 @@ require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php'
 
 final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
     public function testVersionAndCanopusV31Defaults(): void {
-        $this->assertSame('3.3.7', PA_SINOVA_STARTER_VERSION);
+        $this->assertSame('3.3.8', PA_SINOVA_STARTER_VERSION);
         $this->assertSame('Canopus', PA_SINOVA_STARTER_CODENAME);
-        $this->assertSame('Canopus', pa_sinova_version_codename('3.3.7'));
-        $this->assertSame('v3.3.7 — Canopus', pa_sinova_format_version_label('3.3.7'));
+        $this->assertSame('Canopus', pa_sinova_version_codename('3.3.8'));
+        $this->assertSame('v3.3.8 — Canopus', pa_sinova_format_version_label('3.3.8'));
 
         $cfg = pa_sinova_get_settings();
-        $this->assertSame('20261230-3', PA_SINOVA_STARTER_BUILD);
+        $this->assertSame('20261231-1', PA_SINOVA_STARTER_BUILD);
         $this->assertSame('custom', $cfg['active_theme_preset']);
         $this->assertSame('', $cfg['footer_credit_text']);
         $this->assertSame('cards', $cfg['services_style']);
@@ -160,12 +160,12 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
 
     public function testJudicialRegistryCivicLedgerAndEditorialHeroCatalogs(): void {
         $svcCat = pa_sinova_services_style_catalog();
-        $this->assertCount(7, $svcCat);
-        $this->assertTrue(isset($svcCat['cards'], $svcCat['clean_civic'], $svcCat['judicial_registry'], $svcCat['civic_ledger'], $svcCat['emerald_band'], $svcCat['dock_strip'], $svcCat['editorial_list']));
+        $this->assertCount(8, $svcCat);
+        $this->assertTrue(isset($svcCat['cards'], $svcCat['clean_civic'], $svcCat['floating_dock'], $svcCat['judicial_registry'], $svcCat['civic_ledger'], $svcCat['emerald_band'], $svcCat['dock_strip'], $svcCat['editorial_list']));
 
         $heroCat = pa_sinova_hero_layout_catalog();
-        $this->assertCount(3, $heroCat);
-        $this->assertTrue(isset($heroCat['split'], $heroCat['editorial_slider'], $heroCat['classic']));
+        $this->assertCount(4, $heroCat);
+        $this->assertTrue(isset($heroCat['split'], $heroCat['editorial_slider'], $heroCat['panorama_dock'], $heroCat['classic']));
 
         $san = pa_sinova_sanitize_home_blocks(array(
             array(
@@ -203,7 +203,7 @@ final class CanopusV31FeaturesTest extends PA_Sinova_TestCase {
 
     public function testFourThemePresetsCustomSnapshotAndCleanCatalog(): void {
         $presets = pa_sinova_theme_presets_catalog();
-        $this->assertSame(array('altair', 'baham', 'canopus', 'elnath', 'sirius', 'custom'), array_keys($presets));
+        $this->assertSame(array('altair', 'baham', 'canopus', 'elnath', 'fomalhaut', 'sirius', 'custom'), array_keys($presets));
         $this->assertSame('editorial_slider', pa_sinova_normalize_hero_layout('editorial_slider'));
         $this->assertSame('editorial_slider', pa_sinova_normalize_hero_layout('c' . 'ikarang_slider'));
 

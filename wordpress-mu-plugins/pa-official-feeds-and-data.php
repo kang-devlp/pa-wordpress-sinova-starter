@@ -6940,6 +6940,361 @@ function pa_portal_resolve_statistik_case_list(): array {
     );
 }
 
+function pa_portal_render_statistik_kinetic_deck(string $heading, array $rows, int $activeYr, string $statUrl, string $source): string {
+    $monthShort = array(1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des');
+    $monthNames = array(1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember');
+    $monthMap   = array();
+    for ($m = 1; $m <= 12; $m++) {
+        $monthMap[$m] = array('sisa_lalu' => 0, 'diterima' => 0, 'diputus' => 0, 'ecourt' => 0, 'sisa' => 0, 'gugatan' => 0, 'permohonan' => 0);
+    }
+    $hasAnyRow = false;
+    $maxMo     = 0;
+    foreach ($rows as $r) {
+        $m    = json_decode((string) ($r['meta_json'] ?? ''), true);
+        $m    = is_array($m) ? $m : array();
+        $info = pa_portal_statistik_period_info($r);
+        $mo   = (int) ($info['month'] ?? 0);
+        if ($mo < 1 || $mo > 12) {
+            continue;
+        }
+        $hasAnyRow = true;
+        $maxMo     = max($maxMo, $mo);
+        $monthMap[$mo] = array(
+            'sisa_lalu'  => max(0, (int) ($m['sisa_lalu'] ?? 0)),
+            'diterima'   => max(0, (int) ($m['diterima'] ?? 0)),
+            'diputus'    => max(0, (int) ($m['diputus'] ?? 0)),
+            'ecourt'     => max(0, (int) ($m['ecourt'] ?? 0)),
+            'sisa'       => max(0, (int) ($m['sisa'] ?? 0)),
+            'gugatan'    => max(0, (int) ($m['gugatan'] ?? 0)),
+            'permohonan' => max(0, (int) ($m['permohonan'] ?? 0)),
+        );
+    }
+
+    $caseList = function_exists('pa_portal_resolve_statistik_case_list') ? pa_portal_resolve_statistik_case_list() : array('items' => array());
+    $caseItems = is_array($caseList['items'] ?? null) ? $caseList['items'] : array();
+    if (!$hasAnyRow && !empty($caseItems)) {
+        foreach ($caseItems as $ci) {
+            $tymd = (string) ($ci['tymd'] ?? '');
+            if (preg_match('/^(\d{4})-(\d{2})-\d{2}/', $tymd, $dm)) {
+                $mo = (int) $dm[2];
+                if ($mo >= 1 && $mo <= 12) {
+                    $monthMap[$mo]['diterima']++;
+                    if (!empty($ci['pymd']) || stripos((string) ($ci['st'] ?? ''), 'putus') !== false) {
+                        $monthMap[$mo]['diputus']++;
+                    } else {
+                        $monthMap[$mo]['sisa']++;
+                    }
+                    if (!empty($ci['ec'])) {
+                        $monthMap[$mo]['ecourt']++;
+                    }
+                    if (($ci['jns'] ?? '') === 'Permohonan') {
+                        $monthMap[$mo]['permohonan']++;
+                    } else {
+                        $monthMap[$mo]['gugatan']++;
+                    }
+                    $maxMo     = max($maxMo, $mo);
+                    $hasAnyRow = true;
+                }
+            }
+        }
+    }
+    if ($maxMo < 1) {
+        $maxMo = max(1, min(12, (int) wp_date('n')));
+    }
+
+    $sum = pa_portal_summarize_statistik_ytd($monthMap, $maxMo);
+    $activeInspectorMo = $maxMo;
+    for ($m = $maxMo; $m >= 1; $m--) {
+        if ($monthMap[$m]['diterima'] > 0 || $monthMap[$m]['diputus'] > 0) {
+            $activeInspectorMo = $m;
+            break;
+        }
+    }
+    $inspRow = $monthMap[$activeInspectorMo] ?? array('diterima' => 0, 'diputus' => 0, 'sisa' => 0);
+    $inspPct = ($inspRow['diterima'] > 0) ? min(100, (int) round(($inspRow['diputus'] / $inspRow['diterima']) * 100)) : 0;
+
+    // 5-Ring Concentric Radial items (from real classification counts when available, fallback to operational breakdown)
+    $klasCounts = array();
+    foreach ($caseItems as $ci) {
+        $kLbl = trim((string) ($ci['klas'] ?? ''));
+        if ($kLbl === '') {
+            continue;
+        }
+        $klasCounts[$kLbl] = ($klasCounts[$kLbl] ?? 0) + 1;
+    }
+    arsort($klasCounts);
+    $radialItems = array();
+    $otherPills  = array();
+    $radialTotal = 0;
+    if (count($klasCounts) >= 2) {
+        $radialTotal = max(1, array_sum($klasCounts));
+        $sliceIdx    = 0;
+        foreach ($klasCounts as $kName => $kVal) {
+            if ($sliceIdx < 5) {
+                $radialItems[] = array(
+                    'label' => $kName,
+                    'count' => (int) $kVal,
+                    'pct'   => round(($kVal / $radialTotal) * 100, 1),
+                );
+            } elseif ($sliceIdx < 10) {
+                $otherPills[] = array('label' => $kName, 'count' => (int) $kVal);
+            }
+            $sliceIdx++;
+        }
+    } else {
+        $sumGug  = 0;
+        $sumPerm = 0;
+        foreach ($monthMap as $mr) {
+            $sumGug  += (int) $mr['gugatan'];
+            $sumPerm += (int) $mr['permohonan'];
+        }
+        $radialTotal = max(1, ($sum['beban'] > 0 ? $sum['beban'] : ($sum['diterima'] > 0 ? $sum['diterima'] : 1)));
+        $rawPairs    = array();
+        if ($sumGug > 0) {
+            $rawPairs[] = array('label' => 'Perkara Gugatan', 'count' => $sumGug);
+        }
+        if ($sumPerm > 0) {
+            $rawPairs[] = array('label' => 'Perkara Permohonan', 'count' => $sumPerm);
+        }
+        $rawPairs[] = array('label' => 'Perkara Masuk', 'count' => (int) $sum['diterima']);
+        $rawPairs[] = array('label' => 'Perkara Diputus', 'count' => (int) $sum['diputus']);
+        if ($sum['has_ecourt']) {
+            $rawPairs[] = array('label' => 'Melalui e-Court', 'count' => (int) $sum['ecourt']);
+        }
+        $rawPairs[] = array('label' => 'Dalam Proses / Sisa', 'count' => (int) $sum['sisa']);
+        foreach (array_slice($rawPairs, 0, 5) as $rp) {
+            $radialItems[] = array(
+                'label' => $rp['label'],
+                'count' => (int) $rp['count'],
+                'pct'   => $sum['diterima'] > 0 || $sum['beban'] > 0 ? min(100, round(($rp['count'] / $radialTotal) * 100, 1)) : 0.0,
+            );
+        }
+    }
+    $ringPalette = array('#d99316', '#056e4f', '#0f291e', '#0d9488', '#eab308');
+    $ringRadii   = array(138, 118, 98, 78, 58);
+
+    // 3D Isometric 12-month geometry
+    $maxMonthVal = 10;
+    for ($m = 1; $m <= 12; $m++) {
+        $maxMonthVal = max($maxMonthVal, $monthMap[$m]['diterima'], $monthMap[$m]['diputus']);
+    }
+    $barPalette = array('#056e4f', '#0f291e', '#d99316');
+    $baseXs     = array();
+    $baseYs     = array();
+    for ($i = 0; $i < 12; $i++) {
+        $baseXs[$i] = 88 + ($i * 66);
+        $baseYs[$i] = ($i % 2 === 0) ? 250 : 284;
+    }
+
+    // Insight sparkline points from 12 months diterima
+    $sparkVals = array();
+    for ($m = 1; $m <= max(2, $maxMo); $m++) {
+        $sparkVals[] = (int) $monthMap[$m]['diterima'];
+    }
+    $sparkMax = max(1, max($sparkVals));
+    $sparkPts = array();
+    $spCount  = count($sparkVals);
+    foreach ($sparkVals as $si => $sv) {
+        $sx = round(8 + (($si / max(1, $spCount - 1)) * 108), 1);
+        $sy = round(42 - (($sv / $sparkMax) * 30), 1);
+        $sparkPts[] = array($sx, $sy, $sv);
+    }
+    $sparkLineD = '';
+    foreach ($sparkPts as $si => $sp) {
+        $sparkLineD .= ($si === 0 ? 'M ' : ' L ') . $sp[0] . ' ' . $sp[1];
+    }
+    $sparkLastX = $sparkPts[$spCount - 1][0];
+    $sparkLastY = $sparkPts[$spCount - 1][1];
+    $sparkAreaD = $sparkLineD . ' L ' . $sparkLastX . ' 48 L ' . $sparkPts[0][0] . ' 48 Z';
+
+    $topInsight    = $radialItems[0] ?? array('label' => 'Perkara Masuk', 'count' => (int) $sum['diterima'], 'pct' => 0);
+    $statAllUrl    = $statUrl . '#daftar-perkara';
+    $uid           = 'pa-kd-' . substr(md5($heading . (string) $activeYr . (string) $sum['diterima']), 0, 6);
+    $srcLabel      = ($source === 'sipp_web') ? 'SIPP Web' : 'LIPA 1 / Portal';
+    $displayTotRad = count($klasCounts) >= 2 ? $radialTotal : (int) $sum['diterima'];
+    ob_start();
+    ?>
+    <section class="pa-grid-panel pa-stats-panel pa-kd-panel-wrap" data-pa-kinetic-stats aria-label="<?php echo esc_attr($heading); ?>">
+        <div class="pa-gp-head pa-kd-head">
+            <h2 class="pa-gp-title"><?php echo esc_html($heading); ?> <small class="pa-kd-yr-pill"><?php echo (int) $activeYr; ?></small></h2>
+            <div class="pa-kd-head-r">
+                <div class="pa-kd-tabs" role="tablist" aria-label="Mode Grafik Statistik Perkara">
+                    <button type="button" role="tab" id="<?php echo esc_attr($uid . '-t-monthly'); ?>" aria-controls="<?php echo esc_attr($uid . '-p-monthly'); ?>" aria-selected="true" tabindex="0" class="pa-kd-tab is-active" data-pa-kd-tab="monthly">Tren Bulanan</button>
+                    <button type="button" role="tab" id="<?php echo esc_attr($uid . '-t-radial'); ?>" aria-controls="<?php echo esc_attr($uid . '-p-radial'); ?>" aria-selected="false" tabindex="-1" class="pa-kd-tab" data-pa-kd-tab="radial">Jenis &amp; Komposisi</button>
+                </div>
+                <a class="pa-gp-more" href="<?php echo esc_url($statAllUrl); ?>">Detail &amp; Daftar →</a>
+            </div>
+        </div>
+
+        <div class="pa-kd-stage" role="tabpanel" id="<?php echo esc_attr($uid . '-p-monthly'); ?>" aria-labelledby="<?php echo esc_attr($uid . '-t-monthly'); ?>" data-pa-kd-panel="monthly">
+            <div class="pa-kd-inspector" aria-live="polite">
+                <strong class="pa-kd-insp-mo" data-pa-kd-f="month"><?php echo esc_html(($monthNames[$activeInspectorMo] ?? 'Bulan') . ' ' . $activeYr); ?></strong>
+                <div class="pa-kd-insp-metrics">
+                    <span>Diterima: <b data-pa-kd-f="in"><?php echo esc_html(number_format((int) $inspRow['diterima'], 0, ',', '.')); ?></b></span>
+                    <span>Diputus: <b class="is-gold" data-pa-kd-f="out"><?php echo esc_html(number_format((int) $inspRow['diputus'], 0, ',', '.')); ?></b></span>
+                    <span>Sisa: <b class="is-muted" data-pa-kd-f="rem"><?php echo esc_html(number_format((int) $inspRow['sisa'], 0, ',', '.')); ?></b></span>
+                    <span class="pa-kd-insp-pill">Selesai: <b data-pa-kd-f="pct"><?php echo (int) $inspPct; ?>%</b></span>
+                </div>
+            </div>
+
+            <div class="pa-kd-svg-scroll">
+                <svg class="pa-kd-iso-svg" viewBox="0 0 900 368" role="img" aria-label="<?php echo esc_attr('Grafik 3D Isometrik Perkembangan Perkara per Bulan Tahun ' . $activeYr); ?>">
+                    <defs>
+                        <linearGradient id="<?php echo esc_attr($uid . '-floor'); ?>" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#f1f7f4"/>
+                            <stop offset="100%" stop-color="#e4eee9"/>
+                        </linearGradient>
+                    </defs>
+                    <polygon points="40,290 112,226 872,226 840,318 60,318" fill="url(#<?php echo esc_attr($uid . '-floor'); ?>)" stroke="#d5e5de" stroke-width="1"/>
+                    <line x1="68" y1="252" x2="862" y2="252" stroke="#dce7e2" stroke-width="1" stroke-dasharray="4 5"/>
+                    <line x1="56" y1="286" x2="852" y2="286" stroke="#cbdbd3" stroke-width="1"/>
+                    <?php
+                    $hw = 15;
+                    $hd = 8;
+                    for ($i = 0; $i < 12; $i++) :
+                        $mNum    = $i + 1;
+                        $mr      = $monthMap[$mNum];
+                        $cx      = $baseXs[$i];
+                        $cy      = $baseYs[$i];
+                        $totH    = $mr['diterima'] > 0 ? max(38, (int) round(($mr['diterima'] / $maxMonthVal) * 168)) : 20;
+                        $doneRat = $mr['diterima'] > 0 ? min(1, $mr['diputus'] / $mr['diterima']) : 0.0;
+                        $lowH    = max(10, (int) round($totH * max(0.32, $doneRat * 0.72)));
+                        $capH    = max(14, $totH - $lowH);
+                        $colHex  = $barPalette[$i % 3];
+                        $colDark = ($i % 3 === 0) ? '#034a35' : (($i % 3 === 1) ? '#071710' : '#a96c07');
+                        $colTop  = ($i % 3 === 0) ? '#15936d' : (($i % 3 === 1) ? '#1e4234' : '#f2b134');
+                        $mPct    = $mr['diterima'] > 0 ? min(100, (int) round(($mr['diputus'] / $mr['diterima']) * 100)) : 0;
+                        $midY    = $cy - $lowH;
+                        $topY    = $midY - $capH;
+                        $isOdd   = ($i % 2 === 0);
+                        $lblY    = $isOdd ? max(28, $topY - 34) : min(344, $cy + 36);
+                        $tickY1  = $isOdd ? ($topY - $hd - 4) : ($cy + $hd + 2);
+                        $tickY2  = $isOdd ? ($lblY + 14) : ($lblY - 12);
+                        $isActCol = ($mNum === $activeInspectorMo);
+                    ?>
+                        <g class="pa-kd-iso-col<?php echo $isActCol ? ' is-hovered' : ''; ?>"
+                           tabindex="0"
+                           role="button"
+                           data-pa-kd-col="<?php echo (int) $mNum; ?>"
+                           data-m-label="<?php echo esc_attr(($monthNames[$mNum] ?? '') . ' ' . $activeYr); ?>"
+                           data-m-in="<?php echo esc_attr(number_format((int) $mr['diterima'], 0, ',', '.')); ?>"
+                           data-m-out="<?php echo esc_attr(number_format((int) $mr['diputus'], 0, ',', '.')); ?>"
+                           data-m-rem="<?php echo esc_attr(number_format((int) $mr['sisa'], 0, ',', '.')); ?>"
+                           data-m-pct="<?php echo (int) $mPct; ?>%"
+                           data-st-drill-month="<?php echo (int) $mNum; ?>"
+                           data-st-drill-bucket="all"
+                           aria-label="<?php echo esc_attr(($monthNames[$mNum] ?? '') . ' ' . $activeYr . ': Diterima ' . $mr['diterima'] . ', Diputus ' . $mr['diputus'] . ', Sisa ' . $mr['sisa']); ?>">
+                            <!-- Lower pedestal (settled share) -->
+                            <polygon points="<?php echo ($cx - $hw) . ',' . $cy . ' ' . $cx . ',' . ($cy + $hd) . ' ' . $cx . ',' . ($midY + $hd) . ' ' . ($cx - $hw) . ',' . $midY; ?>" fill="#ffffff" stroke="#d5e2dc" stroke-width="0.8"/>
+                            <polygon points="<?php echo $cx . ',' . ($cy + $hd) . ' ' . ($cx + $hw) . ',' . $cy . ' ' . ($cx + $hw) . ',' . $midY . ' ' . $cx . ',' . ($midY + $hd); ?>" fill="#e6eeea" stroke="#d5e2dc" stroke-width="0.8"/>
+                            <!-- Upper colored 3D prism -->
+                            <polygon points="<?php echo ($cx - $hw) . ',' . $midY . ' ' . $cx . ',' . ($midY + $hd) . ' ' . $cx . ',' . ($topY + $hd) . ' ' . ($cx - $hw) . ',' . $topY; ?>" fill="<?php echo esc_attr($colHex); ?>"/>
+                            <polygon points="<?php echo $cx . ',' . ($midY + $hd) . ' ' . ($cx + $hw) . ',' . $midY . ' ' . ($cx + $hw) . ',' . $topY . ' ' . $cx . ',' . ($topY + $hd); ?>" fill="<?php echo esc_attr($colDark); ?>"/>
+                            <polygon points="<?php echo $cx . ',' . ($topY - $hd) . ' ' . ($cx + $hw) . ',' . $topY . ' ' . $cx . ',' . ($topY + $hd) . ' ' . ($cx - $hw) . ',' . $topY; ?>" fill="<?php echo esc_attr($colTop); ?>"/>
+                            <text x="<?php echo $cx; ?>" y="<?php echo (int) ($topY + 4); ?>" text-anchor="middle" class="pa-kd-cap-txt"><?php echo esc_html(strtoupper($monthShort[$mNum] ?? '')); ?></text>
+                            <line x1="<?php echo $cx; ?>" y1="<?php echo $tickY1; ?>" x2="<?php echo $cx; ?>" y2="<?php echo $tickY2; ?>" stroke="#9eb3aa" stroke-width="1" stroke-dasharray="2 2"/>
+                            <text x="<?php echo $cx; ?>" y="<?php echo $lblY; ?>" text-anchor="middle" class="pa-kd-mo-lbl"><?php echo esc_html($monthShort[$mNum] ?? ''); ?></text>
+                            <text x="<?php echo $cx; ?>" y="<?php echo $lblY + 12; ?>" text-anchor="middle" class="pa-kd-mo-val"><?php echo esc_html($mr['diterima'] . ' / ' . $mr['diputus']); ?></text>
+                            <title><?php echo esc_html(($monthNames[$mNum] ?? '') . ' — Masuk: ' . $mr['diterima'] . ', Putus: ' . $mr['diputus'] . ', Sisa: ' . $mr['sisa']); ?></title>
+                        </g>
+                    <?php endfor; ?>
+                </svg>
+            </div>
+        </div>
+
+        <div class="pa-kd-stage" role="tabpanel" id="<?php echo esc_attr($uid . '-p-radial'); ?>" aria-labelledby="<?php echo esc_attr($uid . '-t-radial'); ?>" data-pa-kd-panel="radial" hidden>
+            <div class="pa-kd-svg-scroll">
+                <svg class="pa-kd-radial-svg" viewBox="0 0 880 344" role="img" aria-label="<?php echo esc_attr('Diagram Cincin Radial Komposisi Perkara Tahun ' . $activeYr); ?>">
+                    <?php
+                    $rcx = 588;
+                    $rcy = 172;
+                    foreach ($radialItems as $ri => $item) :
+                        $rad     = $ringRadii[$ri] ?? 58;
+                        $clr     = $ringPalette[$ri] ?? '#056e4f';
+                        $circ    = 2 * M_PI * $rad;
+                        $arcFrac = max(0.08, min(0.84, ($item['pct'] > 0 ? ($item['pct'] / 100) * 0.84 + 0.12 : 0.14)));
+                        $dashLen = round($circ * $arcFrac, 1);
+                        $dashGap = round($circ, 1);
+                        $ly      = 46 + ($ri * 62);
+                        $anchorY = $rcy - $rad;
+                        $elbowX  = 392 - ($ri * 14);
+                        $pctStr  = number_format((float) $item['pct'], 1, ',', '.') . '%';
+                        $nmShort = mb_strlen($item['label'], 'UTF-8') > 34 ? (mb_substr($item['label'], 0, 32, 'UTF-8') . '…') : $item['label'];
+                    ?>
+                        <g class="pa-kd-radial-item" tabindex="0">
+                            <circle cx="<?php echo $rcx; ?>" cy="<?php echo $rcy; ?>" r="<?php echo $rad; ?>" fill="none" stroke="#e5eee9" stroke-width="12"/>
+                            <circle cx="<?php echo $rcx; ?>" cy="<?php echo $rcy; ?>" r="<?php echo $rad; ?>" fill="none" stroke="<?php echo esc_attr($clr); ?>" stroke-width="12" stroke-linecap="round" stroke-dasharray="<?php echo $dashLen . ' ' . $dashGap; ?>" transform="rotate(-90 <?php echo $rcx . ' ' . $rcy; ?>)"/>
+                            <polyline points="<?php echo '88,' . $ly . ' ' . $elbowX . ',' . $ly . ' ' . $rcx . ',' . $anchorY; ?>" fill="none" stroke="#94a3b8" stroke-width="1.25" class="pa-kd-leader"/>
+                            <circle cx="<?php echo $rcx; ?>" cy="<?php echo $anchorY; ?>" r="3.4" fill="<?php echo esc_attr($clr); ?>" stroke="#ffffff" stroke-width="1.5"/>
+                            <circle cx="58" cy="<?php echo $ly - 8; ?>" r="14" fill="#f8fbf9" stroke="<?php echo esc_attr($clr); ?>" stroke-width="1.8"/>
+                            <text x="58" y="<?php echo $ly - 4; ?>" text-anchor="middle" class="pa-kd-ring-num" fill="<?php echo esc_attr($clr); ?>"><?php echo esc_html(str_pad((string) ($ri + 1), 2, '0', STR_PAD_LEFT)); ?></text>
+                            <text x="88" y="<?php echo $ly - 8; ?>" class="pa-kd-ring-pct" fill="<?php echo esc_attr($clr); ?>"><?php echo esc_html($pctStr); ?></text>
+                            <text x="88" y="<?php echo $ly + 14; ?>" class="pa-kd-ring-lbl"><?php echo esc_html($nmShort . ' · ' . number_format((int) $item['count'], 0, ',', '.') . ' Perkara'); ?></text>
+                        </g>
+                    <?php endforeach; ?>
+                    <circle cx="<?php echo $rcx; ?>" cy="<?php echo $rcy; ?>" r="44" fill="#ffffff" stroke="#d5e5de" stroke-width="1.4"/>
+                    <text x="<?php echo $rcx; ?>" y="<?php echo $rcy - 8; ?>" text-anchor="middle" class="pa-kd-hub-kicker">TOTAL</text>
+                    <text x="<?php echo $rcx; ?>" y="<?php echo $rcy + 12; ?>" text-anchor="middle" class="pa-kd-hub-val"><?php echo esc_html(number_format($displayTotRad, 0, ',', '.')); ?></text>
+                    <text x="<?php echo $rcx; ?>" y="<?php echo $rcy + 26; ?>" text-anchor="middle" class="pa-kd-hub-sub">Tahun <?php echo (int) $activeYr; ?></text>
+                </svg>
+            </div>
+            <?php if (!empty($otherPills)) : ?>
+                <div class="pa-kd-others">
+                    <span class="pa-kd-others-lbl">Lainnya:</span>
+                    <?php foreach ($otherPills as $op) : ?>
+                        <span class="pa-kd-other-pill"><?php echo esc_html($op['label']); ?> <b><?php echo (int) $op['count']; ?></b></span>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="pa-kd-insights">
+            <article class="pa-kd-ins-card">
+                <div class="pa-kd-ins-txt">
+                    <span class="pa-kd-ins-kicker">Sorotan Dominan</span>
+                    <strong class="pa-kd-ins-name"><?php echo esc_html((string) $topInsight['label']); ?></strong>
+                    <b class="pa-kd-ins-num"><?php echo esc_html(number_format((int) $topInsight['count'], 0, ',', '.')); ?></b>
+                    <small><?php echo esc_html(number_format((float) $topInsight['pct'], 1, ',', '.') . '% dari total tercatat'); ?></small>
+                </div>
+                <div class="pa-kd-wave-bars" aria-hidden="true">
+                    <span></span><span></span><span></span>
+                </div>
+            </article>
+            <article class="pa-kd-ins-card">
+                <div class="pa-kd-ins-txt">
+                    <span class="pa-kd-ins-kicker">Rasio Penyelesaian</span>
+                    <strong class="pa-kd-ins-name">Perkara Putus / Beban</strong>
+                    <b class="pa-kd-ins-num is-gold"><?php echo esc_html(number_format((float) $sum['ratio'], 1, ',', '.') . '%'); ?></b>
+                    <small><?php echo esc_html($sum['has_ecourt'] ? ('e-Court: ' . number_format((float) $sum['ecourt_pct'], 1, ',', '.') . '% dari perkara masuk') : ('Diputus ' . number_format((int) $sum['diputus'], 0, ',', '.') . ' dari beban ' . number_format((int) $sum['beban'], 0, ',', '.'))); ?></small>
+                </div>
+                <svg class="pa-kd-spark" viewBox="0 0 124 52" aria-hidden="true" focusable="false">
+                    <defs>
+                        <linearGradient id="<?php echo esc_attr($uid . '-spg'); ?>" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.34"/>
+                            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.02"/>
+                        </linearGradient>
+                    </defs>
+                    <path class="pa-kd-spark-area" d="<?php echo esc_attr($sparkAreaD); ?>" fill="url(#<?php echo esc_attr($uid . '-spg'); ?>)"/>
+                    <path d="<?php echo esc_attr($sparkLineD); ?>" fill="none" stroke="#fde68a" stroke-width="1.6" stroke-dasharray="3 3"/>
+                    <path id="<?php echo esc_attr($uid . '-sppath'); ?>" class="pa-kd-spark-draw" pathLength="100" d="<?php echo esc_attr($sparkLineD); ?>" fill="none" stroke="#d97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="<?php echo $sparkLastX; ?>" cy="<?php echo $sparkLastY; ?>" r="6" class="pa-kd-spark-halo" fill="#f59e0b"/>
+                    <circle cx="<?php echo $sparkLastX; ?>" cy="<?php echo $sparkLastY; ?>" r="2.8" fill="#ffffff" stroke="#b45309" stroke-width="1.8"/>
+                    <?php foreach (array_slice($sparkPts, 0, 4) as $di => $dp) : ?>
+                        <circle cx="<?php echo $dp[0]; ?>" cy="<?php echo $dp[1]; ?>" r="2.3" class="pa-kd-spark-dot d<?php echo (int) ($di + 1); ?>" fill="#056e4f"/>
+                    <?php endforeach; ?>
+                </svg>
+            </article>
+        </div>
+
+        <div class="pa-stats-panel-foot">
+            <span>Sumber resmi: <strong><?php echo esc_html($srcLabel); ?></strong> · Periode <?php echo (int) $activeYr; ?> (s.d. <?php echo esc_html($monthNames[$maxMo] ?? ''); ?>)</span>
+            <a href="<?php echo esc_url($statAllUrl); ?>">Lihat Grafik &amp; Daftar Perkara →</a>
+        </div>
+    </section>
+    <?php
+    return (string) ob_get_clean();
+}
+
 function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara', int $widthCols = 5, string $statsStyle = 'auto'): string {
     $resolved   = pa_portal_resolve_statistik_data();
     $sorted     = is_array($resolved['rows'] ?? null) ? $resolved['rows'] : array();
@@ -6947,7 +7302,11 @@ function pa_portal_render_stats_widget(string $heading = 'Statistik Perkara', in
     $rows       = !empty($yrData['rows']) ? $yrData['rows'] : $sorted;
     $activeYr   = !empty($yrData['year']) ? (int) $yrData['year'] : (int) wp_date('Y');
     $statUrl    = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('statistik-perkara') : home_url('/statistik-perkara/');
-    $styleNorm  = in_array($statsStyle, array('auto', 'compact', 'wide_chart'), true) ? $statsStyle : 'auto';
+    $styleNorm  = in_array($statsStyle, array('auto', 'compact', 'wide_chart', 'kinetic_deck'), true) ? $statsStyle : 'auto';
+    $cfgPreset  = function_exists('pa_sinova_get_settings') ? (string) (pa_sinova_get_settings()['active_theme_preset'] ?? '') : '';
+    if ($styleNorm === 'kinetic_deck' || ($styleNorm === 'auto' && $cfgPreset === 'fomalhaut')) {
+        return pa_portal_render_statistik_kinetic_deck($heading, $rows, $activeYr, $statUrl, (string) ($resolved['source'] ?? 'portal'));
+    }
     $useWide    = ($styleNorm === 'wide_chart') || ($styleNorm === 'auto' && $widthCols >= 9);
 
     // Tata letak lebar (>=9 kolom atau mode wide_chart): tampilkan Keadaan Perkara + Grafik Perkembangan Bulanan

@@ -250,9 +250,9 @@ final class CanopusV334FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringContainsString('z-index: 40 !important;', $uiSrc);
         $this->assertStringContainsString('align-items: stretch !important;', $uiSrc);
 
-        // 2. Feature #5: inline_bar navbar, Opsi E Elnath & Sirius Special Edition after Elnath (D = Dubhe reserved for v4.0)
+        // 2. Feature #5: inline_bar navbar, Opsi E Elnath, Opsi F Fomalhaut & Sirius Special Edition (D = Dubhe reserved for v4.0)
         $presets = pa_sinova_theme_presets_catalog();
-        $this->assertSame(array('altair', 'baham', 'canopus', 'elnath', 'sirius', 'custom'), array_keys($presets));
+        $this->assertSame(array('altair', 'baham', 'canopus', 'elnath', 'fomalhaut', 'sirius', 'custom'), array_keys($presets));
         $this->assertTrue(isset($presets['elnath']));
         $this->assertSame('inline_bar', $presets['elnath']['visual']['navbar_style'] ?? '');
         $this->assertSame('white_auto_dark', $presets['elnath']['visual']['header_top_style'] ?? '');
@@ -997,6 +997,125 @@ final class CanopusV334FeaturesTest extends PA_Sinova_TestCase {
             $this->assertStringContainsString('!pa_home_page_cache_is_error_subrequest()', $cacheSrc);
         } finally {
             $_SERVER = $prevServer;
+        }
+    }
+
+    public function testV338FomalhautPresetKineticStatsArchRailsAndTelemetry(): void {
+        $presets = pa_sinova_theme_presets_catalog();
+        $this->assertTrue(isset($presets['fomalhaut']));
+        $fom = $presets['fomalhaut'];
+        $this->assertSame('Opsi F · Fomalhaut', $fom['label'] ?? '');
+        $this->assertSame('panorama_dock', $fom['visual']['hero_layout'] ?? '');
+        $this->assertSame('floating_dock', $fom['visual']['services_style'] ?? '');
+        $this->assertSame('clean_flat', $fom['visual']['navbar_style'] ?? '');
+        $this->assertSame('white_auto_dark', $fom['visual']['header_top_style'] ?? '');
+        $this->assertSame('panorama_dock', pa_sinova_normalize_hero_layout('panorama_dock'));
+        $fomStats = array_values(array_filter($fom['blocks'], static fn ($b) => ($b['type'] ?? '') === 'stats'));
+        $this->assertSame('kinetic_deck', $fomStats[0]['config']['stats_style'] ?? '');
+
+        $prevOpts = $GLOBALS['pa_test_options'];
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+        try {
+            update_option('pa_portal_records_db_ver', PA_PORTAL_RECORDS_DB_VER, false);
+            if (defined('PA_SINOVA_HUB_DB_VER')) {
+                update_option('pa_sinova_hub_db_ver', PA_SINOVA_HUB_DB_VER, false);
+            }
+            $GLOBALS['wpdb'] = new class {
+                public string $prefix = 'wp_';
+                public function prepare(string $q, ...$args): string { return $q; }
+                public function get_results(string $q, $output = null): array { return array(); }
+                public function get_var(string $q) { return null; }
+                public function get_col(string $q): array { return array(); }
+                public function get_row(string $q, $output = null) { return null; }
+                public function query(string $q) { return 1; }
+                public function insert(string $t, array $d) { return 1; }
+                public function update(string $t, array $d, array $w) { return 1; }
+                public function esc_like(string $s): string { return addcslashes($s, '_%\\'); }
+                public function get_charset_collate(): string { return 'DEFAULT CHARACTER SET utf8mb4'; }
+            };
+            update_option('pa_sinova_starter_settings', array(
+                'satker_name'         => 'Pengadilan Agama Uji Fomalhaut',
+                'hero_layout'         => 'panorama_dock',
+                'services_style'      => 'floating_dock',
+                'active_theme_preset' => 'fomalhaut',
+                'home_hero_title'     => 'Portal Peradilan Modern Transparan & Hidup',
+                'sipp_slide_url'      => 'https://sipp.pa-uji.go.id/slide_sidang',
+            ), false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $cfg = pa_sinova_get_settings();
+
+            // 1. Panorama dock hero renders HUD, Bezier waves & two-tone gold title without .innerHTML
+            $heroHtml = pa_sinova_render_home_hero_or_slider($cfg, array('type' => 'hero_slider', 'config' => array('autoplay_sec' => 6)));
+            $this->assertStringContainsString('pa-hero-panorama', $heroHtml);
+            $this->assertStringContainsString('pa-hp-hud', $heroHtml);
+            $this->assertStringContainsString('pa-hp-waves', $heroHtml);
+            $this->assertStringContainsString('pa-hp-gold', $heroHtml);
+            $this->assertStringNotContainsString('.innerHTML', $heroHtml);
+
+            // 2. Floating dock services block
+            $svcHtml = pa_sinova_render_home_block_item(array(
+                'type'   => 'services',
+                'title'  => 'Layanan Utama',
+                'w'      => 12,
+                'config' => array('services_style' => 'floating_dock', 'items' => pa_sinova_sirius_default_service_items()),
+            ), $cfg);
+            $this->assertStringContainsString('pa-svc-floating-dock', $svcHtml);
+            $this->assertStringContainsString('pa-sfd-card', $svcHtml);
+
+            // 3. Kinetic Statistics Deck (3D Isometric + 5-Ring Radial + Wave Bars + Sparkline)
+            $sampleRows = array(
+                array('title' => 'Januari 2026', 'event_date' => '2026-01-01', 'meta_json' => wp_json_encode(array('sisa_lalu' => 25, 'diterima' => 110, 'diputus' => 98, 'ecourt' => 104, 'sisa' => 37, 'gugatan' => 90, 'permohonan' => 20))),
+                array('title' => 'Februari 2026', 'event_date' => '2026-02-01', 'meta_json' => wp_json_encode(array('sisa_lalu' => 37, 'diterima' => 124, 'diputus' => 115, 'ecourt' => 120, 'sisa' => 46, 'gugatan' => 100, 'permohonan' => 24))),
+            );
+            $kdHtml = pa_portal_render_statistik_kinetic_deck('Statistik Perkara', $sampleRows, 2026, 'https://example.test/statistik-perkara/', 'portal');
+            $this->assertStringContainsString('pa-kd-iso-svg', $kdHtml);
+            $this->assertStringContainsString('pa-kd-radial-svg', $kdHtml);
+            $this->assertStringContainsString('pa-kd-wave-bars', $kdHtml);
+            $this->assertStringContainsString('pa-kd-spark-draw', $kdHtml);
+            $this->assertStringContainsString('data-pa-kd-col="12"', $kdHtml);
+            $this->assertStringNotContainsString('.innerHTML', $kdHtml);
+
+            // 4. Beranda renders architectural glowing double rails under Fomalhaut
+            update_option('pa_sinova_home_blocks', $fom['blocks'], false);
+            $berandaHtml = pa_sinova_render_beranda();
+            $this->assertStringContainsString('has-arch-rails', $berandaHtml);
+            $this->assertStringContainsString('pa-arch-rails-svg', $berandaHtml);
+
+            // 5. Non-destructive preset switching preserves custom blocks & prevents default blk_kalender leak onto Sirius/Canopus
+            $customBlocks = array(
+                array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Hero', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('slides' => array(array('image_url' => 'https://example.test/custom-hero.jpg', 'title' => 'Slide Kustom')))),
+                array('id' => 'blk_sch', 'type' => 'schedule', 'title' => 'Jadwal', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('embed_url' => 'https://sipp.pa-uji.go.id/slide_sidang')),
+                array('id' => 'blk_my_custom', 'type' => 'custom', 'title' => 'Blok Saya', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('content' => 'Halo Fomalhaut')),
+            );
+            update_option('pa_sinova_home_blocks', $customBlocks, false);
+            $resFom = pa_sinova_apply_theme_preset('fomalhaut');
+            $this->assertTrue((bool) ($resFom['ok'] ?? false));
+            $afterFom = pa_sinova_get_home_blocks();
+            $this->assertTrue(count(array_filter($afterFom, static fn ($b) => ($b['id'] ?? '') === 'blk_my_custom')) === 1);
+            $this->assertTrue(count(array_filter($afterFom, static fn ($b) => ($b['type'] ?? '') === 'kalender_kegiatan')) === 1);
+
+            $resSir = pa_sinova_apply_theme_preset('sirius');
+            $this->assertTrue((bool) ($resSir['ok'] ?? false));
+            $afterSir = pa_sinova_get_home_blocks();
+            $this->assertTrue(count(array_filter($afterSir, static fn ($b) => ($b['id'] ?? '') === 'blk_my_custom')) === 1);
+            $this->assertTrue(count(array_filter($afterSir, static fn ($b) => ($b['type'] ?? '') === 'kalender_kegiatan')) === 0);
+
+            // 6. Demo CSS/HTML/JS & telemetry payload checks
+            $demoCss   = (string) file_get_contents(PA_SINOVA_ROOT . '/site/assets/demo.css');
+            $stylesCss = (string) file_get_contents(PA_SINOVA_ROOT . '/site/assets/styles.css');
+            $demoHtml  = (string) file_get_contents(PA_SINOVA_ROOT . '/site/demo.html');
+            $cfgSrc    = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/00-pa-sinova-config.php');
+            $uiSrc     = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+            $this->assertSame(0, (int) preg_match('/transition:\s*all\b/i', $demoCss));
+            $this->assertSame(0, (int) preg_match('/transition:\s*all\b/i', $stylesCss));
+            $this->assertStringContainsString('data-demo-preset="fomalhaut"', $demoHtml);
+            $this->assertStringContainsString("'theme_preset'", $cfgSrc);
+            $this->assertStringNotContainsString('.innerHTML', $uiSrc);
+        } finally {
+            $GLOBALS['pa_test_options']         = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+            $GLOBALS['wpdb']                    = $prevWpdb;
         }
     }
 }

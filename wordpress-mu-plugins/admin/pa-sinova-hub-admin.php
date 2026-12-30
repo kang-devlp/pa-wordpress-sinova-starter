@@ -3615,6 +3615,12 @@ function pa_sinova_render_admin_page(): void {
         .pa-twf.is-elnath .pa-twf-nav::after{content:"";width:32px;height:3px;border-radius:2px;background:linear-gradient(90deg,#64748b 0 9px,#94a3b8 11px 20px,#ff9900 22px 32px)}
         .pa-twf.is-elnath .pa-twf-hero{background:linear-gradient(90deg,#043927,#056e4f)}
         .pa-twf.is-elnath .pa-twf-cell{background:#f0fdf4;border-color:#a7f3d0}
+        .pa-twf.is-fomalhaut .pa-twf-nav{background:#fff;border:1px solid #d5e5de;border-bottom:1.5px dashed #C9A227;display:flex;align-items:center;justify-content:center}
+        .pa-twf.is-fomalhaut .pa-twf-nav::before{content:"";width:44px;height:3px;border-radius:2px;background:linear-gradient(90deg,#056e4f 0 12px,#94a3b8 14px 28px,#C9A227 30px 44px)}
+        .pa-twf.is-fomalhaut .pa-twf-hero{height:24px;background:linear-gradient(120deg,#022c22 0%,#056e4f 72%,#b4892a 100%);position:relative}
+        .pa-twf.is-fomalhaut .pa-twf-hero-pill{background:linear-gradient(90deg,#fff 0 58%,#fde68a 58% 100%);width:54%}
+        .pa-twf.is-fomalhaut .pa-twf-svc{margin-top:-9px;position:relative;z-index:2;padding:0 3px}
+        .pa-twf.is-fomalhaut .pa-twf-cell{background:#fff;border:1px solid #d5e5de;border-bottom:2px solid #C9A227;box-shadow:0 2px 5px rgba(2,44,34,.12)}
         .pa-twf.is-custom .pa-twf-hero{background:linear-gradient(90deg,#334155,#475569)}
         .pa-quick-flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;background:#f8fbf9;border:1px solid #d5e6dc;border-radius:10px;padding:12px 14px;margin-bottom:14px}
         .pa-qf-item label{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:#043927;margin-bottom:4px}
@@ -8989,11 +8995,11 @@ function pa_sinova_render_admin_page(): void {
             $svcStyCat  = function_exists('pa_sinova_services_style_catalog') ? pa_sinova_services_style_catalog() : array();
             ?>
 
-            <section class="pa-preset-hub" aria-label="Pilihan 6 Paket Tampilan Beranda">
+            <section class="pa-preset-hub" aria-label="Pilihan 7 Paket Tampilan Beranda">
                 <div class="pa-preset-head">
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                         <strong style="font-size:14.5px;color:#043927;">Pilih Paket Tampilan Beranda</strong>
-                        <?php echo pa_sinova_info_tip('Satker bebas berganti tampilan lintas versi (Altair, Baham, Canopus, Elnath, Sirius Edisi Spesial, & Custom Satker; huruf D = Dubhe dicadangkan untuk v4.0). Slide Hero, URL SIPP, blok kustom (aktif maupun nonaktif), menu navigasi, berita, & arsip dokumen tetap aman dipertahankan, dan 5 riwayat terakhir dicadangkan otomatis.', 'Info Paket Tampilan'); ?>
+                        <?php echo pa_sinova_info_tip('Satker bebas berganti tampilan lintas versi (Altair, Baham, Canopus, Elnath, Fomalhaut, Sirius Edisi Spesial, & Custom Satker; huruf D = Dubhe dicadangkan untuk v4.0). Slide Hero, URL SIPP, blok kustom (aktif maupun nonaktif), menu navigasi, berita, & arsip dokumen tetap aman dipertahankan, dan 5 riwayat terakhir dicadangkan otomatis.', 'Info Paket Tampilan'); ?>
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                         <?php if ($hasHomeBak) : ?>
@@ -9009,7 +9015,7 @@ function pa_sinova_render_admin_page(): void {
                 </div>
 
                 <div class="pa-theme-grid">
-                    <?php foreach (array('altair', 'baham', 'canopus', 'elnath', 'sirius', 'custom') as $tKey) :
+                    <?php foreach (array('altair', 'baham', 'canopus', 'elnath', 'fomalhaut', 'sirius', 'custom') as $tKey) :
                         if (empty($themeCatalog[$tKey])) {
                             continue;
                         }
@@ -9022,7 +9028,7 @@ function pa_sinova_render_admin_page(): void {
                         <div class="pa-theme-card<?php echo $isAct ? ' is-active' : ''; ?>" title="<?php echo esc_attr($tipTxt); ?>">
                             <div>
                                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
-                                    <span class="pa-preset-badge" style="<?php echo $isCustomModified ? 'background:#fef3c7;color:#92400e;' : ($isAct ? 'background:#056e4f;color:#fff;' : ($tKey === 'canopus' ? 'background:#fef3c7;color:#92400e;' : ($tKey === 'sirius' ? 'background:#d1fae5;color:#065f46;' : ($tKey === 'elnath' ? 'background:#ffedd5;color:#9a3412;' : 'background:#e2e8f0;color:#334155;')))); ?>"><?php echo esc_html($badgeTx); ?></span>
+                                    <span class="pa-preset-badge" style="<?php echo $isCustomModified ? 'background:#fef3c7;color:#92400e;' : ($isAct ? 'background:#056e4f;color:#fff;' : ($tKey === 'canopus' ? 'background:#fef3c7;color:#92400e;' : ($tKey === 'fomalhaut' ? 'background:#fef9c3;color:#854d0e;border:1px solid #fde047;' : ($tKey === 'sirius' ? 'background:#d1fae5;color:#065f46;' : ($tKey === 'elnath' ? 'background:#ffedd5;color:#9a3412;' : 'background:#e2e8f0;color:#334155;'))))); ?>"><?php echo esc_html($badgeTx); ?></span>
                                     <?php echo pa_sinova_info_tip($tipTxt, 'Info ' . $pr['label']); ?>
                                 </div>
                                 <div class="pa-twf is-<?php echo esc_attr($tKey); ?>" aria-hidden="true">
@@ -9193,7 +9199,7 @@ function pa_sinova_render_admin_page(): void {
                         </select>
                     </div>
                     <div class="pa-qf-item">
-                        <label for="pa-qf-svc">5. Pintasan Layanan <?php echo pa_sinova_info_tip('7 gaya Pintasan Layanan Utama termasuk Clean Civic, The Judicial Registry, Ledger 01–08, & Band Zamrud Canopus.', 'Info Layanan'); ?></label>
+                        <label for="pa-qf-svc">5. Pintasan Layanan <?php echo pa_sinova_info_tip('8 gaya Pintasan Layanan Utama termasuk Floating Dock (Fomalhaut), Clean Civic, The Judicial Registry, Ledger 01–08, & Band Zamrud Canopus.', 'Info Layanan'); ?></label>
                         <select id="pa-qf-svc" name="services_style">
                             <?php foreach ($svcStyCat as $ssKey => $ssLbl) : ?>
                                 <option value="<?php echo esc_attr($ssKey); ?>" <?php selected($curSvcSty, $ssKey); ?>><?php echo esc_html($ssLbl); ?></option>
@@ -11216,7 +11222,7 @@ function pa_sinova_render_admin_page(): void {
                                             </div>
                                         </div>
                                     </td></tr>
-                                    <tr><th>Gaya Pintasan Layanan Utama <?php echo pa_sinova_info_tip('Pilih 7 gaya tampilan blok Pintasan Layanan Utama tanpa menghapus tautan layanan wajib. Termasuk Clean Civic (ikon dwitona ringan), The Judicial Registry, Ledger 01–08, Band Zamrud Kontras (Canopus), Dock Strip, & Daftar Editorial.', 'Info Gaya Pintasan Layanan'); ?></th><td>
+                                    <tr><th>Gaya Pintasan Layanan Utama <?php echo pa_sinova_info_tip('Pilih 8 gaya tampilan blok Pintasan Layanan Utama tanpa menghapus tautan layanan wajib. Termasuk Floating Dock (Fomalhaut), Clean Civic (ikon dwitona ringan), The Judicial Registry, Ledger 01–08, Band Zamrud Kontras (Canopus), Dock Strip, & Daftar Editorial.', 'Info Gaya Pintasan Layanan'); ?></th><td>
                                         <select name="services_style" class="regular-text" aria-label="Gaya Pintasan Layanan Utama">
                                             <?php foreach ((function_exists('pa_sinova_services_style_catalog') ? pa_sinova_services_style_catalog() : array()) as $ssKey => $ssLbl) : ?>
                                                 <option value="<?php echo esc_attr($ssKey); ?>" <?php selected($cfg['services_style'] ?? 'cards', $ssKey); ?>><?php echo esc_html($ssLbl); ?></option>

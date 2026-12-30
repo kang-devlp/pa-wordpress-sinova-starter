@@ -5,7 +5,7 @@ Kode sumber terbuka untuk endpoint telemetri **Opt-In Sukarela (Default OFF)** p
 ## Data yang Diterima (Hanya Jika Admin Satker Klik *Setuju & Daftarkan*)
 - `satker_name` — Nama Satuan Kerja
 - `domain` — Domain portal resmi (lingkungan lokal `localhost`/`*.local` otomatis dilewati)
-- `version`, `build`, `runtime_mode` — Versi PA SINOVA & mode pemasangan (`plugin` / `mu-plugin`)
+- `version`, `build`, `runtime_mode`, `theme_preset`, `navbar_style` — Versi PA SINOVA, mode pemasangan (`plugin` / `mu-plugin`), dan paket tampilan aktif (`altair` / `baham` / `canopus` / `elnath` / `fomalhaut` / `sirius` / `custom` / `adoption`)
 - `php_version`, `wp_version` — Versi PHP & WordPress
 
 **Tidak pernah menyimpan:** alamat IP pengunjung/admin, kredensial/password, isi database perkara, daftar user, maupun akses balik ke server satker. Entri kedaluwarsa otomatis setelah 180 hari tidak aktif atau dapat dihapus langsung lewat tombol **Opt-Out** di WP Admin.

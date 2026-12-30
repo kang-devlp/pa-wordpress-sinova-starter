@@ -54,6 +54,19 @@
       cfMode: 'coverflow',
       accent: 'orange'
     },
+    fomalhaut: {
+      label: 'Opsi F · Fomalhaut (Panorama, Garis Elegan & Statistik 3D/Radial)',
+      hdr: 'white_auto_dark',
+      hdrLabel: 'Putih Adaptif + Rel Garis Ganda Bercahaya',
+      nav: 'clean_flat',
+      hero: 'panorama_dock',
+      svc: 'floating_dock',
+      svcLabel: 'Dock Kartu Mengambang Kaki Hero (8 Kartu)',
+      sched: 'kinetic_deck',
+      sippStrip: false,
+      cfMode: 'coverflow',
+      accent: 'emerald'
+    },
     sirius: {
       label: 'Sirius ★ Edisi Spesial (Putih Bersih Presisi Tengah & Adaptif Dark Mode)',
       hdr: 'white_auto_dark',
@@ -350,6 +363,43 @@
       return;
     }
 
+    if (mode === 'panorama_dock') {
+      var pano = el('div', 'hero-slider hero-panorama-demo');
+      var hud = el('div', 'dp-hp-hud');
+      var hLeft = el('span', 'dp-hp-hud-l');
+      hLeft.appendChild(el('span', 'dp-hp-dot', ''));
+      hLeft.appendChild(el('span', '', 'Opsi F · Fomalhaut · Panorama & Statistik Hidup'));
+      hud.appendChild(hLeft);
+      var prog = el('span', 'dp-hp-prog');
+      prog.appendChild(el('span', 'dp-hp-prog-fill', ''));
+      hud.appendChild(prog);
+      hud.appendChild(el('span', 'dp-hp-court', 'PA Contoh'));
+      pano.appendChild(hud);
+
+      var pGrid = el('div', 'hero-slide-grid');
+      var pCopy = el('div', '');
+      pCopy.appendChild(el('span', 'dp-pill-badge', 'SINTESIS ELEGAN · BARU v3.3.8'));
+      var h1 = el('h1', '', 'Portal Peradilan Modern ');
+      h1.appendChild(el('span', 'dp-gold-txt', 'Transparan & Hidup'));
+      pCopy.appendChild(h1);
+      pCopy.appendChild(el('p', '', 'Banner gambar panorama ber-HUD progres, dock layanan mengambang di kaki hero, rel garis arsitektural ganda bercahaya, serta grafik statistik 3D isometrik & cincin radial.'));
+      var pBtns = el('div', 'dp-hero-btns');
+      var pb1 = el('a', 'dp-btn-light dp-btn-gold', 'Jelajahi Layanan →');
+      pb1.href = '#dp-services-sec';
+      var pb2 = el('a', 'dp-btn-outline', 'Lihat Grafik 3D →');
+      pb2.href = '#dp-sched-sec';
+      pBtns.appendChild(pb1);
+      pBtns.appendChild(pb2);
+      pCopy.appendChild(pBtns);
+      var pArt = el('div', 'hero-split-art');
+      pArt.appendChild(makeCourtSvg());
+      pGrid.appendChild(pCopy);
+      pGrid.appendChild(pArt);
+      pano.appendChild(pGrid);
+      mount.appendChild(pano);
+      return;
+    }
+
     // editorial_slider (Canopus / Sirius Edisi Spesial / Custom)
     var slider = el('div', 'hero-slider');
     var grid = el('div', 'hero-slide-grid');
@@ -414,6 +464,7 @@
     if (pill) {
       var labels = {
         clean_civic: 'Gaya: Clean Civic (8 Kartu Dwi-Warna)',
+        floating_dock: 'Gaya: Floating Dock Mengambang (Fomalhaut)',
         emerald_band: 'Gaya: Emerald Band (Canopus)',
         judicial_registry: 'Gaya: The Judicial Registry (01–08)',
         cards: 'Gaya: Kartu Klasik (Altair)'
@@ -421,12 +472,12 @@
       pill.textContent = labels[style] || labels.clean_civic;
     }
 
-    var grid = el('div', 'svc-grid');
+    var grid = el('div', 'svc-grid' + (style === 'floating_dock' ? ' is-floating-dock' : ''));
     SERVICES.forEach(function (svc, idx) {
       var a = el('a', '');
       a.href = '#dp-sched-sec';
-      if (style === 'clean_civic') {
-        a.className = 'svc-card-clean' + (svc.key === 'eac' ? ' is-eac' : (svc.key === 'siwas' ? ' is-siwas' : ''));
+      if (style === 'clean_civic' || style === 'floating_dock') {
+        a.className = (style === 'floating_dock' ? 'svc-card-dock' : 'svc-card-clean') + (svc.key === 'eac' ? ' is-eac' : (svc.key === 'siwas' ? ' is-siwas' : ''));
         var ico = el('span', 'svc-ico-box', makeServiceIcon(svc.key));
         var txtWrap = el('div', '');
         txtWrap.appendChild(el('strong', '', svc.title));
@@ -618,6 +669,84 @@
       feed.appendChild(row);
     });
     schedCard.appendChild(feed);
+
+    if (schedMode === 'kinetic_deck') {
+      var kWrap = el('div', 'sched-feed-wrap is-fomalhaut-deck');
+      var kCard = el('div', 'dp-card dp-kd-demo');
+      var kHead = el('div', 'dp-sec-head dp-compact-head');
+      var kTit = el('div', '');
+      kTit.appendChild(el('span', 'dp-kicker', 'Grafik Hidup · 3D Isometrik & Cincin Radial'));
+      kTit.appendChild(el('h2', '', 'Statistik & Komposisi Perkara 2026'));
+      kHead.appendChild(kTit);
+      kHead.appendChild(el('span', 'dp-tag-pill', 'Opsi F · Strict-CSP'));
+      kCard.appendChild(kHead);
+
+      var kSvgWrap = el('div', 'svg-chart-wrap');
+      var nsK = 'http://www.w3.org/2000/svg';
+      var iso = document.createElementNS(nsK, 'svg');
+      iso.setAttribute('viewBox', '0 0 760 220');
+      iso.setAttribute('width', '760');
+      iso.setAttribute('height', '220');
+      iso.setAttribute('role', 'img');
+      iso.setAttribute('aria-label', 'Simulasi Grafik 3D Isometrik Perkara');
+      var floor = document.createElementNS(nsK, 'polygon');
+      floor.setAttribute('points', '32,188 86,144 736,144 708,204 48,204');
+      floor.setAttribute('fill', '#eef6f2');
+      floor.setAttribute('stroke', '#d5e5de');
+      iso.appendChild(floor);
+      var kBars = [92, 74, 80, 118, 86, 102, 95, 112, 88, 124, 96, 78];
+      var kMos = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      var kClrs = [['#056e4f', '#034a35', '#15936d'], ['#0f291e', '#071710', '#1e4234'], ['#d99316', '#a96c07', '#f2b134']];
+      kBars.forEach(function (bh, i) {
+        var cx = 78 + i * 56;
+        var cy = (i % 2 === 0) ? 164 : 186;
+        var mid = cy - Math.round(bh * 0.56);
+        var top = mid - Math.round(bh * 0.44);
+        var c = kClrs[i % 3];
+        var hw = 12, hd = 6;
+        function poly(pts, fill) {
+          var p = document.createElementNS(nsK, 'polygon');
+          p.setAttribute('points', pts);
+          p.setAttribute('fill', fill);
+          iso.appendChild(p);
+        }
+        poly((cx - hw) + ',' + cy + ' ' + cx + ',' + (cy + hd) + ' ' + cx + ',' + (mid + hd) + ' ' + (cx - hw) + ',' + mid, '#fff');
+        poly(cx + ',' + (cy + hd) + ' ' + (cx + hw) + ',' + cy + ' ' + (cx + hw) + ',' + mid + ' ' + cx + ',' + (mid + hd), '#e6eeea');
+        poly((cx - hw) + ',' + mid + ' ' + cx + ',' + (mid + hd) + ' ' + cx + ',' + (top + hd) + ' ' + (cx - hw) + ',' + top, c[0]);
+        poly(cx + ',' + (mid + hd) + ' ' + (cx + hw) + ',' + mid + ' ' + (cx + hw) + ',' + top + ' ' + cx + ',' + (top + hd), c[1]);
+        poly(cx + ',' + (top - hd) + ' ' + (cx + hw) + ',' + top + ' ' + cx + ',' + (top + hd) + ' ' + (cx - hw) + ',' + top, c[2]);
+        var t = document.createElementNS(nsK, 'text');
+        t.setAttribute('x', String(cx));
+        t.setAttribute('y', String(i % 2 === 0 ? top - 14 : cy + 20));
+        t.setAttribute('text-anchor', 'middle');
+        t.setAttribute('font-size', '10');
+        t.setAttribute('font-weight', '700');
+        t.setAttribute('fill', 'currentColor');
+        t.textContent = kMos[i];
+        iso.appendChild(t);
+      });
+      kSvgWrap.appendChild(iso);
+      kCard.appendChild(kSvgWrap);
+
+      var kIns = el('div', 'dp-kd-ins-row');
+      var i1 = el('div', 'dp-kd-ins');
+      i1.appendChild(el('span', '', 'Perkara Dominan'));
+      i1.appendChild(el('strong', '', 'Cerai Gugat · 55,8%'));
+      var wBars = el('div', 'dp-kd-wave');
+      wBars.appendChild(el('span', '')); wBars.appendChild(el('span', '')); wBars.appendChild(el('span', ''));
+      i1.appendChild(wBars);
+      var i2 = el('div', 'dp-kd-ins');
+      i2.appendChild(el('span', '', 'Rasio Penyelesaian'));
+      i2.appendChild(el('strong', 'is-gold', '92,3% Putus / Beban'));
+      kIns.appendChild(i1);
+      kIns.appendChild(i2);
+      kCard.appendChild(kIns);
+
+      kWrap.appendChild(kCard);
+      kWrap.appendChild(schedCard);
+      mount.appendChild(kWrap);
+      return;
+    }
 
     if (schedMode === 'clean_feed') {
       var wrap = el('div', 'sched-feed-wrap');

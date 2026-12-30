@@ -64,7 +64,7 @@ if (!function_exists('do_shortcode')) {
             $atts = array();
             if (preg_match_all('/([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s]+))/', (string) $m[2], $am, PREG_SET_ORDER)) {
                 foreach ($am as $pair) {
-                    $atts[strtolower($pair[1])] = $pair[2] !== '' ? $pair[2] : ($pair[3] !== '' ? $pair[3] : ($pair[4] ?? ''));
+                    $atts[strtolower($pair[1])] = (isset($pair[2]) && $pair[2] !== '') ? $pair[2] : ((isset($pair[3]) && $pair[3] !== '') ? $pair[3] : ($pair[4] ?? ''));
                 }
             }
             return (string) call_user_func($GLOBALS['pa_test_shortcodes'][$tag], $atts, '');
@@ -269,6 +269,16 @@ if (!function_exists('esc_url_raw')) {
         return $u;
     }
 }
+if (!function_exists('get_the_date')) {
+    function get_the_date($format = 'd M Y', $post = null) {
+        return '31 Des 2026';
+    }
+}
+if (!function_exists('get_the_post_thumbnail_url')) {
+    function get_the_post_thumbnail_url($post = null, $size = 'post-thumbnail') {
+        return '';
+    }
+}
 if (!function_exists('wp_json_encode')) {
     function wp_json_encode($data, $flags = 0, $depth = 512) {
         return json_encode($data, $flags, $depth);
@@ -375,6 +385,7 @@ if (!class_exists('WP_Post')) {
         public int $ID = 0;
         public string $post_type = 'page';
         public string $post_content = '';
+        public string $post_excerpt = '';
         public string $post_status = 'publish';
         public string $post_title = '';
         public string $post_name = '';
