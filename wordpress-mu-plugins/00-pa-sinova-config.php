@@ -2,13 +2,13 @@
 /**
  * Plugin Name: PA SINOVA Starter - Konfigurasi, Seeder 1-Klik SK 2722/2026, RBAC & Panel Kepatuhan WP Admin
  * Description: Pengaturan dinamis Satker, RBAC peran operator, generator Secret Key HMAC-SHA256, Seeder 1-Klik 6 Menu Baku SK Dirjen Badilag 2722/2026, Dashboard Kepatuhan 35 Kriteria + Migrasi & Adopsi, Data Operasional, Upload Dokumen (Edit & Hapus Massal), & Audit Keamanan + MFA di WP Admin.
- * Version: 3.3.4
+ * Version: 3.3.5
  */
 
 defined('ABSPATH') || exit;
 
-defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.4');
-defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261229-1');
+defined('PA_SINOVA_STARTER_VERSION') || define('PA_SINOVA_STARTER_VERSION', '3.3.5');
+defined('PA_SINOVA_STARTER_BUILD') || define('PA_SINOVA_STARTER_BUILD', '20261230-1');
 defined('PA_SINOVA_STARTER_CODENAME') || define('PA_SINOVA_STARTER_CODENAME', 'Canopus');
 defined('PA_THEME_CODENAME') || define('PA_THEME_CODENAME', PA_SINOVA_STARTER_CODENAME);
 defined('PA_SINOVA_GITHUB_REPO') || define('PA_SINOVA_GITHUB_REPO', 'kang-devlp/pa-wordpress-sinova-starter');
@@ -96,7 +96,7 @@ function pa_sinova_hero_pattern_catalog(): array {
 function pa_sinova_services_style_catalog(): array {
     return array(
         'cards'             => 'Kartu Standar Lega (4 Kolom)',
-        'clean_civic'       => 'Kartu Bersih Dwi-Warna (Sirius)',
+        'clean_civic'       => 'Kartu Bersih Dwi-Warna (Deneb)',
         'judicial_registry' => 'The Judicial Registry (Grand Registry × The Chancery)',
         'civic_ledger'      => 'Ledger Pelayanan Publik (Indeks Bernomor 01–08)',
         'emerald_band'      => 'Band Zamrud Kontras (Canopus)',
@@ -252,6 +252,7 @@ function pa_sinova_safe_shortcode(string $tag, string $shortcode): string {
         'pa_direktori_putusan'         => 'pa-official-feeds-and-data.php',
         'pa_struktur_organisasi'       => 'pa-official-feeds-and-data.php',
         'pa_jadwal_sidang'             => 'pa-official-feeds-and-data.php',
+        'pa_kalender_kegiatan'         => 'pa-official-feeds-and-data.php',
         'pa_panggilan_ghaib'           => 'pa-official-feeds-and-data.php',
         'pa_panggilan_relaas'          => 'pa-official-feeds-and-data.php',
         'pa_statistik_perkara'         => 'pa-official-feeds-and-data.php',
@@ -738,8 +739,12 @@ function pa_sinova_get_settings(): array {
         'responsivevoice_api_key'   => '',
         'ghaib_service_label'       => 'Panggilan Ghaib',
         'submenu_icons_enabled'     => '0',
+        'mm_sync_page_titles'       => '1',
     );
     $merged = array_merge($defaults, $saved);
+    if (!empty($merged['active_theme_preset'])) {
+        $merged['active_theme_preset'] = pa_sinova_normalize_theme_preset_key((string) $merged['active_theme_preset']);
+    }
     // Adapt only bundled text; never reinterpret a court's custom schedule.
     $zone = $merged['timezone_zone'];
     if (in_array($zone, array('WIB', 'WITA', 'WIT'), true)) {
@@ -1325,6 +1330,102 @@ function pa_sinova_sanitize_https_embed_url(string $rawUrl): array {
 }
 
 /**
+ * Mengurai tautan dokumen/relaas menjadi info pratinjau terpadu (Google Drive, Docs, PDF, Gambar, Folder, atau Tautan Luar).
+ */
+function pa_sinova_resolve_doc_preview_info(string $url, bool $knownPdf = false): array {
+    $empty = array(
+        'kind'         => 'none',
+        'preview_url'  => '',
+        'open_url'     => '',
+        'drive_id'     => '',
+        'source_label' => '',
+    );
+    $raw = trim(html_entity_decode($url, ENT_QUOTES, 'UTF-8'));
+    if ($raw === '') {
+        return $empty;
+    }
+    $clean = esc_url_raw($raw, array('http', 'https'));
+    if ($clean === '' || strpos($clean, '//') === 0) {
+        return $empty;
+    }
+    if (stripos($clean, 'http://') === 0 && function_exists('pa_starter_is_https_request') && pa_starter_is_https_request()) {
+        $host     = strtolower((string) parse_url($clean, PHP_URL_HOST));
+        $siteHost = function_exists('home_url') ? strtolower((string) parse_url((string) home_url('/'), PHP_URL_HOST)) : '';
+        if ($host !== '' && ($host === $siteHost || substr($host, -6) === '.go.id' || substr($host, -12) === '.badilag.net')) {
+            $clean = 'https://' . substr($clean, 7);
+        }
+    }
+
+    if (preg_match('#drive\.google\.com/(?:drive/(?:u/\d+/)?)?folders/#i', $clean)) {
+        return array(
+            'kind'         => 'folder',
+            'preview_url'  => '',
+            'open_url'     => $clean,
+            'drive_id'     => '',
+            'source_label' => 'Folder Google Drive',
+        );
+    }
+
+    $drivePatterns = array(
+        '#drive\.google\.com/file/(?:u/\d+/)?d/([A-Za-z0-9_-]{5,})#i',
+        '#drive\.google\.com/(?:u/\d+/)?(?:open|uc|thumbnail)\?(?:[^\#]*&)?id=([A-Za-z0-9_-]{5,})#i',
+        '#drive\.usercontent\.google\.com/download\?(?:[^\#]*&)?id=([A-Za-z0-9_-]{5,})#i',
+    );
+    foreach ($drivePatterns as $pat) {
+        if (preg_match($pat, $clean, $dm)) {
+            $id = (string) $dm[1];
+            return array(
+                'kind'         => 'gdrive',
+                'preview_url'  => 'https://drive.google.com/file/d/' . $id . '/preview',
+                'open_url'     => $clean,
+                'drive_id'     => $id,
+                'source_label' => 'Google Drive',
+            );
+        }
+    }
+
+    if (preg_match('#docs\.google\.com/(?:u/\d+/)?(document|spreadsheets|presentation)/d/([A-Za-z0-9_-]{5,})#i', $clean, $gm)) {
+        $docType = strtolower((string) $gm[1]);
+        $id      = (string) $gm[2];
+        return array(
+            'kind'         => 'gdocs',
+            'preview_url'  => 'https://docs.google.com/' . $docType . '/d/' . $id . '/preview',
+            'open_url'     => $clean,
+            'drive_id'     => $id,
+            'source_label' => 'Google Docs',
+        );
+    }
+
+    if (preg_match('/\.(?:jpe?g|png|webp|gif|avif|svg)(?:$|\?|\#)/i', $clean)) {
+        return array(
+            'kind'         => 'image',
+            'preview_url'  => $clean,
+            'open_url'     => $clean,
+            'drive_id'     => '',
+            'source_label' => 'Gambar Relaas',
+        );
+    }
+
+    if ($knownPdf || preg_match('/\.pdf(?:$|\?|\#)/i', $clean)) {
+        return array(
+            'kind'         => 'pdf',
+            'preview_url'  => $clean,
+            'open_url'     => $clean,
+            'drive_id'     => '',
+            'source_label' => 'Dokumen PDF',
+        );
+    }
+
+    return array(
+        'kind'         => 'external',
+        'preview_url'  => '',
+        'open_url'     => $clean,
+        'drive_id'     => '',
+        'source_label' => 'Tautan Resmi',
+    );
+}
+
+/**
  * Konversi tag <iframe> HTTPS menjadi shortcode [pa_iframe] agar aman melewati wp_kses_post.
  */
 function pa_sinova_convert_https_iframes_to_shortcode(string $raw): string {
@@ -1417,6 +1518,8 @@ function pa_sinova_iframe_origins(?string $extraHtml = null): array {
         'https://docs.google.com',
         'https://calendar.google.com',
         'https://www.google.com',
+        'https://*.google.com',
+        'https://*.googleusercontent.com',
         'https://maps.google.com',
         'https://lookerstudio.google.com',
         'https://datastudio.google.com',
@@ -2122,8 +2225,9 @@ add_filter('wp_get_nav_menu_items', static function ($items) {
 
 /** Selesaikan ikon sub-menu navbar dan catat ikon terpakai untuk disuntikkan secara ringan di footer. */
 function pa_sinova_resolve_nav_submenu_icon(object $item): array {
-    $cfg = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
-    if (((string) ($cfg['submenu_icons_enabled'] ?? '0')) !== '1') {
+    $cfg      = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
+    $navStyle = sanitize_key((string) ($cfg['navbar_style'] ?? 'classic'));
+    if (((string) ($cfg['submenu_icons_enabled'] ?? '0')) !== '1' && $navStyle !== 'inline_bar') {
         return array('ico' => '', 'url' => '');
     }
     if ((int) ($item->menu_item_parent ?? 0) === 0) {
@@ -2163,6 +2267,72 @@ function pa_sinova_resolve_nav_submenu_icon(object $item): array {
     return array('ico' => '', 'url' => '');
 }
 
+/** Selesaikan deskripsi singkat 1–2 baris untuk item sub-menu mega panel. */
+function pa_sinova_resolve_nav_submenu_desc(object $item): string {
+    if ((int) ($item->menu_item_parent ?? 0) === 0) {
+        return '';
+    }
+    $rawDesc = trim((string) wp_strip_all_tags((string) ($item->description ?? '')));
+    if (function_exists('mb_strlen') ? mb_strlen($rawDesc, 'UTF-8') > 10 : strlen($rawDesc) > 10) {
+        $rawDesc = (string) preg_replace('/\s+/', ' ', $rawDesc);
+        return function_exists('mb_substr')
+            ? (mb_strlen($rawDesc, 'UTF-8') > 110 ? rtrim(mb_substr($rawDesc, 0, 107, 'UTF-8')) . '…' : $rawDesc)
+            : (strlen($rawDesc) > 110 ? rtrim(substr($rawDesc, 0, 107)) . '…' : $rawDesc);
+    }
+    $title   = strtolower(trim((string) ($item->title ?? '')));
+    $urlPath = strtolower((string) wp_parse_url((string) ($item->url ?? ''), PHP_URL_PATH));
+    $hay     = $title . ' ' . $urlPath;
+    $map     = array(
+        '/tugas.?pokok|tupoksi/'                               => 'Kewenangan Peradilan Agama dan jenis perkara yang ditangani.',
+        '/visi|misi/'                                          => 'Arah kebijakan, tujuan strategis, dan nilai pelayanan pengadilan.',
+        '/struktur.?organisasi/'                               => 'Bagan pimpinan, kepaniteraan, dan kesekretariatan satuan kerja.',
+        '/wilayah.?yurisdiksi|radius/'                         => 'Peta dan cakupan wilayah hukum kecamatan layanan pengadilan.',
+        '/sejarah/'                                            => 'Lintasan sejarah pembentukan dan perkembangan satuan kerja.',
+        '/pejabat|pegawai|hakim|aparatur|pimpinan/'            => 'Profil ketua, wakil ketua, hakim, panitera, dan aparatur.',
+        '/alamat|kontak/'                                      => 'Lokasi kantor, telepon resmi, layanan WhatsApp PTSP, dan peta.',
+        '/ptsp/'                                               => 'Pelayanan terpadu satu pintu untuk seluruh keperluan masyarakat.',
+        '/standar|maklumat/'                                   => 'Standar pelayanan peradilan dan janji layanan kepada masyarakat.',
+        '/siwas|pengaduan|whistleblowing/'                     => 'Laporkan pelanggaran kode etik atau pungutan di luar ketentuan.',
+        '/disabilitas|rentan/'                                 => 'Fasilitas ramah difabel dan pendampingan bagi kelompok rentan.',
+        '/saran|masukan|survei|ikm/'                           => 'Sampaikan penilaian, kritik, dan saran untuk peningkatan layanan.',
+        '/majelis.?kehormatan|\bmkh\b|kode.?etik/'             => 'Informasi pengawasan hakim, kode etik, dan putusan MKH.',
+        '/permohonan.?informasi|formulir.?ppid|ppid|keberatan/' => 'Ajukan permohonan informasi publik atau keberatan layanan PPID.',
+        '/prosedur.?berperkara|alur/'                          => 'Panduan pendaftaran gugatan, permohonan, hingga tahapan sidang.',
+        '/biaya|panjar/'                                       => 'Transparansi rincian panjar biaya perkara dan taksiran radius.',
+        '/e.?court/'                                           => 'Pendaftaran perkara, pembayaran, dan persidangan secara elektronik.',
+        '/posbakum|bantuan.?hukum/'                            => 'Konsultasi hukum dan pembuatan dokumen gugatan secara gratis.',
+        '/sidang.?keliling|luar.?gedung/'                      => 'Pelayanan sidang di luar gedung pengadilan bagi kecamatan terjauh.',
+        '/prodeo|pembebasan.?biaya/'                           => 'Layanan berperkara bebas biaya bagi masyarakat tidak mampu.',
+        '/jadwal.?persidangan|jadwal.?sidang|agenda.?sidang/'  => 'Informasi jadwal persidangan harian, majelis, dan ruang sidang.',
+        '/kalender.?kegiatan/'                                 => 'Jadwal rapat, pembinaan, dan agenda kedinasan resmi satker.',
+        '/panggilan.?ghaib|ghoib/'                             => 'Pengumuman relaas panggilan bagi pihak yang tidak diketahui alamatnya.',
+        '/putusan|direktori/'                                  => 'Akses salinan putusan dan direktori putusan Mahkamah Agung RI.',
+        '/mediasi/'                                            => 'Prosedur penyelesaian sengketa melalui mediator bersertifikat.',
+        '/akta.?cerai|produk.?pengadilan/'                     => 'Persyaratan dan pengecekan pengambilan akta cerai serta salinan.',
+        '/informasi.?berkala/'                                 => 'Informasi publik yang wajib diperbarui dan diumumkan secara rutin.',
+        '/serta.?merta/'                                       => 'Informasi penting yang diumumkan segera demi kepentingan publik.',
+        '/setiap.?saat/'                                       => 'Daftar informasi dan dokumen resmi yang siap diakses setiap saat.',
+        '/dikecualikan/'                                       => 'Daftar informasi publik yang dikecualikan sesuai uji konsekuensi.',
+        '/lhkpn|lhkasn/'                                       => 'Kepatuhan pelaporan harta kekayaan pejabat dan aparatur negara.',
+        '/sakip|lkjip|\bpk\b|\biku\b|renstra|\brkt\b/'         => 'Dokumen perencanaan kinerja, perjanjian kinerja, dan evaluasi SAKIP.',
+        '/keuangan|dipa|rka|neraca|calk|realisasi/'            => 'Transparansi anggaran DIPA, realisasi penyerapan, dan laporan keuangan.',
+        '/aset|\bbmn\b|inventaris/'                            => 'Laporan barang milik negara dan pengelolaan aset satuan kerja.',
+        '/pengadaan|\brup\b|lpse/'                             => 'Informasi rencana umum pengadaan barang dan jasa pemerintah.',
+        '/zona.?integritas|\bwbk\b|\bwbbm\b/'                  => 'Dokumentasi pembangunan Zona Integritas menuju WBK dan WBBM.',
+        '/\bmou\b|\bpks\b|kerja.?sama|perjanjian/'             => 'Arsip nota kesepahaman dan perjanjian kerja sama pihak ketiga.',
+        '/pengumuman/'                                         => 'Informasi pengumuman resmi satuan kerja, MA RI, dan Ditjen Badilag.',
+        '/artikel|edukasi/'                                    => 'Tulisan hukum, sosialisasi regulasi, dan edukasi peradilan.',
+        '/berita/'                                             => 'Liputan kegiatan terkini dan publikasi resmi satuan kerja.',
+        '/inovasi/'                                            => 'Daftar aplikasi dan inovasi unggulan pelayanan pencari keadilan.',
+    );
+    foreach ($map as $pattern => $desc) {
+        if (preg_match($pattern, $hay)) {
+            return $desc;
+        }
+    }
+    return 'Informasi dan layanan resmi satuan kerja Peradilan Agama.';
+}
+
 add_filter('nav_menu_link_attributes', static function ($atts, $item) {
     if (is_admin() || !is_array($atts) || !is_object($item)) {
         return $atts;
@@ -2173,6 +2343,10 @@ add_filter('nav_menu_link_attributes', static function ($atts, $item) {
         if ($icoInfo['url'] !== '') {
             $atts['data-pa-ico-url'] = $icoInfo['url'];
         }
+    }
+    $descTxt = pa_sinova_resolve_nav_submenu_desc($item);
+    if ($descTxt !== '') {
+        $atts['data-pa-desc'] = $descTxt;
     }
     if (!empty($item->pa_mm_force_same_tab)) {
         unset($atts['target']);
@@ -3993,8 +4167,8 @@ function pa_sinova_default_home_blocks(): array {
     return array(
         array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Slider Utama / Hero', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_kpi', 'type' => 'kpi_bar', 'title' => 'Ringkasan Kinerja Pelayanan', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
-        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
-        array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('height' => 480)),
+        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'cards')),
+        array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('height' => 480, 'schedule_style' => 'classic')),
         array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Statistik Perkara', 'x' => 8, 'y' => 4, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_sipp_perkara', 'type' => 'sipp_perkara', 'title' => 'Daftar Perkara Terbaru (Live SIPP)', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5)),
         array('id' => 'blk_inovasi', 'type' => 'inovasi', 'title' => 'Inovasi Layanan Unggulan', 'x' => 1, 'y' => 6, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('count' => 12)),
@@ -4044,7 +4218,7 @@ function pa_sinova_sanitize_visual_setting_value(string $key, $raw) {
     }
     if ($key === 'navbar_style') {
         $v = sanitize_key((string) $raw);
-        return in_array($v, array('classic', 'ma_centered', 'clean_flat'), true) ? $v : 'classic';
+        return in_array($v, array('classic', 'ma_centered', 'clean_flat', 'inline_bar'), true) ? $v : 'classic';
     }
     if ($key === 'header_top_style') {
         $v = sanitize_key((string) $raw);
@@ -4103,9 +4277,24 @@ function pa_sinova_sanitize_visual_setting_value(string $key, $raw) {
 }
 
 /**
- * Daftar item layanan bawaan khusus Paket Sirius (v3.2).
+ * Menormalisasi kunci paket tampilan lama ke nama resmi berurutan abjad (A–F):
+ * 'sirius' -> 'deneb' (Opsi D), 'vega' -> 'elnath' (Opsi E).
  */
-function pa_sinova_sirius_default_service_items(): array {
+function pa_sinova_normalize_theme_preset_key(string $raw): string {
+    $k = sanitize_key($raw);
+    if ($k === 'sirius') {
+        return 'deneb';
+    }
+    if ($k === 'vega') {
+        return 'elnath';
+    }
+    return $k;
+}
+
+/**
+ * Daftar item layanan bawaan khusus Paket Deneb (dan Elnath; sebelumnya Sirius).
+ */
+function pa_sinova_deneb_default_service_items(): array {
     return array(
         array('slug' => 'statistik-perkara', 'url' => '', 'badge' => 'Statistik', 'title' => 'Statistik Perkara', 'tip' => 'Grafik keadaan perkara', 'icon_key' => 'bar_chart', 'image_url' => '', 'new_tab' => false),
         array('slug' => 'agenda-jadwal-persidangan', 'url' => '', 'badge' => 'SIPP', 'title' => 'Penelusuran Perkara', 'tip' => 'Cek status perkara di SIPP', 'icon_key' => 'search_doc', 'image_url' => '', 'new_tab' => false),
@@ -4116,6 +4305,13 @@ function pa_sinova_sirius_default_service_items(): array {
         array('slug' => 'e-ac', 'url' => 'https://eac.mahkamahagung.go.id/', 'badge' => 'Akta Cerai', 'title' => 'EAC', 'tip' => 'Elektronik Akta Cerai', 'icon_key' => 'eac_badge', 'image_url' => '', 'new_tab' => true),
         array('slug' => 'layanan-pengaduan', 'url' => '', 'badge' => 'SIWAS MA', 'title' => 'Pengaduan', 'tip' => 'Laporkan melalui SIWAS MA', 'icon_key' => 'siwas_badge', 'image_url' => '', 'new_tab' => false),
     );
+}
+
+/**
+ * Alias kompatibilitas mundur untuk pemanggilan lama pa_sinova_sirius_default_service_items().
+ */
+function pa_sinova_sirius_default_service_items(): array {
+    return pa_sinova_deneb_default_service_items();
 }
 
 /**
@@ -4143,11 +4339,11 @@ function pa_sinova_service_items_are_bundled_default(array $items): bool {
         return true;
     }
     return $curSig === $sigOf(pa_sinova_default_service_items())
-        || $curSig === $sigOf(pa_sinova_sirius_default_service_items());
+        || $curSig === $sigOf(pa_sinova_deneb_default_service_items());
 }
 
 /**
- * Katalog 4 Paket Tampilan Utama Beranda (Altair, Baham, Canopus, & Profil Kustom Satker).
+ * Katalog 6 Paket Tampilan Utama Beranda (Altair, Baham, Canopus, Deneb, Elnath, & Profil Kustom Satker).
  * Menu navigasi & sub-menu tetap utuh dan aman terhadap standar SK 2722/2026.
  */
 function pa_sinova_theme_presets_catalog(): array {
@@ -4155,7 +4351,7 @@ function pa_sinova_theme_presets_catalog(): array {
         array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Slider Utama / Hero', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('autoplay_sec' => 5)),
         array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'emerald_band')),
         array('id' => 'blk_sipp_perkara', 'type' => 'sipp_perkara', 'title' => 'Daftar Perkara Terbaru (Live SIPP)', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5, 'ticker_scroll' => '1')),
-        array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('height' => 460)),
+        array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('height' => 460, 'schedule_style' => 'classic')),
         array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Statistik Perkara', 'x' => 8, 'y' => 4, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_welcome', 'type' => 'welcome', 'title' => 'Sambutan Pimpinan & Maklumat', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_news', 'type' => 'news', 'title' => 'Berita & Inovasi Satker', 'x' => 1, 'y' => 6, 'w' => 8, 'h' => 1, 'enabled' => true, 'config' => array('count' => 4, 'card_size' => 'auto', 'news_layout' => 'bento')),
@@ -4172,7 +4368,7 @@ function pa_sinova_theme_presets_catalog(): array {
         array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Slider Utama / Hero', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_kpi', 'type' => 'kpi_bar', 'title' => 'Ringkasan Kinerja Pelayanan', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'judicial_registry')),
-        array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('height' => 480)),
+        array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('height' => 480, 'schedule_style' => 'classic')),
         array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Statistik Perkara', 'x' => 8, 'y' => 4, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_sipp_perkara', 'type' => 'sipp_perkara', 'title' => 'Daftar Perkara Terbaru (Live SIPP)', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5, 'ticker_scroll' => '1')),
         array('id' => 'blk_welcome', 'type' => 'welcome', 'title' => 'Sambutan Pimpinan & Maklumat', 'x' => 1, 'y' => 6, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
@@ -4187,10 +4383,10 @@ function pa_sinova_theme_presets_catalog(): array {
         array('id' => 'blk_directory', 'type' => 'directory', 'title' => 'Direktori Dokumen Publik', 'x' => 6, 'y' => 12, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array()),
     );
 
-    $siriusServiceItems = pa_sinova_sirius_default_service_items();
-    $siriusBlocks = array(
+    $denebServiceItems = pa_sinova_deneb_default_service_items();
+    $denebBlocks = array(
         array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Slider Utama / Hero', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('autoplay_sec' => 5)),
-        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'clean_civic', 'items' => $siriusServiceItems)),
+        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'clean_civic', 'items' => $denebServiceItems)),
         array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang Hari Ini', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('schedule_style' => 'clean_feed')),
         array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Keadaan & Statistik Perkara', 'x' => 1, 'y' => 4, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
         array('id' => 'blk_welcome', 'type' => 'welcome', 'title' => 'Sambutan Pimpinan & Maklumat', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
@@ -4203,6 +4399,24 @@ function pa_sinova_theme_presets_catalog(): array {
         array('id' => 'blk_zi', 'type' => 'zi', 'title' => 'Zona Integritas (6 Area)', 'x' => 1, 'y' => 9, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
     );
 
+    $elnathBlocks = array(
+        array('id' => 'blk_hero', 'type' => 'hero_slider', 'title' => 'Slider Utama / Hero', 'x' => 1, 'y' => 1, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('autoplay_sec' => 5)),
+        array('id' => 'blk_services', 'type' => 'services', 'title' => 'Pintasan Layanan Utama', 'x' => 1, 'y' => 2, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('services_style' => 'clean_civic', 'items' => $denebServiceItems)),
+        array('id' => 'blk_sipp_perkara', 'type' => 'sipp_perkara', 'title' => 'Daftar Perkara Terbaru (Live SIPP)', 'x' => 1, 'y' => 3, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 5, 'ticker_scroll' => '1')),
+        array('id' => 'blk_schedule', 'type' => 'schedule', 'title' => 'Jadwal Sidang Hari Ini', 'x' => 1, 'y' => 4, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('schedule_style' => 'clean_feed', 'height' => 460)),
+        array('id' => 'blk_stats', 'type' => 'stats', 'title' => 'Statistik Perkara', 'x' => 8, 'y' => 4, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
+        array('id' => 'blk_welcome', 'type' => 'welcome', 'title' => 'Sambutan Pimpinan & Maklumat', 'x' => 1, 'y' => 5, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
+        array('id' => 'blk_news', 'type' => 'news', 'title' => 'Berita & Inovasi Satker', 'x' => 1, 'y' => 6, 'w' => 8, 'h' => 1, 'enabled' => true, 'config' => array('count' => 4, 'card_size' => 'auto', 'news_layout' => 'bento')),
+        array('id' => 'blk_ann', 'type' => 'announcements', 'title' => 'Pengumuman & Panggilan Ghaib', 'x' => 9, 'y' => 6, 'w' => 4, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 4)),
+        array('id' => 'blk_kalender', 'type' => 'kalender_kegiatan', 'title' => 'Kalender Kegiatan & Agenda Satker', 'x' => 1, 'y' => 7, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('limit' => 8, 'cal_layout' => 'split')),
+        array('id' => 'blk_pimpinan_cf', 'type' => 'pimpinan_coverflow', 'title' => 'Pimpinan Pengadilan Agama', 'x' => 1, 'y' => 8, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array('cf_source' => 'pimpinan', 'cf_compact' => '1')),
+        array('id' => 'blk_youtube', 'type' => 'youtube_channel', 'title' => 'Kanal YouTube & Playlist Satker', 'x' => 6, 'y' => 8, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array('yt_limit' => 6)),
+        array('id' => 'blk_articles', 'type' => 'articles', 'title' => 'Pojok Edukasi & Artikel Hukum', 'x' => 1, 'y' => 9, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array('count' => 6, 'article_layout' => 'tabs', 'fallback_berita' => '0', 'article_cat' => 'artikel,edukasi,opini,tulisan-hukum')),
+        array('id' => 'blk_survey', 'type' => 'survey', 'title' => 'Indeks Kepuasan & Integritas Pelayanan', 'x' => 1, 'y' => 10, 'w' => 5, 'h' => 1, 'enabled' => true, 'config' => array()),
+        array('id' => 'blk_directory', 'type' => 'directory', 'title' => 'Direktori Dokumen Publik', 'x' => 6, 'y' => 10, 'w' => 7, 'h' => 1, 'enabled' => true, 'config' => array()),
+        array('id' => 'blk_zi', 'type' => 'zi', 'title' => 'Zona Integritas (6 Area)', 'x' => 1, 'y' => 11, 'w' => 12, 'h' => 1, 'enabled' => true, 'config' => array()),
+    );
+
     $altairBlocks = pa_sinova_default_home_blocks();
 
     return array(
@@ -4213,17 +4427,19 @@ function pa_sinova_theme_presets_catalog(): array {
             'badge'  => 'OPSI A',
             'tip'    => 'Gaya klasik generasi awal yang familiar, Hero rata tengah, Pintasan Layanan kartu 4 kolom standar, dan urutan blok operasional ringkas tanpa mengubah menu.',
             'visual' => array(
-                'navbar_style'        => 'classic',
-                'header_top_style'    => 'emerald',
-                'accent_palette'      => 'gold',
-                'custom_color_mode'   => '0',
-                'hero_layout'         => 'classic',
-                'hero_pattern'        => 'islamic',
-                'services_style'      => 'cards',
-                'schedule_style'      => 'classic',
-                'leader_display_mode' => 'single',
-                'home_scroll_fx'      => 'reveal',
-                'logo_bg_style'       => 'transparent',
+                'navbar_style'         => 'classic',
+                'header_top_style'     => 'emerald',
+                'accent_palette'       => 'gold',
+                'custom_color_mode'    => '0',
+                'hero_overlay_color'   => '',
+                'hero_overlay_opacity' => 72,
+                'hero_layout'          => 'classic',
+                'hero_pattern'         => 'islamic',
+                'services_style'       => 'cards',
+                'schedule_style'       => 'classic',
+                'leader_display_mode'  => 'single',
+                'home_scroll_fx'       => 'reveal',
+                'logo_bg_style'        => 'transparent',
             ),
             'blocks' => $altairBlocks,
         ),
@@ -4234,17 +4450,19 @@ function pa_sinova_theme_presets_catalog(): array {
             'badge'  => 'OPSI B',
             'tip'    => 'Komposisi institusional berwibawa: Hero Split foto gedung, Pintasan Layanan The Judicial Registry, Coverflow Pimpinan, Berita Adaptif, & Live PTSP 5 baris.',
             'visual' => array(
-                'navbar_style'        => 'classic',
-                'header_top_style'    => 'emerald',
-                'accent_palette'      => 'gold',
-                'custom_color_mode'   => '0',
-                'hero_layout'         => 'split',
-                'hero_pattern'        => 'mihrab_gold',
-                'services_style'      => 'judicial_registry',
-                'schedule_style'      => 'classic',
-                'leader_display_mode' => 'coverflow_pimpinan',
-                'home_scroll_fx'      => 'subtle',
-                'logo_bg_style'       => 'transparent',
+                'navbar_style'         => 'classic',
+                'header_top_style'     => 'emerald',
+                'accent_palette'       => 'gold',
+                'custom_color_mode'    => '0',
+                'hero_overlay_color'   => '',
+                'hero_overlay_opacity' => 72,
+                'hero_layout'          => 'split',
+                'hero_pattern'         => 'mihrab_gold',
+                'services_style'       => 'judicial_registry',
+                'schedule_style'       => 'classic',
+                'leader_display_mode'  => 'coverflow_pimpinan',
+                'home_scroll_fx'       => 'subtle',
+                'logo_bg_style'        => 'transparent',
             ),
             'blocks' => $bahamBlocks,
         ),
@@ -4255,44 +4473,71 @@ function pa_sinova_theme_presets_catalog(): array {
             'badge'  => 'REKOMENDASI',
             'tip'    => 'Desain editorial paling modern & lega: Navbar logo tengah bersih, Hero Slider penuh dengan CTA tajam, Band Zamrud Kontras, dan ritme blok beranda berjarak lapang.',
             'visual' => array(
-                'navbar_style'        => 'ma_centered',
-                'header_top_style'    => 'emerald',
-                'accent_palette'      => 'badilag_orange',
-                'custom_color_mode'   => '0',
-                'hero_layout'         => 'editorial_slider',
-                'hero_pattern'        => 'emerald_silk',
-                'services_style'      => 'emerald_band',
-                'schedule_style'      => 'classic',
-                'leader_display_mode' => 'coverflow_pimpinan',
-                'home_scroll_fx'      => 'subtle',
-                'logo_bg_style'       => 'transparent',
+                'navbar_style'         => 'ma_centered',
+                'header_top_style'     => 'emerald',
+                'accent_palette'       => 'badilag_orange',
+                'custom_color_mode'    => '0',
+                'hero_overlay_color'   => '',
+                'hero_overlay_opacity' => 72,
+                'hero_layout'          => 'editorial_slider',
+                'hero_pattern'         => 'emerald_silk',
+                'services_style'       => 'emerald_band',
+                'schedule_style'       => 'classic',
+                'leader_display_mode'  => 'coverflow_pimpinan',
+                'home_scroll_fx'       => 'subtle',
+                'logo_bg_style'        => 'transparent',
             ),
             'blocks' => $canopusBlocks,
         ),
-        'sirius' => array(
-            'key'    => 'sirius',
-            'label'  => 'Opsi D · Sirius',
+        'deneb' => array(
+            'key'    => 'deneb',
+            'label'  => 'Opsi D · Deneb',
             'sub'    => 'Putih Bersih & Presisi Tengah',
-            'badge'  => 'BARU v3.2',
+            'badge'  => 'OPSI D',
             'tip'    => 'Desain bersih super ringan: Header atas putih + bar menu putih tersusun simetris di tengah tanpa kapsul (otomatis gelap saat Dark Mode), 8 kartu layanan dwi-warna termasuk EAC & SIWAS, feed Jadwal Sidang beranimasi halus, dan panel Statistik Perkara modern.',
             'visual' => array(
-                'navbar_style'        => 'clean_flat',
-                'header_top_style'    => 'white_auto_dark',
-                'accent_palette'      => 'gold',
-                'custom_color_mode'   => '0',
-                'hero_layout'         => 'editorial_slider',
-                'hero_pattern'        => 'emerald_silk',
-                'services_style'      => 'clean_civic',
-                'schedule_style'      => 'clean_feed',
-                'leader_display_mode' => 'coverflow_pimpinan',
-                'home_scroll_fx'      => 'subtle',
-                'logo_bg_style'       => 'transparent',
+                'navbar_style'         => 'clean_flat',
+                'header_top_style'     => 'white_auto_dark',
+                'accent_palette'       => 'gold',
+                'custom_color_mode'    => '0',
+                'hero_overlay_color'   => '',
+                'hero_overlay_opacity' => 72,
+                'hero_layout'          => 'editorial_slider',
+                'hero_pattern'         => 'emerald_silk',
+                'services_style'       => 'clean_civic',
+                'schedule_style'       => 'clean_feed',
+                'leader_display_mode'  => 'coverflow_pimpinan',
+                'home_scroll_fx'       => 'subtle',
+                'logo_bg_style'        => 'transparent',
             ),
-            'blocks' => $siriusBlocks,
+            'blocks' => $denebBlocks,
+        ),
+        'elnath' => array(
+            'key'    => 'elnath',
+            'label'  => 'Opsi E · Elnath',
+            'sub'    => 'Satu Baris Eksekutif',
+            'badge'  => 'BARU v3.3.5',
+            'tip'    => 'Header satu baris terpadu yang ringkas dan berwibawa: identitas resmi bertingkat di kiri dengan rel navigasi garis aksen serta pencarian cepat di kanan, dipadukan Hero Split foto gedung, 8 kartu layanan dwi-warna, Kalender Kegiatan, dan ritme blok modern.',
+            'visual' => array(
+                'navbar_style'         => 'inline_bar',
+                'header_top_style'     => 'white_auto_dark',
+                'accent_palette'       => 'badilag_orange',
+                'custom_color_mode'    => '0',
+                'hero_overlay_color'   => '',
+                'hero_overlay_opacity' => 72,
+                'hero_layout'          => 'split',
+                'hero_pattern'         => 'emerald_silk',
+                'services_style'       => 'clean_civic',
+                'schedule_style'       => 'clean_feed',
+                'leader_display_mode'  => 'coverflow_pimpinan',
+                'home_scroll_fx'       => 'subtle',
+                'logo_bg_style'        => 'transparent',
+            ),
+            'blocks' => $elnathBlocks,
         ),
         'custom' => array(
             'key'    => 'custom',
-            'label'  => 'Opsi E · Custom Satker',
+            'label'  => 'Opsi F · Custom Satker',
             'sub'    => 'Profil Tersimpan Tahan Update',
             'badge'  => 'AMAN UPDATE',
             'tip'    => 'Tata letak & gaya kustom pilihan satuan kerja sendiri yang disimpan permanen di database WordPress (tidak pernah tertimpa saat plugin naik versi).',
@@ -4305,7 +4550,7 @@ function pa_sinova_theme_presets_catalog(): array {
 /**
  * Menyalin pengaturan konten/data milik satker (slide Hero, URL embed SIPP, item layanan/direktori kustom,
  * filter berita/artikel/YouTube, serta blok tambahan seperti iframe/banner/custom) ke susunan blok preset baru
- * agar berganti tampilan lintas versi (Altair/Baham/Canopus/Sirius) selalu aman tanpa kehilangan konten satker.
+ * agar berganti tampilan lintas versi (Altair/Baham/Canopus/Deneb/Elnath) selalu aman tanpa kehilangan konten satker.
  */
 function pa_sinova_merge_satker_content_into_preset_blocks(array $presetBlocks, array $currentBlocks, string $targetPresetKey = ''): array {
     if (empty($currentBlocks)) {
@@ -4331,10 +4576,14 @@ function pa_sinova_merge_satker_content_into_preset_blocks(array $presetBlocks, 
         'youtube_channel'    => array('yt_source', 'yt_manual', 'yt_limit'),
         'news'               => array('category_slug', 'exclude_cat', 'orderby', 'show_excerpt', 'show_date', 'show_badge', 'show_more'),
         'articles'           => array('article_cat', 'fallback_berita'),
-        'pimpinan_coverflow' => array('cf_source'),
+        'pimpinan_coverflow' => array('cf_source', 'cf_title', 'cf_subtitle'),
         'dirput'             => array('count'),
         'inovasi'            => array('count'),
         'sipp_perkara'       => array('limit'),
+        'aco_cctv'           => array('aco_url', 'subtitle', 'height', 'poster_url', 'show_open_btn'),
+        'kalender_kegiatan'  => array('limit', 'cal_layout'),
+        'welcome'            => array('welcome_kicker', 'cf_title', 'cf_subtitle'),
+        'zi'                 => array('subtitle'),
     );
 
     $merged       = array();
@@ -4370,8 +4619,13 @@ function pa_sinova_merge_satker_content_into_preset_blocks(array $presetBlocks, 
                 $pCfg['items'] = $curCfg['items'];
             }
         }
-        if ($t === 'directory' && !empty($curCfg['items']) && is_array($curCfg['items'])) {
-            $pCfg['items'] = $curCfg['items'];
+        if ($t === 'directory' && !empty($curCfg)) {
+            if (!empty($curCfg['subtitle'])) {
+                $pCfg['subtitle'] = $curCfg['subtitle'];
+            }
+            if (!empty($curCfg['items']) && is_array($curCfg['items'])) {
+                $pCfg['items'] = $curCfg['items'];
+            }
         }
 
         $pb['config'] = $pCfg;
@@ -4395,6 +4649,8 @@ function pa_sinova_merge_satker_content_into_preset_blocks(array $presetBlocks, 
         'social_feed',
         'statistik_pegawai',
         'sipp_tracker',
+        'aco_cctv',
+        'kalender_kegiatan',
     );
     $nextY = $maxY + 1;
     foreach ($currentBlocks as $cb) {
@@ -4405,8 +4661,12 @@ function pa_sinova_merge_satker_content_into_preset_blocks(array $presetBlocks, 
         if (!in_array($t, $carryOverTypes, true)) {
             continue;
         }
-        // Untuk blok non-duplikat (social_feed/statistik_pegawai/sipp_tracker), hindari menggandakan bila sudah ada di preset
-        if (in_array($t, array('social_feed', 'statistik_pegawai', 'sipp_tracker', 'videos', 'greetings'), true) && !empty($presentTypes[$t])) {
+        // Jangan bocorkan blok kalender bawaan Elnath saat pindah ke preset lain yang tidak memuatnya.
+        if ($t === 'kalender_kegiatan' && (string) ($cb['id'] ?? '') === 'blk_kalender' && ((string) ($cb['title'] ?? '') === '' || (string) ($cb['title'] ?? '') === 'Kalender Kegiatan & Agenda Satker')) {
+            continue;
+        }
+        // Untuk blok non-duplikat, hindari menggandakan bila sudah ada di preset
+        if (in_array($t, array('social_feed', 'statistik_pegawai', 'sipp_tracker', 'videos', 'greetings', 'aco_cctv', 'kalender_kegiatan'), true) && !empty($presentTypes[$t])) {
             continue;
         }
         if (count($merged) >= 24) {
@@ -4438,7 +4698,7 @@ function pa_sinova_capture_current_theme_state(string $label = 'Potret Tampilan 
         $visualOut[$vk] = pa_sinova_sanitize_visual_setting_value($vk, $cfg[$vk] ?? '');
     }
     $blocks    = pa_sinova_sanitize_home_blocks(pa_sinova_get_home_blocks(), true);
-    $presetKey = sanitize_key((string) ($cfg['active_theme_preset'] ?? 'custom'));
+    $presetKey = pa_sinova_normalize_theme_preset_key((string) ($cfg['active_theme_preset'] ?? 'custom'));
     $catalog   = pa_sinova_theme_presets_catalog();
     if (!isset($catalog[$presetKey])) {
         $presetKey = 'custom';
@@ -4459,10 +4719,11 @@ function pa_sinova_capture_current_theme_state(string $label = 'Potret Tampilan 
  * Menyimpan potret lengkap tata letak & gaya visual saat ini ke wp_options
  * agar tetap utuh saat berpindah paket gaya maupun saat plugin diperbarui.
  */
-function pa_sinova_capture_custom_theme_snapshot(string $label = 'Profil Kustom Satker'): array {
+function pa_sinova_capture_custom_theme_snapshot(string $label = 'Profil Kustom Satker', bool $isAutoBackup = false): array {
     $state = pa_sinova_capture_current_theme_state($label);
     $snap  = array(
         'schema_version' => 1,
+        'auto_backup'    => $isAutoBackup,
         'label'          => $state['label'],
         'saved_at'       => $state['saved_at'],
         'saved_ver'      => $state['saved_ver'],
@@ -4521,6 +4782,9 @@ function pa_sinova_get_theme_history(): array {
     $out = array();
     foreach ($history as $item) {
         if (is_array($item) && !empty($item['blocks']) && is_array($item['blocks'])) {
+            if (isset($item['preset'])) {
+                $item['preset'] = pa_sinova_normalize_theme_preset_key((string) $item['preset']);
+            }
             $out[] = $item;
         }
     }
@@ -4571,7 +4835,7 @@ function pa_sinova_restore_theme_backup(?string $historyId = null): array {
             }
         }
         $catalog   = pa_sinova_theme_presets_catalog();
-        $presetKey = sanitize_key((string) ($target['preset'] ?? 'custom'));
+        $presetKey = pa_sinova_normalize_theme_preset_key((string) ($target['preset'] ?? 'custom'));
         if (!isset($catalog[$presetKey])) {
             $presetKey = 'custom';
         }
@@ -4598,11 +4862,11 @@ function pa_sinova_restore_theme_backup(?string $historyId = null): array {
 }
 
 /**
- * Menerapkan salah satu dari 5 Paket Tampilan Utama (altair, baham, canopus, sirius, custom)
+ * Menerapkan salah satu dari 6 Paket Tampilan Utama (altair, baham, canopus, deneb, elnath, custom)
  * secara non-destruktif tanpa kehilangan menu navigasi, berita, dokumen, slide Hero, embed SIPP, maupun blok kustom satker.
  */
 function pa_sinova_apply_theme_preset(string $presetKey): array {
-    $key     = sanitize_key($presetKey);
+    $key     = pa_sinova_normalize_theme_preset_key($presetKey);
     $catalog = pa_sinova_theme_presets_catalog();
     if (!isset($catalog[$key])) {
         return array('ok' => false, 'message' => 'Gagal: Paket tampilan tidak dikenal.');
@@ -4614,7 +4878,7 @@ function pa_sinova_apply_theme_preset(string $presetKey): array {
         $curRaw = array();
     }
     $curBlocks    = pa_sinova_get_home_blocks();
-    $curPresetKey = sanitize_key((string) ($curSettings['active_theme_preset'] ?? 'custom'));
+    $curPresetKey = pa_sinova_normalize_theme_preset_key((string) ($curSettings['active_theme_preset'] ?? 'custom'));
     $curPresetLbl = isset($catalog[$curPresetKey]['label']) ? (string) $catalog[$curPresetKey]['label'] : 'Custom Satker';
 
     $visualToApply = array();
@@ -4633,8 +4897,8 @@ function pa_sinova_apply_theme_preset(string $presetKey): array {
         $blocksToApply = pa_sinova_sanitize_home_blocks($snap['blocks'], true);
     } else {
         $existingSnap = get_option('pa_sinova_custom_theme_snapshot', array());
-        if ($curPresetKey === 'custom' || !is_array($existingSnap) || empty($existingSnap['blocks'])) {
-            pa_sinova_capture_custom_theme_snapshot('Tata Letak Kustom Satker (Auto-Backup)');
+        if (!is_array($existingSnap) || empty($existingSnap['blocks']) || ($curPresetKey === 'custom' && !empty($existingSnap['auto_backup']))) {
+            pa_sinova_capture_custom_theme_snapshot('Tata Letak Kustom Satker (Auto-Backup)', true);
         }
         $rawVis = (array) ($catalog[$key]['visual'] ?? array());
         foreach ($rawVis as $vk => $vv) {
@@ -4803,7 +5067,7 @@ function pa_sinova_default_editorial_slides(array $cfg = array()): array {
     );
 }
 
-function pa_sinova_sanitize_home_blocks($rawBlocks, bool $forRead = false): array {
+function pa_sinova_sanitize_home_blocks($rawBlocks, bool $forRead = false, bool $allowUnfilteredHtml = true): array {
     $catalog = pa_sinova_home_block_catalog();
     if (!is_array($rawBlocks)) {
         return pa_sinova_default_home_blocks();
@@ -4906,7 +5170,7 @@ function pa_sinova_sanitize_home_blocks($rawBlocks, bool $forRead = false): arra
         }
         if (!empty($rawCfg['body'])) {
             $rawBody = pa_sinova_convert_https_iframes_to_shortcode((string) $rawCfg['body']);
-            if (current_user_can('unfiltered_html') || ($forRead && !empty($rawCfg['raw_html']))) {
+            if ($allowUnfilteredHtml && (current_user_can('unfiltered_html') || ($forRead && !empty($rawCfg['raw_html'])))) {
                 $bCfg['body']     = (string) str_ireplace(array('<?php', '<?='), '', $rawBody);
                 $bCfg['raw_html'] = '1';
             } else {
@@ -4928,9 +5192,9 @@ function pa_sinova_sanitize_home_blocks($rawBlocks, bool $forRead = false): arra
                 }
                 $rawUrl = trim((string) ($it['url'] ?? ''));
                 $safeU  = '';
-                if ($rawUrl !== '') {
+                if ($rawUrl !== '' && !preg_match('/^(?:\/\/|javascript:|data:|vbscript:)/i', $rawUrl)) {
                     $safeU = (strpos($rawUrl, '/') === 0 || strpos($rawUrl, '#') === 0 || strpos($rawUrl, './') === 0)
-                        ? sanitize_text_field($rawUrl)
+                        ? sanitize_text_field(str_replace(array("\r", "\n", "\0"), '', $rawUrl))
                         : esc_url_raw($rawUrl, array('http', 'https'));
                 }
                 $cleanItems[] = array(

@@ -41,8 +41,8 @@
       cfMode: 'coverflow',
       accent: 'orange'
     },
-    sirius: {
-      label: 'Opsi D · Sirius (Putih Bersih Rata Kiri & Adaptif Dark Mode)',
+    deneb: {
+      label: 'Opsi D · Deneb (Putih Bersih Presisi Tengah & Adaptif Dark Mode)',
       hdr: 'white_auto_dark',
       hdrLabel: 'Putih Bersih Rata Kiri (Gelap Otomatis di Dark Mode)',
       nav: 'clean_flat',
@@ -54,8 +54,21 @@
       cfMode: 'coverflow',
       accent: 'emerald'
     },
+    elnath: {
+      label: 'Opsi E · Elnath (Header Satu Baris Eksekutif & Mega-Menu)',
+      hdr: 'white_auto_dark',
+      hdrLabel: 'Satu Baris Terpadu + Aksen Oranye (Adaptif Dark Mode)',
+      nav: 'inline_bar',
+      hero: 'split',
+      svc: 'clean_civic',
+      svcLabel: '8 Kartu Clean Civic (termasuk EAC & SIWAS)',
+      sched: 'clean_feed',
+      sippStrip: true,
+      cfMode: 'coverflow',
+      accent: 'orange'
+    },
     custom: {
-      label: 'Opsi E · Custom Satker (Uji Palet & Susunan Sendiri)',
+      label: 'Opsi F · Custom Satker (Uji Palet & Susunan Sendiri)',
       hdr: 'white_auto_dark',
       hdrLabel: 'Kustom Pilihan Admin Satker',
       nav: 'clean_flat',
@@ -169,8 +182,15 @@
     'Laporkan dugaan pelanggaran integritas melalui SIWAS Mahkamah Agung RI (siwas.mahkamahagung.go.id).'
   ];
 
+  function normalizePresetKey(k) {
+    var key = String(k || '').toLowerCase();
+    if (key === 'sirius') return 'deneb';
+    if (key === 'vega') return 'elnath';
+    return PRESETS[key] ? key : 'deneb';
+  }
+
   var state = {
-    preset: 'sirius',
+    preset: 'deneb',
     tone: 'light',
     vp: 'desktop',
     slideIdx: 0,
@@ -322,7 +342,7 @@
       return;
     }
 
-    // editorial_slider (Canopus / Sirius / Custom)
+    // editorial_slider (Canopus / Deneb / Elnath / Custom)
     var slider = el('div', 'hero-slider');
     var grid = el('div', 'hero-slide-grid');
     var sLeft = el('div', '');
@@ -793,7 +813,7 @@
   }
 
   function applyPreset(key, skipUrlUpdate) {
-    if (!PRESETS[key]) key = 'sirius';
+    key = normalizePresetKey(key);
     state.preset = key;
     var p = PRESETS[key];
     var portal = document.getElementById('demo-portal');
@@ -887,12 +907,11 @@
   function init() {
     var params = new URLSearchParams(window.location.search || '');
     var hashPreset = (window.location.hash || '').replace(/^#/, '').toLowerCase();
-    var initial = (params.get('preset') || hashPreset || 'sirius').toLowerCase();
-    if (!PRESETS[initial]) initial = 'sirius';
+    var initial = normalizePresetKey(params.get('preset') || hashPreset || 'deneb');
 
     document.querySelectorAll('[data-demo-preset]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        applyPreset(btn.getAttribute('data-demo-preset') || 'sirius', false);
+        applyPreset(btn.getAttribute('data-demo-preset') || 'deneb', false);
       });
     });
 
@@ -954,13 +973,13 @@
     if (cfPrev) {
       cfPrev.addEventListener('click', function () {
         state.cfCenter = (state.cfCenter + LEADERS.length - 1) % LEADERS.length;
-        renderLeaders((PRESETS[state.preset] || PRESETS.sirius).cfMode);
+        renderLeaders((PRESETS[state.preset] || PRESETS.deneb).cfMode);
       });
     }
     if (cfNext) {
       cfNext.addEventListener('click', function () {
         state.cfCenter = (state.cfCenter + 1) % LEADERS.length;
-        renderLeaders((PRESETS[state.preset] || PRESETS.sirius).cfMode);
+        renderLeaders((PRESETS[state.preset] || PRESETS.deneb).cfMode);
       });
     }
 

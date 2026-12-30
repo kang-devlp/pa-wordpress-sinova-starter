@@ -516,7 +516,7 @@ if (!function_exists('pa_sinova_mm_export_snapshot')) {
         }
         $curLocations = get_theme_mod('nav_menu_locations', array());
         return array(
-            'saved_at'  => function_exists('wp_date') ? (wp_date('d/m/Y H:i') . ' WIB') : gmdate('Y-m-d H:i') . ' UTC',
+            'saved_at'  => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d/m/Y H:i') : (function_exists('wp_date') ? (wp_date('d/m/Y H:i') . ' WIB') : gmdate('Y-m-d H:i') . ' UTC'),
             'menu_id'   => $menuId,
             'menu_name' => $term instanceof WP_Term ? (string) $term->name : 'Menu Utama',
             'count'     => count($snapItems),
@@ -591,7 +591,7 @@ if (!function_exists('pa_sinova_mm_restore_snapshot')) {
                     $args['menu-item-object-id'] = $objId;
                 } else {
                     $args['menu-item-type'] = 'custom';
-                    $args['menu-item-url']  = ($url === '#' || $url === '') ? '#' : esc_url_raw($url, array('http', 'https'));
+                    $args['menu-item-url']  = (pa_sinova_mm_normalize_link_url($url) ?: '#');
                 }
 
                 $newId = wp_update_nav_menu_item($menuId, 0, $args);
@@ -599,17 +599,28 @@ if (!function_exists('pa_sinova_mm_restore_snapshot')) {
                     $newIdInt = (int) $newId;
                     $newIdByIdx[$idx] = $newIdInt;
                     if (!empty($row['item_meta']) && is_array($row['item_meta'])) {
-                        $im = $row['item_meta'];
-                        $metaMap = array(
-                            'mm_mode'     => '_pa_mm_mode',
-                            'mm_url'      => '_pa_mm_url',
-                            'mm_icon'     => '_pa_mm_icon',
-                            'mm_icon_url' => '_pa_mm_icon_url',
-                        );
-                        foreach ($metaMap as $sKey => $mKey) {
-                            $mVal = trim((string) ($im[$sKey] ?? ''));
-                            if ($mVal !== '') {
-                                update_post_meta($newIdInt, $mKey, $mVal);
+                        $im          = $row['item_meta'];
+                        $iconCatalog = function_exists('pa_sinova_menu_icon_pack_catalog') ? pa_sinova_menu_icon_pack_catalog() : array();
+                        $mmMode      = sanitize_key((string) ($im['mm_mode'] ?? ''));
+                        if (in_array($mmMode, array('redirect_same', 'redirect'), true)) {
+                            update_post_meta($newIdInt, '_pa_mm_mode', $mmMode);
+                        }
+                        $mmUrlRaw = trim((string) ($im['mm_url'] ?? ''));
+                        if ($mmUrlRaw !== '') {
+                            $mmUrlNorm = pa_sinova_mm_normalize_link_url($mmUrlRaw);
+                            if ($mmUrlNorm !== '') {
+                                update_post_meta($newIdInt, '_pa_mm_url', $mmUrlNorm);
+                            }
+                        }
+                        $mmIcon = sanitize_key((string) ($im['mm_icon'] ?? ''));
+                        if ($mmIcon === 'none' || $mmIcon === 'custom' || ($mmIcon !== '' && isset($iconCatalog[$mmIcon]))) {
+                            update_post_meta($newIdInt, '_pa_mm_icon', $mmIcon);
+                        }
+                        $mmIconUrlRaw = trim((string) ($im['mm_icon_url'] ?? ''));
+                        if ($mmIconUrlRaw !== '') {
+                            $mmIconUrlSafe = esc_url_raw($mmIconUrlRaw, array('http', 'https'));
+                            if ($mmIconUrlSafe !== '') {
+                                update_post_meta($newIdInt, '_pa_mm_icon_url', $mmIconUrlSafe);
                             }
                         }
                     }
@@ -648,6 +659,94 @@ if (!function_exists('pa_sinova_mm_restore_snapshot')) {
         pa_sinova_mm_purge_caches();
         $okCount = count(array_filter($newIdByIdx));
         return array('ok' => $okCount > 0, 'restored' => $okCount);
+    }
+}
+
+if (!function_exists('pa_sinova_mm_detect_page_module_slug')) {
+    /**
+     * Mendeteksi slug modul [pa_sinova_docs] yang terhubung ke sebuah Laman WordPress.
+     */
+    function pa_sinova_mm_detect_page_module_slug(int $pageId): string {
+        if ($pageId <= 0 || !function_exists('get_post')) {
+            return '';
+        }
+        $pg = get_post($pageId);
+        if (!$pg instanceof WP_Post) {
+            return '';
+        }
+        $content = (string) ($pg->post_content ?? '');
+        if ($content !== '' && preg_match('/\[pa_sinova_docs\b[^\]]*\b(?:slug|module)\s*=\s*["\']?([a-z0-9-]+)["\']?/i', $content, $mm)) {
+            $slug = sanitize_key((string) $mm[1]);
+            if ($slug !== '') {
+                return $slug;
+            }
+        }
+        $seeded = get_option('pa_sinova_seeded_pages', array());
+        if (is_array($seeded)) {
+            foreach ($seeded as $k => $pid) {
+                if (strpos((string) $k, 'mod:') === 0 && (int) $pid === $pageId) {
+                    $slug = sanitize_key(substr((string) $k, 4));
+                    if ($slug !== '') {
+                        return $slug;
+                    }
+                }
+            }
+        }
+        $postSlug = sanitize_key((string) ($pg->post_name ?? ''));
+        if ($postSlug !== '') {
+            $catalog = function_exists('pa_sinova_module_default_catalog')
+                ? pa_sinova_module_default_catalog()
+                : (function_exists('pa_sinova_module_catalog') ? pa_sinova_module_catalog(false) : array());
+            if (isset($catalog[$postSlug])) {
+                return $postSlug;
+            }
+        }
+        return '';
+    }
+}
+
+if (!function_exists('pa_sinova_mm_sync_linked_page_title')) {
+    /**
+     * Menyelaraskan judul Laman WP & override banner modul dokumen dari label menu tanpa mengubah slug URL.
+     */
+    function pa_sinova_mm_sync_linked_page_title(int $itemId, string $newTitle): bool {
+        $newTitle = trim(sanitize_text_field($newTitle));
+        if ($itemId <= 0 || $newTitle === '') {
+            return false;
+        }
+        if ((string) get_post_meta($itemId, '_menu_item_type', true) !== 'post_type'
+            || (string) get_post_meta($itemId, '_menu_item_object', true) !== 'page') {
+            return false;
+        }
+        $objId = (int) get_post_meta($itemId, '_menu_item_object_id', true);
+        if ($objId <= 0 || $objId === (int) get_option('page_on_front', 0)) {
+            return false;
+        }
+        $pg = get_post($objId);
+        if (!$pg instanceof WP_Post) {
+            return false;
+        }
+        $changed = false;
+        if (trim((string) ($pg->post_title ?? '')) !== $newTitle) {
+            wp_update_post(array(
+                'ID'         => $objId,
+                'post_title' => $newTitle,
+            ));
+            $changed = true;
+        }
+        $modSlug = pa_sinova_mm_detect_page_module_slug($objId);
+        if ($modSlug !== '' && function_exists('pa_sinova_save_module_override')) {
+            $curOv    = function_exists('pa_sinova_get_module_overrides') ? pa_sinova_get_module_overrides() : array();
+            $curCfg   = function_exists('pa_sinova_module_config') ? pa_sinova_module_config($modSlug) : array();
+            $curTitle = !empty($curOv[$modSlug]['title'])
+                ? (string) $curOv[$modSlug]['title']
+                : (string) ($curCfg['title'] ?? '');
+            if ($curTitle !== $newTitle) {
+                pa_sinova_save_module_override($modSlug, array('title' => $newTitle));
+                $changed = true;
+            }
+        }
+        return $changed;
     }
 }
 
@@ -809,9 +908,44 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 }
             }
 
+            $syncTitles = isset($_POST['mm_sync_titles_present'])
+                ? !empty($_POST['mm_sync_page_titles'])
+                : (((string) ((function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array())['mm_sync_page_titles'] ?? '1')) === '1');
+            $curOptMm = get_option('pa_sinova_starter_settings', array());
+            if (!is_array($curOptMm)) {
+                $curOptMm = array();
+            }
+            $curOptMm['mm_sync_page_titles'] = $syncTitles ? '1' : '0';
+            update_option('pa_sinova_starter_settings', $curOptMm, false);
+            unset($GLOBALS['pa_sinova_settings_memo']);
+
+            $pageRefCounts = array();
+            foreach ($rows as $rCnt) {
+                if (!is_array($rCnt)) {
+                    continue;
+                }
+                $rId = (int) ($rCnt['id'] ?? 0);
+                if ($rId <= 0 || get_post_type($rId) !== 'nav_menu_item') {
+                    continue;
+                }
+                $rMode = sanitize_key((string) ($rCnt['mode'] ?? ''));
+                if ($rMode === 'switch_page' && !empty($rCnt['target_page'])) {
+                    $refPid = (int) $rCnt['target_page'];
+                } elseif ((string) get_post_meta($rId, '_menu_item_type', true) === 'post_type'
+                    && (string) get_post_meta($rId, '_menu_item_object', true) === 'page') {
+                    $refPid = (int) get_post_meta($rId, '_menu_item_object_id', true);
+                } else {
+                    $refPid = 0;
+                }
+                if ($refPid > 0) {
+                    $pageRefCounts[$refPid] = ($pageRefCounts[$refPid] ?? 0) + 1;
+                }
+            }
+
             $iconCatalog = function_exists('pa_sinova_menu_icon_pack_catalog') ? pa_sinova_menu_icon_pack_catalog() : array();
-            $updated = 0;
-            $errMsgs = array();
+            $updated     = 0;
+            $syncedCount = 0;
+            $errMsgs     = array();
             foreach ($rows as $row) {
                 if (!is_array($row)) {
                     continue;
@@ -827,6 +961,11 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 if ($newTitle === '') {
                     continue;
                 }
+                $prevRawItemTitle = trim((string) get_post_field('post_title', $itemId));
+                $prevObjId        = (int) get_post_meta($itemId, '_menu_item_object_id', true);
+                $prevEffTitle     = $prevRawItemTitle !== ''
+                    ? $prevRawItemTitle
+                    : ($prevObjId > 0 ? trim((string) get_post_field('post_title', $prevObjId)) : '');
                 wp_update_post(array(
                     'ID'         => $itemId,
                     'post_title' => $newTitle,
@@ -868,6 +1007,17 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                         $errMsgs[] = $newTitle . ': ' . $eRes['error'];
                     }
                 }
+                if ($syncTitles
+                    && (string) get_post_meta($itemId, '_menu_item_type', true) === 'post_type'
+                    && (string) get_post_meta($itemId, '_menu_item_object', true) === 'page'
+                    && (string) get_post_meta($itemId, '_pa_mm_mode', true) === '') {
+                    $curObjId = (int) get_post_meta($itemId, '_menu_item_object_id', true);
+                    if ($curObjId > 0 && ($newTitle !== $prevEffTitle || ($pageRefCounts[$curObjId] ?? 0) <= 1)) {
+                        if (pa_sinova_mm_sync_linked_page_title($itemId, $newTitle)) {
+                            $syncedCount++;
+                        }
+                    }
+                }
                 if (array_key_exists('icon', $row)) {
                     $rawIco = sanitize_key((string) ($row['icon'] ?? ''));
                     $rawIcoUrl = trim((string) ($row['icon_url'] ?? ''));
@@ -901,10 +1051,11 @@ if (!function_exists('pa_sinova_mm_handle_action')) {
                 $updated++;
             }
             pa_sinova_mm_purge_caches();
+            $syncNote = $syncedCount > 0 ? sprintf(' (%d judul halaman/banner modul turut diselaraskan, URL tetap aman).', $syncedCount) : '';
             if (!empty($errMsgs)) {
-                return sprintf('Berhasil menyimpan %d item menu, namun ada catatan URL/target: %s', $updated, implode(' | ', array_slice($errMsgs, 0, 3)));
+                return sprintf('Berhasil menyimpan %d item menu%s, namun ada catatan URL/target: %s', $updated, $syncNote, implode(' | ', array_slice($errMsgs, 0, 3)));
             }
-            return sprintf('Berhasil menyimpan %d item menu, sub-menu & target laman/tautan (cache dibersihkan).', $updated);
+            return sprintf('Berhasil menyimpan %d item menu, sub-menu & target laman/tautan%s (cache dibersihkan).', $updated, $syncNote);
         }
 
         if ($action === 'mm_add_item' || $action === 'ifr_create_menu_page') {
@@ -1490,7 +1641,7 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
             .pa-mm-safetybar{background:#fff;border:1px solid #d5dfd9;border-left:4px solid #056e4f;border-radius:10px;padding:12px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
             .pa-mm-safety-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
             .pa-mm-segtabs{display:flex;flex-wrap:wrap;gap:6px;background:#e2ebe6;padding:5px;border-radius:10px;align-items:center}
-            .pa-mm-segtab{border:0;background:transparent;color:#123d30;font-weight:700;font-size:12.5px;padding:8px 14px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .15s}
+            .pa-mm-segtab{border:0;background:transparent;color:#123d30;font-weight:700;font-size:12.5px;padding:8px 14px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background-color 140ms cubic-bezier(.23,1,.32,1),color 140ms ease,box-shadow 140ms ease}
             .pa-mm-segtab.is-active{background:#fff;color:#043927;box-shadow:0 2px 6px rgba(2,44,34,.1)}
             .pa-mm-toolbar{background:#fff;border:1px solid #d5dfd9;border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
             .pa-mm-add-card{background:#fff;border:1px solid #cbd5e1;border-top:3px solid #ff9900;border-radius:10px;padding:14px 16px}
@@ -1511,7 +1662,8 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
             .pa-mm-sub-item{background:#f8fafc;padding:7px 9px;border-radius:7px;border:1px solid #e2e8f0}
             .pa-mm-lvl3-item{background:#fff;padding:6px 8px;border-radius:6px;border:1px solid #dbe3de}
             .pa-mm-row-head{display:grid;grid-template-columns:auto auto minmax(100px,1fr) auto auto;gap:6px;align-items:center}
-            .pa-mm-ico-pick-btn{width:28px;height:28px;padding:0;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#056e4f;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all .14s}
+            .pa-mm-ico-pick-btn{width:28px;height:28px;padding:0;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#056e4f;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms cubic-bezier(.23,1,.32,1)}
+            .pa-mm-ico-pick-btn:active{transform:scale(.96)}
             .pa-mm-ico-pick-btn:hover{border-color:#056e4f;background:#ecfdf5;transform:translateY(-1px)}
             .pa-mm-ico-pick-btn.is-custom{background:#ecfdf5;border-color:#056e4f}
             .pa-mm-ico-dlg{width:min(680px,95vw);max-height:84vh;padding:0;border:1px solid #056e4f;border-radius:14px;overflow:hidden;box-shadow:0 24px 60px rgba(2,44,34,.35)}
@@ -1613,9 +1765,16 @@ if (!function_exists('pa_sinova_mm_render_tab')) {
                     <?php
                     $mmCfg        = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
                     $subIconsOn   = ((string) ($mmCfg['submenu_icons_enabled'] ?? '0')) === '1';
+                    $syncTitlesOn = ((string) ($mmCfg['mm_sync_page_titles'] ?? '1')) !== '0';
                     $nextIconsVal = $subIconsOn ? '0' : '1';
                     ?>
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <input type="hidden" name="mm_sync_titles_present" value="1" form="pa-mm-save-form">
+                        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#043927;padding:5px 9px;background:#f4faf7;border:1px solid #d5e6dc;border-radius:7px;cursor:pointer;">
+                            <input type="checkbox" name="mm_sync_page_titles" value="1" form="pa-mm-save-form" <?php checked($syncTitlesOn); ?>>
+                            <span>Selaraskan Judul Halaman &amp; Banner Modul</span>
+                            <?php echo function_exists('pa_sinova_info_tip') ? pa_sinova_info_tip('Saat nama menu diubah lalu disimpan, judul Laman WP (breadcrumb) dan banner hijau modul dokumen otomatis ikut berubah. Slug URL (mis. /biaya-perkara/) tetap dikunci agar skor 35 kriteria & update tetap 100% aman.', 'Info Sinkronisasi Judul') : ''; ?>
+                        </label>
                         <button type="button" id="pa-mm-ico-toggle-submit" class="button button-secondary" data-next="<?php echo esc_attr($nextIconsVal); ?>" title="Aktifkan atau nonaktifkan ikon SVG ringan di sub-menu navbar depan">
                             <?php echo $subIconsOn ? '✨ Ikon Sub-Menu: AKTIF (Klik Nonaktifkan)' : '✨ Ikon Sub-Menu: NONAKTIF (Klik Aktifkan)'; ?>
                         </button>

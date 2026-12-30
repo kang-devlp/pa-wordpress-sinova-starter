@@ -358,6 +358,56 @@ html[data-tone="dark"] .portal[data-nav="clean_flat"] .dp-menu a:hover {
   background: rgba(16, 185, 129, 0.16);
   color: #6ee7b7;
 }
+/* Opsi E · Elnath — Executive Single-Row Bar (inline_bar) */
+.portal[data-nav="inline_bar"] .dp-navbar {
+  background: #ffffff;
+  border-bottom: 2px solid var(--p-accent);
+  box-shadow: 0 2px 12px rgba(2, 44, 34, 0.06);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.portal[data-nav="inline_bar"] .dp-nav-inner {
+  min-height: 66px;
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding-block: 8px;
+}
+.portal[data-nav="inline_bar"] .dp-brand { flex-shrink: 0; }
+.portal[data-nav="inline_bar"] .dp-menu {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.portal[data-nav="inline_bar"] .dp-menu a {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding: 8px 9px;
+  color: #1f2937;
+  transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+.portal[data-nav="inline_bar"] .dp-menu a.is-active,
+.portal[data-nav="inline_bar"] .dp-menu a:hover {
+  background: transparent;
+  color: var(--p-emerald);
+  border-bottom-color: var(--p-accent);
+}
+html[data-tone="dark"] .portal[data-nav="inline_bar"] .dp-navbar {
+  background: #0c2219;
+  border-bottom-color: var(--p-accent);
+}
+html[data-tone="dark"] .portal[data-nav="inline_bar"] .dp-menu a {
+  color: #e6f4ee;
+}
+html[data-tone="dark"] .portal[data-nav="inline_bar"] .dp-menu a.is-active,
+html[data-tone="dark"] .portal[data-nav="inline_bar"] .dp-menu a:hover {
+  background: transparent;
+  color: #fde68a;
+  border-bottom-color: var(--p-accent);
+}
+@media (max-width: 960px) {
+  .portal[data-nav="inline_bar"] .dp-nav-inner {
+    flex-wrap: wrap;
+  }
+}
 .dp-brand strong { display: block; font-size: 1.02rem; line-height: 1.15; color: var(--p-emerald); }
 html[data-tone="dark"] .dp-brand strong { color: #34d399; }
 .dp-brand span { display: block; font-size: 0.72rem; color: var(--p-muted); font-weight: 600; }
@@ -586,7 +636,7 @@ html[data-tone="dark"] .kpi-card strong { color: #34d399; }
 /* 4 Service Styles */
 .svc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 
-/* Style 1: clean_civic (Sirius) */
+/* Style 1: clean_civic (Deneb & Elnath) */
 .svc-card-clean {
   display: flex; align-items: flex-start; gap: 12px;
   padding: 14px; border-radius: 12px;
@@ -651,7 +701,7 @@ html[data-tone="dark"] .svc-card-reg strong { color: #34d399; }
   background: #fef3c7; color: #92400e;
 }
 
-/* Jadwal & Statistik (Sirius 12-col vs Classic 7+5) */
+/* Jadwal & Statistik (Deneb 12-col vs Classic 7+5) */
 .sched-stats-classic { display: grid; grid-template-columns: 7fr 5fr; gap: 18px; align-items: stretch; }
 .sched-feed-wrap { display: flex; flex-direction: column; gap: 18px; }
 .feed-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }

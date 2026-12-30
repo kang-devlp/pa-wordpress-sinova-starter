@@ -106,6 +106,9 @@ if (!function_exists('pa_sinova_cs_transform_html')) {
                     if (stripos($label, '<img') !== false) {
                         return $m[0];
                     }
+                    if (preg_match('/\b(?:data-pa-no-pdfcard|data-pa-relaas-trigger|pa-relaas-dl-btn|pa-relaas-ext-btn)\b/i', $attrs)) {
+                        return $m[0];
+                    }
                     if (!preg_match('/(\.pdf(\?.*)?$|drive\.google\.com|docs\.google\.com)/i', $href)) {
                         return $m[0];
                     }

@@ -860,23 +860,35 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
             return array('ok' => false, 'source' => 'live_sipp', 'url' => $targetUrl, 'items' => array(), 'fetched_at' => (function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : wp_date('d M Y H:i') . ' WIB'), 'pending' => false, 'error' => 'SIPP Web tidak dapat dijangkau sementara.');
         }
 
-        $code  = (int) wp_remote_retrieve_response_code($resp);
-        $body  = (string) wp_remote_retrieve_body($resp);
-        $items = ($code >= 200 && $code < 400) ? pa_sipp_list_perkara_parse_html($body, $baseUrl, 50) : array();
+        $code   = (int) wp_remote_retrieve_response_code($resp);
+        $body   = (string) wp_remote_retrieve_body($resp);
+        $isWaf  = in_array($code, array(468, 403, 429, 503), true)
+            || stripos($body, '/.safeline/') !== false
+            || stripos($body, 'cf-challenge') !== false;
+        $items  = ($code >= 200 && $code < 400 && !$isWaf) ? pa_sipp_list_perkara_parse_html($body, $baseUrl, 50) : array();
         $nowWib = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : (wp_date('d M Y H:i') . ' WIB');
+
+        update_option('pa_sipp_lp_last_diag', array(
+            'code' => $code,
+            'waf'  => $isWaf,
+            'at'   => $nowWib,
+            'url'  => $targetUrl,
+        ), false);
 
         if (!empty($items)) {
             delete_transient($errKey);
             $full = array(
-                'ok'         => true,
-                'source'     => 'live_sipp',
-                'url'        => $targetUrl,
-                'url_hash'   => $urlHash,
-                'items'      => $items,
-                'fetched_at' => $nowWib,
-                'timestamp'  => time(),
-                'pending'    => false,
-                'error'      => '',
+                'ok'          => true,
+                'source'      => 'live_sipp',
+                'url'         => $targetUrl,
+                'url_hash'    => $urlHash,
+                'items'       => $items,
+                'fetched_at'  => $nowWib,
+                'timestamp'   => time(),
+                'pending'     => false,
+                'waf_blocked' => false,
+                'http_code'   => $code,
+                'error'       => '',
             );
             set_transient($cacheKey, $full, 15 * MINUTE_IN_SECONDS);
             update_option('pa_sipp_lp_persisted_v1', $full, false);
@@ -890,14 +902,16 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
         }
         if ($hasPersisted) {
             $fallback = array(
-                'ok'         => true,
-                'source'     => 'live_sipp',
-                'url'        => $targetUrl,
-                'items'      => array_slice((array) $persisted['items'], 0, max(1, $limit)),
-                'fetched_at' => (string) ($persisted['fetched_at'] ?? $nowWib),
-                'pending'    => false,
-                'stale'      => true,
-                'error'      => '',
+                'ok'          => true,
+                'source'      => 'live_sipp',
+                'url'         => $targetUrl,
+                'items'       => array_slice((array) $persisted['items'], 0, max(1, $limit)),
+                'fetched_at'  => (string) ($persisted['fetched_at'] ?? $nowWib),
+                'pending'     => false,
+                'stale'       => true,
+                'waf_blocked' => $isWaf,
+                'http_code'   => $code,
+                'error'       => '',
             );
             return $fallback;
         }
@@ -906,13 +920,17 @@ if (!function_exists('pa_sipp_list_perkara_fetch')) {
         }
 
         return array(
-            'ok'         => false,
-            'source'     => 'live_sipp',
-            'url'        => $targetUrl,
-            'items'      => array(),
-            'fetched_at' => $nowWib,
-            'pending'    => false,
-            'error'      => 'Belum ada data perkara publik yang terbaca dari SIPP.',
+            'ok'          => false,
+            'source'      => 'live_sipp',
+            'url'         => $targetUrl,
+            'items'       => array(),
+            'fetched_at'  => $nowWib,
+            'pending'     => false,
+            'waf_blocked' => $isWaf,
+            'http_code'   => $code,
+            'error'       => $isWaf
+                ? 'Akses otomatis server ke SIPP dibatasi proteksi keamanan WAF (HTTP ' . $code . ').'
+                : 'Belum ada data perkara publik yang terbaca dari SIPP.',
         );
     }
 }
@@ -1001,11 +1019,13 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                 .pa-slp-limit-wrap{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;white-space:nowrap}
                 .pa-slp-limit{border:0;background:transparent;color:#043927;font-size:12px;font-weight:800;cursor:pointer;padding:2px 4px}
                 .pa-slp-limit:focus{outline:none}
-                .pa-slp-tick-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#ecfdf5;color:#065f46;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .15s}
+                .pa-slp-tick-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#ecfdf5;color:#065f46;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease,transform 140ms cubic-bezier(.23,1,.32,1)}
+                .pa-slp-tick-btn:active{transform:scale(.97)}
                 .pa-slp-tick-btn:hover{border-color:#056e4f}
                 .pa-slp-tick-btn.is-paused{background:#f8fafc;color:#475569}
                 .pa-slp-pills{display:flex;flex-wrap:wrap;gap:5px}
-                .pa-slp-pill{padding:5px 10px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;transition:all .15s}
+                .pa-slp-pill{padding:5px 10px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease,transform 140ms cubic-bezier(.23,1,.32,1)}
+                .pa-slp-pill:active{transform:scale(.97)}
                 .pa-slp-pill.is-active,.pa-slp-pill:hover{background:#056e4f;border-color:#056e4f;color:#fff}
                 .pa-slp-tbl-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #e2e8f0;border-radius:10px}
                 .pa-slp-tbl-wrap.is-ticker{overflow-y:hidden;position:relative;transition:max-height .32s ease}
@@ -1024,9 +1044,27 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                 .pa-slp-status.is-done{background:#dcfce7;color:#166534}
                 .pa-slp-status.is-sidang{background:#fef3c7;color:#92400e}
                 .pa-slp-lama{font-weight:700;color:#475569;white-space:nowrap;font-size:12px}
-                .pa-slp-detil{display:inline-flex;align-items:center;padding:4px 10px;border-radius:6px;border:1px solid #056e4f;color:#056e4f !important;font-size:11.5px;font-weight:700;text-decoration:none !important;white-space:nowrap;transition:all .14s}
+                .pa-slp-detil{display:inline-flex;align-items:center;padding:4px 10px;border-radius:6px;border:1px solid #056e4f;color:#056e4f !important;font-size:11.5px;font-weight:700;text-decoration:none !important;white-space:nowrap;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms cubic-bezier(.23,1,.32,1)}
+                .pa-slp-detil:active{transform:scale(.97)}
                 .pa-slp-detil:hover{background:#056e4f;color:#fff !important}
                 .pa-slp-foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:11.5px;color:#64748b}
+                .pa-slp-portal-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 20px;padding:16px 18px;border:1px solid #d5e6dc;border-radius:12px;background:linear-gradient(180deg,#f6fbf8 0%,#edf6f1 100%)}
+                .pa-slp-portal-info{flex:1 1 320px;min-width:0}
+                .pa-slp-portal-info strong{display:block;font-size:14px;font-weight:800;color:#043927;margin-bottom:4px}
+                .pa-slp-portal-info p{margin:0;font-size:12.8px;line-height:1.5;color:#475569}
+                .pa-slp-portal-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:0 1 auto}
+                .pa-slp-pbtn{display:inline-flex;align-items:center;gap:5px;padding:8px 13px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#043927 !important;font-size:12.2px;font-weight:700;text-decoration:none !important;white-space:nowrap;transition:background-color 150ms ease,border-color 150ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+                .pa-slp-pbtn:hover{background:#ecfdf5;border-color:#056e4f}
+                .pa-slp-pbtn:active{transform:scale(.97)}
+                .pa-slp-pbtn.is-primary{background:#056e4f;border-color:#056e4f;color:#fff !important}
+                .pa-slp-pbtn.is-primary:hover{background:#043927;border-color:#043927}
+                .pa-slp-admin-diag{margin-top:10px;padding:9px 12px;border-radius:9px;background:#fffbeb;border:1px solid #fcd34d;color:#78350f;font-size:12px;line-height:1.5}
+                [data-pa-theme="dark"] .pa-slp-portal-card{background:#12241d;border-color:#264639}
+                [data-pa-theme="dark"] .pa-slp-portal-info strong{color:#d1fae5}
+                [data-pa-theme="dark"] .pa-slp-portal-info p{color:#cbd5e1}
+                [data-pa-theme="dark"] .pa-slp-pbtn{background:#0d1c16;border-color:#2c5243;color:#e2e8f0 !important}
+                [data-pa-theme="dark"] .pa-slp-pbtn.is-primary{background:#056e4f;border-color:#056e4f;color:#fff !important}
+                [data-pa-theme="dark"] .pa-slp-admin-diag{background:#2d220a;border-color:#92400e;color:#fde68a}
                 @media(max-width:680px){
                     .pa-slp-wrap{padding:14px}
                     .pa-slp-tbl-wrap{border:0;overflow-x:visible}
@@ -1325,11 +1363,35 @@ if (!function_exists('pa_sipp_list_perkara_render')) {
                     syncTimer();
                 })();
                 </script>
-            <?php else : ?>
-                <div class="pa-slp-empty-box" style="margin:0;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;color:#475569;">
-                    <span class="pa-slp-empty-msg"><?php echo esc_html((string) ($data['error'] ?: 'Data perkara belum tersedia.')); ?></span>
-                    <?php if ($sippUrl !== '') : ?>
-                        <a href="<?php echo esc_url($sippUrl); ?>" target="_blank" rel="noopener noreferrer" style="font-weight:700;color:#056e4f;margin-left:6px;">Lihat langsung di SIPP ↗</a>
+            <?php else :
+                $sippBase = $sippUrl !== '' ? rtrim((string) preg_replace('#/list_perkara/?$#i', '', $sippUrl), '/') : '';
+                $diagOpt  = get_option('pa_sipp_lp_last_diag', array());
+                $diagCode = (int) ($data['http_code'] ?? (is_array($diagOpt) ? ($diagOpt['code'] ?? 0) : 0));
+                $diagWaf  = !empty($data['waf_blocked']) || (is_array($diagOpt) && !empty($diagOpt['waf']));
+                $isAdmin  = function_exists('current_user_can') && current_user_can('manage_options');
+            ?>
+                <div class="pa-slp-empty-box">
+                    <?php if ($sippBase !== '') : ?>
+                        <div class="pa-slp-portal-card">
+                            <div class="pa-slp-portal-info">
+                                <strong>Akses Langsung Portal SIPP Resmi</strong>
+                                <p>Data perkara publik terhubung langsung ke Sistem Informasi Penelusuran Perkara (SIPP) resmi satuan kerja. Gunakan pintasan berikut untuk menelusuri register perkara, jadwal sidang, dan statistik perkara real-time.</p>
+                            </div>
+                            <div class="pa-slp-portal-actions">
+                                <a class="pa-slp-pbtn is-primary" href="<?php echo esc_url($sippUrl); ?>" target="_blank" rel="noopener noreferrer">Daftar Perkara Terbaru ↗</a>
+                                <a class="pa-slp-pbtn" href="<?php echo esc_url($sippBase . '/list_jadwal_sidang'); ?>" target="_blank" rel="noopener noreferrer">Jadwal Sidang SIPP ↗</a>
+                                <a class="pa-slp-pbtn" href="<?php echo esc_url($sippBase . '/statistik_perkara'); ?>" target="_blank" rel="noopener noreferrer">Statistik Perkara SIPP ↗</a>
+                            </div>
+                        </div>
+                        <?php if ($isAdmin && $diagWaf) : ?>
+                            <div class="pa-slp-admin-diag">
+                                <strong>Catatan Admin:</strong> Server SIPP mengembalikan <strong>Firewall Anti-Bot (HTTP <?php echo (int) $diagCode; ?> / SafeLine WAF)</strong> untuk pengambilan otomatis server-ke-server. Untuk menampilkan tabel langsung di beranda, silakan: (1) masukkan IP server web ke <em>allowlist</em> SafeLine WAF untuk jalur <code>/list_perkara</code>, atau (2) unggah berkas <strong>Cetak Excel LIPA 1 (.xls)</strong> pada <strong>SINOVA Hub → Data Operasional</strong>.
+                            </div>
+                        <?php endif; ?>
+                    <?php else : ?>
+                        <div style="margin:0;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;color:#475569;">
+                            <span class="pa-slp-empty-msg"><?php echo esc_html((string) ($data['error'] ?: 'Data perkara belum tersedia.')); ?></span>
+                        </div>
                     <?php endif; ?>
                 </div>
                 <?php if ($needsHyd) : ?>

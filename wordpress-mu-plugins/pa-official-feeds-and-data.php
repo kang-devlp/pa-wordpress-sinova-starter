@@ -1029,6 +1029,139 @@ function pa_portal_extract_post_thumb(WP_Post $post, string $size = 'medium_larg
 }
 
 /**
+ * Bangun payload modal terpadu untuk entri Panggilan Ghaib / Relaas & PBT.
+ */
+function pa_portal_build_ghaib_modal_payload(array $gr, array $meta = array()): array {
+    $svcLbl     = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
+    $archiveUrl = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
+    $nomor      = trim((string) ($gr['title'] ?? ''));
+    $jRel       = trim((string) ($meta['jenis_relaas'] ?? ''));
+    $isPbt      = ($jRel !== '' && (stripos($jRel, 'pemberitahuan') !== false || stripos($jRel, 'pbt') !== false));
+    if ($jRel === '') {
+        $jRel = $isPbt ? 'Relaas Pemberitahuan Putusan Ghoib' : 'Relaas Panggilan Ghoib';
+    }
+    $jPerkara = trim((string) ($meta['jenis_perkara'] ?? ''));
+    if ($jPerkara === '') {
+        $catRaw   = trim((string) ($gr['category'] ?? ''));
+        $jPerkara = (stripos($nomor . ' ' . $catRaw, 'Pdt.P') !== false || stripos($catRaw, 'permohonan') !== false)
+            ? 'Permohonan'
+            : ($catRaw !== '' ? $catRaw : 'Gugatan');
+    }
+    $sub         = trim((string) ($gr['subtitle'] ?? ''));
+    $pihak       = trim((string) ($meta['pihak'] ?? ''));
+    $statusPihak = trim((string) ($meta['status_pihak'] ?? ''));
+    if ($statusPihak === '') {
+        $statusPihak = $sub !== '' ? $sub : ($pihak !== '' ? $pihak : '-');
+    }
+    $statHukum  = trim((string) ($meta['status_hukum'] ?? ''));
+    $uRelaas    = trim((string) ($meta['upload_relaas'] ?? ''));
+    $evDateRaw  = trim((string) ($meta['tanggal_relaas'] ?? ($gr['event_date'] ?? '')));
+    $evTs       = $evDateRaw !== '' ? strtotime($evDateRaw) : false;
+    $dateDisp   = $evTs ? pa_portal_format_id_date($evTs) : ($evDateRaw !== '' ? $evDateRaw : '-');
+    $rawDoc     = trim((string) ($meta['doc_url'] ?? ''));
+    $docUrl     = $rawDoc !== '' ? esc_url_raw($rawDoc, array('http', 'https')) : '';
+
+    if (function_exists('pa_sinova_resolve_doc_preview_info')) {
+        $prevInfo = pa_sinova_resolve_doc_preview_info($docUrl, false);
+    } else {
+        $prevUrlFallback = '';
+        $kindFallback    = $docUrl !== '' ? 'external' : 'none';
+        $srcFallback     = $docUrl !== '' ? 'Tautan Resmi' : '';
+        if ($docUrl !== '' && preg_match('#drive\.google\.com/(?:drive/)?folders/#i', $docUrl)) {
+            $kindFallback = 'folder';
+            $srcFallback  = 'Folder Google Drive';
+        } elseif ($docUrl !== '' && preg_match('#drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^\#]*&)?id=)([A-Za-z0-9_-]{5,})#i', $docUrl, $dm)) {
+            $kindFallback    = 'gdrive';
+            $prevUrlFallback = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
+            $srcFallback     = 'Google Drive';
+        } elseif ($docUrl !== '' && preg_match('/\.(?:jpe?g|png|webp|gif)(?:$|\?|\#)/i', $docUrl)) {
+            $kindFallback    = 'image';
+            $prevUrlFallback = $docUrl;
+            $srcFallback     = 'Gambar Relaas';
+        } elseif ($docUrl !== '' && preg_match('/\.pdf(?:$|\?|\#)/i', $docUrl)) {
+            $kindFallback    = 'pdf';
+            $prevUrlFallback = $docUrl;
+            $srcFallback     = 'Dokumen PDF';
+        }
+        $prevInfo = array(
+            'kind'         => $kindFallback,
+            'preview_url'  => $prevUrlFallback,
+            'open_url'     => $docUrl,
+            'source_label' => $srcFallback,
+        );
+    }
+
+    $pfx   = $isPbt ? 'PBT Putusan Ghaib' : $svcLbl;
+    $title = trim($pfx . ' ' . $nomor);
+
+    return array(
+        'title'         => $title !== '' ? $title : $svcLbl,
+        'nomor'         => $nomor !== '' ? $nomor : '-',
+        'jenis_relaas'  => $jRel,
+        'is_pbt'        => $isPbt,
+        'jenis_perkara' => $jPerkara,
+        'status_pihak'  => $statusPihak,
+        'pihak'         => $pihak,
+        'status_hukum'  => $statHukum,
+        'upload_relaas' => $uRelaas,
+        'tanggal'       => $dateDisp,
+        'ket'           => $sub,
+        'doc_url'       => $docUrl,
+        'preview_url'   => (string) ($prevInfo['preview_url'] ?? ''),
+        'open_url'      => (string) (($prevInfo['open_url'] ?? '') !== '' ? $prevInfo['open_url'] : $docUrl),
+        'preview_kind'  => (string) ($prevInfo['kind'] ?? 'none'),
+        'source_label'  => (string) ($prevInfo['source_label'] ?? ''),
+        'archive_url'   => $archiveUrl,
+        'post_url'      => '',
+    );
+}
+
+/**
+ * Bangun payload modal terpadu untuk pos WordPress kategori panggilan-ghaib / ghaib.
+ */
+function pa_portal_build_ghaib_post_modal_payload(WP_Post $gp): array {
+    $svcLbl     = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
+    $archiveUrl = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
+    $postUrl    = function_exists('get_permalink') ? (string) get_permalink($gp) : $archiveUrl;
+    $title      = trim((string) get_the_title($gp)) ?: $svcLbl;
+    $ts         = strtotime((string) ($gp->post_date ?? ''));
+    $dtLbl      = $ts ? pa_portal_format_id_date($ts) : 'Ghaib';
+    $excerpt    = wp_trim_words(wp_strip_all_tags((string) (($gp->post_excerpt ?? '') ?: ($gp->post_content ?? ''))), 24, '...');
+    $rawDoc     = '';
+    $body       = (string) ($gp->post_content ?? '');
+    if ($body !== '' && preg_match('#https?://(?:drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com)/[^\s"\'<>)\]]+#i', $body, $dm)) {
+        $rawDoc = html_entity_decode((string) $dm[0], ENT_QUOTES, 'UTF-8');
+    } elseif ($body !== '' && preg_match('#https?://[^\s"\'<>)\]]+\.(?:pdf|jpe?g|png|webp)(?:\?[^\s"\'<>)\]]*)?#i', $body, $pm)) {
+        $rawDoc = html_entity_decode((string) $pm[0], ENT_QUOTES, 'UTF-8');
+    }
+    $docUrl   = $rawDoc !== '' ? esc_url_raw($rawDoc, array('http', 'https')) : '';
+    $prevInfo = function_exists('pa_sinova_resolve_doc_preview_info')
+        ? pa_sinova_resolve_doc_preview_info($docUrl, false)
+        : array('kind' => ($docUrl !== '' ? 'external' : 'none'), 'preview_url' => '', 'open_url' => $docUrl, 'source_label' => '');
+
+    return array(
+        'title'         => $title,
+        'nomor'         => $title,
+        'jenis_relaas'  => $svcLbl,
+        'is_pbt'        => (stripos($title, 'pbt') !== false || stripos($title, 'pemberitahuan') !== false),
+        'jenis_perkara' => '',
+        'status_pihak'  => '',
+        'pihak'         => '',
+        'status_hukum'  => '',
+        'upload_relaas' => '',
+        'tanggal'       => $dtLbl,
+        'ket'           => $excerpt,
+        'doc_url'       => $docUrl,
+        'preview_url'   => (string) ($prevInfo['preview_url'] ?? ''),
+        'open_url'      => (string) (($prevInfo['open_url'] ?? '') !== '' ? $prevInfo['open_url'] : ($docUrl !== '' ? $docUrl : $postUrl)),
+        'preview_kind'  => (string) ($prevInfo['kind'] ?? 'none'),
+        'source_label'  => (string) ($prevInfo['source_label'] ?? ''),
+        'archive_url'   => $archiveUrl,
+        'post_url'      => $postUrl,
+    );
+}
+
+/**
  * Ambil daftar khusus Panggilan Ghaib dari data terstruktur maupun pos kategori panggilan-ghaib.
  */
 function pa_portal_get_ghaib_announcements(int $limit = 5): array {
@@ -1046,23 +1179,25 @@ function pa_portal_get_ghaib_announcements(int $limit = 5): array {
             if (!is_array($meta)) {
                 $meta = array();
             }
-            $svcLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
-            $jRel   = trim((string) ($meta['jenis_relaas'] ?? ''));
-            $pfx    = stripos($jRel, 'pemberitahuan') !== false ? 'PBT Putusan Ghaib' : $svcLbl;
-            $pihak  = trim((string) ($meta['pihak'] ?? ''));
-            $tsEv   = !empty($gr['event_date']) ? strtotime((string) $gr['event_date']) : 0;
-            $dtLbl  = $tsEv ? pa_portal_format_id_date($tsEv) : 'Ghaib';
-            $href   = !empty($meta['doc_url']) ? (string) $meta['doc_url'] : $ghaibUrl;
+            $svcLbl  = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
+            $jRel    = trim((string) ($meta['jenis_relaas'] ?? ''));
+            $pfx     = stripos($jRel, 'pemberitahuan') !== false ? 'PBT Putusan Ghaib' : $svcLbl;
+            $pihak   = trim((string) ($meta['pihak'] ?? ''));
+            $tsEv    = !empty($gr['event_date']) ? strtotime((string) $gr['event_date']) : 0;
+            $dtLbl   = $tsEv ? pa_portal_format_id_date($tsEv) : 'Ghaib';
+            $payload = pa_portal_build_ghaib_modal_payload((array) $gr, $meta);
             $ghaibList[] = array(
-                'title'      => $pfx . ' ' . (string) ($gr['title'] ?? '') . ($pihak !== '' ? ' — ' . $pihak : ''),
-                'link'       => $href,
-                'url'        => $href,
-                'date_label' => $dtLbl,
-                'date'       => $dtLbl,
-                'thumb'      => '',
-                'excerpt'    => trim((string) ($gr['subtitle'] ?? '')),
-                'kind'       => 'ghaib',
-                'category'   => $jRel !== '' ? $jRel : $svcLbl,
+                'title'         => $pfx . ' ' . (string) ($gr['title'] ?? '') . ($pihak !== '' ? ' — ' . $pihak : ''),
+                'link'          => $ghaibUrl,
+                'url'           => $ghaibUrl,
+                'doc_url'       => (string) ($payload['doc_url'] ?? ''),
+                'date_label'    => $dtLbl,
+                'date'          => $dtLbl,
+                'thumb'         => '',
+                'excerpt'       => trim((string) ($gr['subtitle'] ?? '')),
+                'kind'          => 'ghaib',
+                'category'      => $jRel !== '' ? $jRel : $svcLbl,
+                'ghaib_payload' => $payload,
             );
         }
     }
@@ -1080,19 +1215,22 @@ function pa_portal_get_ghaib_announcements(int $limit = 5): array {
             if (!$gp instanceof WP_Post) {
                 continue;
             }
-            $ts    = strtotime((string) ($gp->post_date ?? ''));
-            $dtLbl = $ts ? pa_portal_format_id_date($ts) : 'Ghaib';
-            $svcLbl = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
+            $ts      = strtotime((string) ($gp->post_date ?? ''));
+            $dtLbl   = $ts ? pa_portal_format_id_date($ts) : 'Ghaib';
+            $svcLbl  = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
+            $payload = pa_portal_build_ghaib_post_modal_payload($gp);
             $ghaibList[] = array(
-                'title'      => (string) get_the_title($gp),
-                'link'       => (string) get_permalink($gp),
-                'url'        => (string) get_permalink($gp),
-                'date_label' => $dtLbl,
-                'date'       => $dtLbl,
-                'thumb'      => pa_portal_extract_post_thumb($gp, 'medium_large'),
-                'excerpt'    => wp_trim_words(wp_strip_all_tags((string) ($gp->post_excerpt ?: $gp->post_content)), 16, '...'),
-                'kind'       => 'ghaib',
-                'category'   => $svcLbl,
+                'title'         => (string) get_the_title($gp),
+                'link'          => (string) get_permalink($gp),
+                'url'           => (string) get_permalink($gp),
+                'doc_url'       => (string) ($payload['doc_url'] ?? ''),
+                'date_label'    => $dtLbl,
+                'date'          => $dtLbl,
+                'thumb'         => pa_portal_extract_post_thumb($gp, 'medium_large'),
+                'excerpt'       => wp_trim_words(wp_strip_all_tags((string) (($gp->post_excerpt ?? '') ?: ($gp->post_content ?? ''))), 16, '...'),
+                'kind'          => 'ghaib',
+                'category'      => $svcLbl,
+                'ghaib_payload' => $payload,
             );
         }
     }
@@ -1126,7 +1264,7 @@ function pa_portal_get_satker_announcements(int $limit = 5): array {
                 'date_label' => $dtLbl,
                 'date'       => $dtLbl,
                 'thumb'      => pa_portal_extract_post_thumb($ap, 'medium_large'),
-                'excerpt'    => wp_trim_words(wp_strip_all_tags((string) ($ap->post_excerpt ?: $ap->post_content)), 16, '...'),
+                'excerpt'    => wp_trim_words(wp_strip_all_tags((string) (($ap->post_excerpt ?? '') ?: ($ap->post_content ?? ''))), 16, '...'),
                 'kind'       => 'post',
             );
         }
@@ -1168,18 +1306,20 @@ function pa_portal_get_satker_announcements(int $limit = 5): array {
             $jRel   = trim((string) ($meta['jenis_relaas'] ?? ''));
             $pfx    = stripos($jRel, 'pemberitahuan') !== false ? 'PBT Putusan Ghaib' : $svcLbl;
             $pihak  = trim((string) ($meta['pihak'] ?? ''));
-            $tsEv   = !empty($gr['event_date']) ? strtotime((string) $gr['event_date']) : 0;
-            $dtLbl  = $tsEv ? pa_portal_format_id_date($tsEv) : 'Ghaib';
-            $href   = !empty($meta['doc_url']) ? (string) $meta['doc_url'] : $ghaibUrl;
+            $tsEv    = !empty($gr['event_date']) ? strtotime((string) $gr['event_date']) : 0;
+            $dtLbl   = $tsEv ? pa_portal_format_id_date($tsEv) : 'Ghaib';
+            $payload = pa_portal_build_ghaib_modal_payload((array) $gr, $meta);
             $satkerList[] = array(
-                'title'      => $pfx . ' ' . (string) ($gr['title'] ?? '') . ($pihak !== '' ? ' — ' . $pihak : ''),
-                'link'       => $href,
-                'url'        => $href,
-                'date_label' => $dtLbl,
-                'date'       => $dtLbl,
-                'thumb'      => '',
-                'excerpt'    => trim((string) ($gr['subtitle'] ?? '')),
-                'kind'       => 'ghaib',
+                'title'         => $pfx . ' ' . (string) ($gr['title'] ?? '') . ($pihak !== '' ? ' — ' . $pihak : ''),
+                'link'          => $ghaibUrl,
+                'url'           => $ghaibUrl,
+                'doc_url'       => (string) ($payload['doc_url'] ?? ''),
+                'date_label'    => $dtLbl,
+                'date'          => $dtLbl,
+                'thumb'         => '',
+                'excerpt'       => trim((string) ($gr['subtitle'] ?? '')),
+                'kind'          => 'ghaib',
+                'ghaib_payload' => $payload,
             );
         }
     }
@@ -1239,17 +1379,21 @@ add_shortcode('pa_official_announcements', static function ($atts) {
             $dt      = $dtShort !== '' ? '<span class="pa-feed-date">' . esc_html($dtShort) . '</span>' : '';
             $title   = (string) ($it['title'] ?? '');
             $thumb   = trim((string) ($it['thumb'] ?? ''));
+            $gPay    = (!empty($it['ghaib_payload']) && is_array($it['ghaib_payload'])) ? $it['ghaib_payload'] : null;
+            $trigAtr = $gPay !== null
+                ? (' data-pa-relaas-trigger="1" data-pa-relaas="' . esc_attr((string) wp_json_encode($gPay, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) . '" aria-haspopup="dialog"')
+                : '';
             $thumbHtml = $thumb !== ''
                 ? '<span class="pa-feed-thumb has-img"><img src="' . esc_url($thumb) . '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="pa-feed-thumb-fb" aria-hidden="true">' . $phIcon . '</span></span>'
                 : '<span class="pa-feed-thumb pa-feed-thumb-ph" aria-hidden="true">' . $phIcon . '</span>';
             $html .= '<li class="pa-feed-item">'
-                . '<a href="' . esc_url((string) $it['link']) . '"' . $attr . ' title="' . esc_attr($title) . '">'
+                . '<a href="' . esc_url((string) $it['link']) . '"' . $attr . $trigAtr . ' title="' . esc_attr($title) . '">'
                 . $thumbHtml
                 . '<span class="pa-feed-content">'
                 . $dt
                 . '<span class="pa-feed-title">' . esc_html($title) . '</span>'
                 . '</span>'
-                . '<span class="pa-feed-ext" aria-hidden="true">' . $arr . '</span>'
+                . '<span class="pa-feed-ext" aria-hidden="true">' . ($gPay !== null ? '&#128065;' : $arr) . '</span>'
                 . '</a>'
                 . '</li>';
         }
@@ -1267,10 +1411,14 @@ add_shortcode('pa_official_announcements', static function ($atts) {
         $spotDate  = trim((string) ($spot['date'] ?? ($spot['date_label'] ?? '')));
         $spotThumb = trim((string) ($spot['thumb'] ?? ''));
         $spotEx    = trim((string) ($spot['excerpt'] ?? ''));
+        $spotPay   = (!empty($spot['ghaib_payload']) && is_array($spot['ghaib_payload'])) ? $spot['ghaib_payload'] : null;
+        $spotTrig  = $spotPay !== null
+            ? (' data-pa-relaas-trigger="1" data-pa-relaas="' . esc_attr((string) wp_json_encode($spotPay, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) . '" aria-haspopup="dialog"')
+            : '';
         ob_start();
         ?>
         <article class="pa-ann-spotlight">
-            <a href="<?php echo esc_url($spotUrl); ?>"<?php echo $attr; ?> title="<?php echo esc_attr($spotTitle); ?>">
+            <a href="<?php echo esc_url($spotUrl); ?>"<?php echo $attr . $spotTrig; ?> title="<?php echo esc_attr($spotTitle); ?>">
                 <div class="pa-ann-spot-media<?php echo $spotThumb === '' ? ' is-placeholder' : ''; ?>">
                     <?php if ($spotThumb !== '') : ?>
                         <div class="pa-ann-spot-fb" aria-hidden="true"><?php echo pa_portal_render_smart_cover($spot, $agencyKey, $phTitle, false); ?></div>
@@ -1284,6 +1432,9 @@ add_shortcode('pa_official_announcements', static function ($atts) {
                     <strong class="pa-ann-spot-title"><?php echo esc_html($spotTitle); ?></strong>
                     <?php if ($spotEx !== '') : ?>
                         <p class="pa-ann-spot-ex"><?php echo esc_html($spotEx); ?></p>
+                    <?php endif; ?>
+                    <?php if ($spotPay !== null) : ?>
+                        <span class="pa-ann-relaas-cta">👁 Pratinjau Relaas</span>
                     <?php endif; ?>
                 </div>
             </a>
@@ -3986,6 +4137,77 @@ add_shortcode('pa_jadwal_sidang', static function () {
 });
 
 /**
+ * Cetak dialog modal terpadu Relaas & Panggilan Ghaib sekali saja di luar .entry-content.
+ */
+function pa_portal_emit_relaas_modal_markup(): void {
+    if (!empty($GLOBALS['pa_relaas_modal_emitted'])) {
+        return;
+    }
+    $GLOBALS['pa_relaas_modal_emitted'] = true;
+    $svcLbl     = function_exists('pa_sinova_ghaib_label') ? pa_sinova_ghaib_label() : 'Panggilan Ghaib';
+    $archiveUrl = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('panggilan-ghaib') : home_url('/panggilan-ghaib/');
+    ?>
+    <dialog id="pa-relaas-modal" class="pa-relaas-dlg" aria-labelledby="pa-relaas-dlg-title">
+        <div class="pa-relaas-head">
+            <div class="pa-relaas-head-text">
+                <span class="pa-relaas-kicker" id="pa-relaas-dlg-kicker"><?php echo esc_html($svcLbl . ' · Pasal 27 PP 9/1975'); ?></span>
+                <strong class="pa-relaas-title" id="pa-relaas-dlg-title"><?php echo esc_html('Pratinjau Relaas ' . $svcLbl); ?></strong>
+            </div>
+            <button type="button" id="pa-relaas-dlg-close" class="pa-relaas-close" aria-label="Tutup pratinjau relaas">✕</button>
+        </div>
+        <div class="pa-relaas-meta-grid" id="pa-relaas-meta-grid">
+            <div class="pa-relaas-meta-item">
+                <span>Nomor Perkara</span>
+                <strong id="pa-relaas-m-nomor">-</strong>
+            </div>
+            <div class="pa-relaas-meta-item">
+                <span>Jenis Relaas</span>
+                <strong id="pa-relaas-m-jenis">-</strong>
+            </div>
+            <div class="pa-relaas-meta-item">
+                <span>Status &amp; Pihak</span>
+                <strong id="pa-relaas-m-pihak">-</strong>
+            </div>
+            <div class="pa-relaas-meta-item">
+                <span>Tanggal &amp; Status Hukum</span>
+                <strong id="pa-relaas-m-tanggal">-</strong>
+            </div>
+        </div>
+        <div class="pa-relaas-drive-note" id="pa-relaas-drive-note" hidden>
+            <span id="pa-relaas-drive-note-txt">Jika pratinjau Google Drive tidak tampil atau meminta akses, gunakan tombol Buka / Unduh di bawah.</span>
+            <span id="pa-relaas-admin-hint" class="pa-relaas-admin-hint" hidden>Tips Admin: Setel izin berbagi Drive ke "Siapa saja yang memiliki link dapat melihat" atau unggah PDF/gambar langsung ke Media WP.</span>
+        </div>
+        <div class="pa-relaas-stage" id="pa-relaas-stage">
+            <div class="pa-relaas-loader" id="pa-relaas-loader" hidden>
+                <span class="pa-relaas-spinner" aria-hidden="true"></span>
+                <span>Memuat pratinjau dokumen...</span>
+            </div>
+            <iframe id="pa-relaas-frame" src="about:blank" title="Pratinjau Dokumen Relaas" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
+            <div class="pa-relaas-img-wrap" id="pa-relaas-img-wrap" hidden>
+                <img id="pa-relaas-img" alt="Pratinjau Relaas">
+            </div>
+            <div class="pa-relaas-fallback-card" id="pa-relaas-fallback" hidden>
+                <div class="pa-relaas-fb-icon" aria-hidden="true">📄</div>
+                <strong id="pa-relaas-fb-title">Dokumen Relaas Siap Dibuka</strong>
+                <p id="pa-relaas-fb-desc">Klik tombol di bawah untuk membuka atau mengunduh berkas resmi relaas.</p>
+                <div class="pa-relaas-fb-actions">
+                    <button type="button" id="pa-relaas-fb-inline-btn" class="pa-relaas-inline-btn" hidden>Tampilkan di Dalam Pop-Up</button>
+                    <a id="pa-relaas-fb-open" class="pa-relaas-ext-btn" data-pa-no-pdfcard="1" href="about:blank" target="_blank" rel="noopener noreferrer">Buka / Baca Dokumen ↗</a>
+                </div>
+            </div>
+        </div>
+        <div class="pa-relaas-foot">
+            <a id="pa-relaas-archive-link" class="pa-relaas-archive-btn" href="<?php echo esc_url($archiveUrl); ?>">Semua Daftar <?php echo esc_html($svcLbl); ?> →</a>
+            <div class="pa-relaas-foot-actions">
+                <a id="pa-relaas-dlg-ext" class="pa-relaas-ext-btn" data-pa-no-pdfcard="1" href="about:blank" target="_blank" rel="noopener noreferrer">Buka / Unduh Relaas ↗</a>
+                <button type="button" id="pa-relaas-dlg-close-foot" class="pa-relaas-foot-close">Tutup</button>
+            </div>
+        </div>
+    </dialog>
+    <?php
+}
+
+/**
  * Renderer tabel & filter publik Panggilan Ghaib / Panggilan Relaas & PBT (dipakai [pa_panggilan_ghaib] & [pa_panggilan_relaas]).
  */
 function pa_portal_render_panggilan_relaas_table(array $atts = array()): string {
@@ -3994,9 +4216,18 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
         return '<p class="pa-ops-empty">Layanan ' . esc_html($svcLbl) . ' tidak diaktifkan pada satuan kerja ini.</p>';
     }
 
-    static $instCount  = 0;
-    static $dlgEmitted = false;
+    static $instCount       = 0;
+    static $filterJsEmitted = false;
+    static $modalHooked     = false;
     $instCount++;
+    if (!$modalHooked && function_exists('add_action')) {
+        $modalHooked = true;
+        add_action('wp_footer', static function () {
+            if (empty($GLOBALS['pa_relaas_modal_emitted'])) {
+                pa_portal_emit_relaas_modal_markup();
+            }
+        }, 98);
+    }
     $tblId    = $instCount === 1 ? 'pa-table-ghaib' : ('pa-table-ghaib-' . $instCount);
     $jenisDef = strtolower(trim((string) ($atts['jenis'] ?? 'all')));
     if (!in_array($jenisDef, array('all', 'panggilan', 'pbt'), true)) {
@@ -4102,22 +4333,17 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
                         $evDate    = trim((string) ($meta['tanggal_relaas'] ?? ($r['event_date'] ?? '')));
                         $evTs      = $evDate !== '' ? strtotime($evDate) : false;
                         $dateDisp  = $evTs ? wp_date('d M Y', $evTs) : ($evDate !== '' ? $evDate : '-');
-                        $isActive  = (!$evTs || $evTs >= $todayTs);
-                        $previewUrl = '';
-                        if ($doc !== '') {
-                            if (function_exists('pa_sinova_build_preview_url')) {
-                                $previewUrl = pa_sinova_build_preview_url($doc, true);
-                            } elseif (preg_match('#^https://drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^#]*&)?id=)([a-zA-Z0-9_-]+)#', $doc, $dm)) {
-                                $previewUrl = 'https://drive.google.com/file/d/' . $dm[1] . '/preview';
-                            } elseif (preg_match('#\.pdf(?:\?|$)#i', $doc)) {
-                                $previewUrl = $doc;
-                            }
-                        }
+                        $isActive    = (!$evTs || $evTs >= $todayTs);
+                        $payload     = pa_portal_build_ghaib_modal_payload((array) $r, $meta);
+                        $previewUrl  = (string) ($payload['preview_url'] ?? '');
+                        $payloadJson = (string) wp_json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
                     ?>
                         <tr data-relaas-kind="<?php echo $isPbt ? 'pbt' : 'panggilan'; ?>" data-jenis-perkara="<?php echo esc_attr($jPerkara); ?>">
                             <td style="text-align:center;font-weight:700;color:#475569;"><?php echo (int) $noUrut; ?></td>
                             <td>
-                                <strong><?php echo esc_html((string) $r['title']); ?></strong>
+                                <button type="button" class="pa-relaas-case-btn" data-pa-relaas-trigger="1" data-pa-relaas="<?php echo esc_attr($payloadJson); ?>" aria-haspopup="dialog">
+                                    <strong><?php echo esc_html((string) $r['title']); ?></strong>
+                                </button>
                                 <div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;">
                                     <span style="display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;<?php echo $isActive ? 'background:#dcfce7;color:#166534;' : 'background:#f1f5f9;color:#64748b;'; ?>"><?php echo $isActive ? '● Aktif' : 'Selesai'; ?></span>
                                     <span style="display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;background:#eef2ff;color:#3730a3;"><?php echo esc_html($jPerkara); ?></span>
@@ -4150,9 +4376,9 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
                                     <?php endif; ?>
                                     <div style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center;">
                                         <?php if ($previewUrl !== '') : ?>
-                                            <button type="button" class="pa-ghaib-prev-btn" data-url="<?php echo esc_attr($previewUrl); ?>" data-raw="<?php echo esc_attr($doc); ?>" data-title="<?php echo esc_attr(($uRelaas !== '' ? $uRelaas : 'Relaas') . ' · ' . (string) $r['title']); ?>" style="padding:4px 9px;border-radius:7px;border:1px solid #056e4f;background:#ecfdf5;color:#043927;font-size:11.5px;font-weight:700;cursor:pointer;">👁 Pratinjau</button>
+                                            <button type="button" class="pa-ghaib-prev-btn" data-pa-relaas-trigger="1" data-pa-relaas="<?php echo esc_attr($payloadJson); ?>" data-url="<?php echo esc_attr($previewUrl); ?>" data-raw="<?php echo esc_attr($doc); ?>" data-title="<?php echo esc_attr(($uRelaas !== '' ? $uRelaas : 'Relaas') . ' · ' . (string) $r['title']); ?>" aria-haspopup="dialog">👁 Pratinjau</button>
                                         <?php endif; ?>
-                                        <a href="<?php echo esc_url($doc); ?>" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;"><?php echo $previewUrl !== '' ? 'Unduh ↗' : 'Buka Tautan ↗'; ?></a>
+                                        <a href="<?php echo esc_url($doc); ?>" class="pa-relaas-dl-btn" data-pa-no-pdfcard="1" target="_blank" rel="noopener noreferrer"><?php echo $previewUrl !== '' ? 'Unduh ↗' : 'Buka Tautan ↗'; ?></a>
                                     </div>
                                 <?php else : ?>
                                     <span style="color:#94a3b8;">&mdash;</span>
@@ -4165,47 +4391,13 @@ function pa_portal_render_panggilan_relaas_table(array $atts = array()): string 
         </div>
     </div>
     <?php
-    if (!$dlgEmitted) :
-        $dlgEmitted     = true;
-        $ghaibNonce     = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
-        $ghaibNonceAttr = $ghaibNonce !== '' ? ' nonce="' . esc_attr($ghaibNonce) . '"' : '';
+    if (!$filterJsEmitted) :
+        $filterJsEmitted = true;
+        $ghaibNonce      = function_exists('pa_starter_csp_nonce') ? (string) pa_starter_csp_nonce() : '';
+        $ghaibNonceAttr  = $ghaibNonce !== '' ? ' nonce="' . esc_attr($ghaibNonce) . '"' : '';
     ?>
-    <dialog id="pa-ghaib-preview-dlg" style="width:min(900px,95vw);height:min(82vh,760px);padding:0;border:1px solid #056e4f;border-radius:14px;overflow:hidden;box-shadow:0 24px 60px rgba(2,44,34,.38);">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:#033022;color:#fff;">
-            <strong id="pa-ghaib-dlg-title" style="font-size:14px;"><?php echo esc_html('Pratinjau Relaas ' . $svcLbl); ?></strong>
-            <div style="display:flex;gap:8px;align-items:center;">
-                <a id="pa-ghaib-dlg-ext" href="about:blank" target="_blank" rel="noopener noreferrer" style="color:#E5C158;font-size:12px;font-weight:700;text-decoration:none;">Buka Tab Baru ↗</a>
-                <button type="button" id="pa-ghaib-dlg-close" style="background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer;">✕ Tutup</button>
-            </div>
-        </div>
-        <iframe id="pa-ghaib-dlg-frame" src="about:blank" title="Pratinjau Relaas" style="width:100%;height:calc(100% - 46px);border:0;display:block;background:#f8fafc;"></iframe>
-    </dialog>
     <script<?php echo $ghaibNonceAttr; ?>>
         (function(){
-            var dlg = document.getElementById('pa-ghaib-preview-dlg');
-            var frm = document.getElementById('pa-ghaib-dlg-frame');
-            var ttl = document.getElementById('pa-ghaib-dlg-title');
-            var ext = document.getElementById('pa-ghaib-dlg-ext');
-            var cls = document.getElementById('pa-ghaib-dlg-close');
-            if (dlg && frm && !dlg.dataset.bound) {
-                dlg.dataset.bound = '1';
-                document.addEventListener('click', function(e){
-                    var btn = e.target.closest ? e.target.closest('.pa-ghaib-prev-btn') : null;
-                    if (!btn) return;
-                    var u = btn.getAttribute('data-url') || '';
-                    var raw = btn.getAttribute('data-raw') || u;
-                    if (!u) return;
-                    if (typeof dlg.showModal !== 'function') { window.open(raw, '_blank', 'noopener'); return; }
-                    ttl.textContent = btn.getAttribute('data-title') || 'Pratinjau Relaas';
-                    ext.href = raw;
-                    frm.src = u;
-                    dlg.showModal();
-                });
-                function closeDlg(){ frm.src = 'about:blank'; if (dlg.open) dlg.close(); }
-                if (cls) cls.addEventListener('click', closeDlg);
-                dlg.addEventListener('close', function(){ frm.src = 'about:blank'; });
-                dlg.addEventListener('click', function(e){ if (e.target === dlg) closeDlg(); });
-            }
             if (!window.__paRelaasFilterBound) {
                 window.__paRelaasFilterBound = true;
                 function applyRelaasFilters(tblId){
@@ -6981,14 +7173,18 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
         ?>
             <div role="tabpanel" id="<?php echo esc_attr($pid); ?>" aria-labelledby="<?php echo esc_attr($tid); ?>" data-sched-panel="<?php echo esc_attr($k); ?>" <?php echo !$isAct ? 'hidden' : ''; ?>>
                 <?php if ($spot) :
-                    $sTitle = (string) ($spot['title'] ?? '');
-                    $sUrl   = (string) ($spot['url'] ?? ($spot['link'] ?? '#'));
-                    $sDate  = trim((string) ($spot['date'] ?? ($spot['date_label'] ?? '')));
-                    $sThumb = trim((string) ($spot['thumb'] ?? ''));
-                    $sEx    = trim((string) ($spot['excerpt'] ?? ''));
+                    $sTitle   = (string) ($spot['title'] ?? '');
+                    $sUrl     = (string) ($spot['url'] ?? ($spot['link'] ?? '#'));
+                    $sDate    = trim((string) ($spot['date'] ?? ($spot['date_label'] ?? '')));
+                    $sThumb   = trim((string) ($spot['thumb'] ?? ''));
+                    $sEx      = trim((string) ($spot['excerpt'] ?? ''));
+                    $sPay     = (!empty($spot['ghaib_payload']) && is_array($spot['ghaib_payload'])) ? $spot['ghaib_payload'] : null;
+                    $sTrigAtr = $sPay !== null
+                        ? (' data-pa-relaas-trigger="1" data-pa-relaas="' . esc_attr((string) wp_json_encode($sPay, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) . '" aria-haspopup="dialog"')
+                        : '';
                 ?>
                     <article class="pa-ann-spotlight" data-pa-ann-spot="<?php echo esc_attr($k); ?>">
-                        <a href="<?php echo esc_url($sUrl); ?>" <?php echo $extAtr; ?>>
+                        <a href="<?php echo esc_url($sUrl); ?>" <?php echo $extAtr . $sTrigAtr; ?>>
                             <div class="pa-ann-spot-media<?php echo $sThumb === '' ? ' is-placeholder' : ''; ?>">
                                 <?php if ($sThumb !== '') : ?>
                                     <div class="pa-ann-spot-fb" aria-hidden="true"><?php echo pa_portal_render_smart_cover($spot, $k, $g['ph_lbl'], true); ?></div>
@@ -7003,6 +7199,9 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
                                 <?php if ($sEx !== '') : ?>
                                     <p class="pa-ann-spot-ex"><?php echo esc_html($sEx); ?></p>
                                 <?php endif; ?>
+                                <?php if ($sPay !== null) : ?>
+                                    <span class="pa-ann-relaas-cta">👁 Pratinjau Relaas</span>
+                                <?php endif; ?>
                             </div>
                         </a>
                     </article>
@@ -7014,13 +7213,17 @@ function pa_portal_render_announcements_compact(string $heading = 'Pengumuman & 
                     <?php if (empty($gItems)) : ?>
                         <li class="pa-feed-empty">Belum ada <?php echo $k === 'ghaib' ? esc_html(strtolower($ghaibLbl)) : 'pengumuman'; ?> terbaru.</li>
                     <?php else : foreach ($rest as $it) :
-                        $title = (string) ($it['title'] ?? '');
-                        $url   = (string) ($it['url'] ?? ($it['link'] ?? '#'));
-                        $date  = trim((string) ($it['date'] ?? ($it['date_label'] ?? '')));
-                        $thumb = trim((string) ($it['thumb'] ?? ''));
+                        $title    = (string) ($it['title'] ?? '');
+                        $url      = (string) ($it['url'] ?? ($it['link'] ?? '#'));
+                        $date     = trim((string) ($it['date'] ?? ($it['date_label'] ?? '')));
+                        $thumb    = trim((string) ($it['thumb'] ?? ''));
+                        $itPay    = (!empty($it['ghaib_payload']) && is_array($it['ghaib_payload'])) ? $it['ghaib_payload'] : null;
+                        $itTrig   = $itPay !== null
+                            ? (' data-pa-relaas-trigger="1" data-pa-relaas="' . esc_attr((string) wp_json_encode($itPay, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) . '" aria-haspopup="dialog"')
+                            : '';
                     ?>
                         <li class="pa-feed-item">
-                            <a href="<?php echo esc_url($url); ?>" <?php echo $extAtr; ?>>
+                            <a href="<?php echo esc_url($url); ?>" <?php echo $extAtr . $itTrig; ?>>
                                 <?php if ($thumb !== '') : ?>
                                     <span class="pa-feed-thumb has-img"><img src="<?php echo esc_url($thumb); ?>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="pa-feed-thumb-fb" aria-hidden="true"><?php echo $g['ph_ico']; ?></span></span>
                                 <?php else : ?>
@@ -7384,6 +7587,30 @@ function pa_portal_extract_youtube_video_id(string $raw): string {
     return '';
 }
 
+function pa_portal_resolve_youtube_oembed_title(string $vidId): string {
+    if (!preg_match('/^[A-Za-z0-9_-]{11}$/', $vidId)) {
+        return '';
+    }
+    $tKey   = 'pa_yt_oe_' . $vidId;
+    $cached = get_transient($tKey);
+    if (is_string($cached)) {
+        return $cached;
+    }
+    $oeUrl = 'https://www.youtube.com/oembed?url=' . rawurlencode('https://www.youtube.com/watch?v=' . $vidId) . '&format=json';
+    $resp  = function_exists('wp_safe_remote_get')
+        ? wp_safe_remote_get($oeUrl, array('timeout' => 3, 'redirection' => 2, 'sslverify' => true))
+        : wp_remote_get($oeUrl, array('timeout' => 3, 'redirection' => 2, 'sslverify' => true));
+    $title = '';
+    if (!is_wp_error($resp) && (int) wp_remote_retrieve_response_code($resp) === 200) {
+        $data = json_decode((string) wp_remote_retrieve_body($resp), true);
+        if (is_array($data) && !empty($data['title']) && is_string($data['title'])) {
+            $title = sanitize_text_field($data['title']);
+        }
+    }
+    set_transient($tKey, $title, $title !== '' ? (30 * DAY_IN_SECONDS) : HOUR_IN_SECONDS);
+    return $title;
+}
+
 function pa_portal_fetch_youtube_playlist(string $source = '', int $limit = 6, string $manualRaw = ''): array {
     $cfg          = function_exists('pa_sinova_get_settings') ? pa_sinova_get_settings() : array();
     $limit        = max(1, min(10, $limit));
@@ -7418,9 +7645,12 @@ function pa_portal_fetch_youtube_playlist(string $source = '', int $limit = 6, s
             }
             $seenIds[$vidId] = true;
             $vidTitle        = sanitize_text_field((string) ($parts[1] ?? ''));
+            if ($vidTitle === '' && function_exists('pa_portal_resolve_youtube_oembed_title')) {
+                $vidTitle = pa_portal_resolve_youtube_oembed_title($vidId);
+            }
             $items[]         = array(
                 'video_id'   => $vidId,
-                'title'      => $vidTitle !== '' ? $vidTitle : sprintf('Video Informasi Layanan #%d', count($items) + 1),
+                'title'      => $vidTitle !== '' ? $vidTitle : sprintf('Dokumentasi & Informasi Layanan #%d', count($items) + 1),
                 'thumb_url'  => 'https://i.ytimg.com/vi/' . $vidId . '/hqdefault.jpg',
                 'thumb_hd'   => 'https://i.ytimg.com/vi/' . $vidId . '/maxresdefault.jpg',
                 'watch_url'  => 'https://www.youtube.com/watch?v=' . $vidId,
@@ -10018,15 +10248,32 @@ add_shortcode('pa_youtube_playlist', static function ($atts = array()): string {
             }
         ?>
             <div class="pa-yt-stage is-<?php echo esc_attr($plMode); ?>">
-                <div class="pa-yt-player" data-yt-player data-yt-id="<?php echo esc_attr($first['video_id']); ?>" data-yt-title="<?php echo esc_attr($first['title']); ?>">
-                    <img class="pa-yt-poster" src="<?php echo esc_url($firstHd ?: $first['thumb_url']); ?>" data-yt-fb="<?php echo esc_attr($first['thumb_url']); ?>" alt="<?php echo esc_attr($first['title']); ?>" width="640" height="360" loading="lazy" decoding="async">
-                    <button type="button" class="pa-yt-play" data-yt-trigger aria-label="<?php echo esc_attr('Putar video: ' . $first['title']); ?>">
-                        <span class="pa-yt-play-ico" aria-hidden="true">▶</span>
-                    </button>
-                    <div class="pa-yt-nowcap">
-                        <span class="pa-yt-nowtag">DIPUTAR</span>
-                        <strong data-yt-active-title><?php echo esc_html($first['title']); ?></strong>
+                <div class="pa-yt-main-col">
+                    <div class="pa-yt-player" data-yt-player data-yt-id="<?php echo esc_attr($first['video_id']); ?>" data-yt-title="<?php echo esc_attr($first['title']); ?>">
+                        <img class="pa-yt-poster" src="<?php echo esc_url($firstHd ?: $first['thumb_url']); ?>" data-yt-fb="<?php echo esc_attr($first['thumb_url']); ?>" alt="<?php echo esc_attr($first['title']); ?>" width="640" height="360" loading="lazy" decoding="async">
+                        <button type="button" class="pa-yt-play" data-yt-trigger aria-label="<?php echo esc_attr('Putar video: ' . $first['title']); ?>">
+                            <span class="pa-yt-play-ico" aria-hidden="true">▶</span>
+                        </button>
+                        <div class="pa-yt-nowcap">
+                            <span class="pa-yt-nowtag">DIPUTAR</span>
+                            <strong data-yt-active-title><?php echo esc_html($first['title']); ?></strong>
+                        </div>
                     </div>
+                    <?php if ($plMode === 'side') : ?>
+                        <div class="pa-yt-meta-card" data-yt-total="<?php echo (int) $cnt; ?>">
+                            <div class="pa-yt-meta-top">
+                                <span class="pa-yt-meta-badge" data-yt-meta-step><?php echo esc_html(sprintf('VIDEO 01 / %02d · KANAL RESMI', $cnt)); ?></span>
+                                <strong class="pa-yt-meta-title" data-yt-meta-title><?php echo esc_html($first['title']); ?></strong>
+                                <p class="pa-yt-meta-desc">Publikasi video edukasi hukum, inovasi layanan, dan dokumentasi kegiatan resmi <?php echo esc_html($satker); ?>.</p>
+                            </div>
+                            <div class="pa-yt-meta-actions">
+                                <a class="pa-yt-watch-btn" data-yt-watch-link href="<?php echo esc_url('https://www.youtube.com/watch?v=' . $first['video_id']); ?>" target="_blank" rel="noopener noreferrer">Tonton di YouTube ↗</a>
+                                <?php if ($chUrl !== '') : ?>
+                                    <a class="pa-yt-sub-link" href="<?php echo esc_url($chUrl); ?>" target="_blank" rel="noopener noreferrer">Kanal Resmi →</a>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                 </div>
 
                 <?php if ($cnt > 1) : ?>
@@ -11885,7 +12132,7 @@ function pa_portal_get_synced_ics_events(bool $forceRefresh = false): array {
         'redirection'         => 3,
         'limit_response_size' => 1048576,
         'sslverify'           => true,
-        'user-agent'          => 'PA-SINOVA-CalendarSync/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.4'),
+        'user-agent'          => 'PA-SINOVA-CalendarSync/' . (defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.3.5'),
     ));
     $nowLbl = function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d M Y H:i') : wp_date('d M Y H:i');
     if (is_wp_error($resp)) {
@@ -12059,7 +12306,31 @@ function pa_portal_render_kalender_kegiatan($atts = array()): string {
             .pa-kcal-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:14px;padding-bottom:10px;border-bottom:2px solid #e2ece6}
             .pa-kcal-title{margin:0;font-size:clamp(1.08rem,1.8vw,1.35rem);font-weight:800;color:#043927}
             .pa-kcal-sub{margin:2px 0 0;font-size:12.5px;color:#475569}
-            .pa-kcal-grid-layout{display:grid;grid-template-columns:minmax(270px,360px) minmax(0,1fr);gap:18px;align-items:start}
+            .pa-kcal-grid-layout{display:grid;grid-template-columns:minmax(270px,360px) minmax(0,1fr);gap:18px;align-items:stretch}
+            .pa-kcal-right-pane{display:flex;flex-direction:column;min-width:0;height:100%}
+            .pa-kcal-upcoming{margin-top:14px;padding-top:12px;border-top:1px dashed #d5e6dc}
+            .pa-kcal-upcoming-lbl{margin:0 0 8px;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#64748b}
+            .pa-kcal-upcoming-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:8px}
+            .pa-kcal-up-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;border:1px solid #e2ece6;border-radius:10px;background:#f8fbf9;color:#0f172a;text-align:left;cursor:pointer;font:inherit;transition:border-color 150ms ease,background-color 150ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+            .pa-kcal-up-item:hover{border-color:#056e4f;background:#ecfdf5}
+            .pa-kcal-up-item:active{transform:scale(.98)}
+            .pa-kcal-up-date{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:44px;padding:4px 6px;border-radius:8px;background:#fff;border:1px solid #d5e6dc;color:#043927;line-height:1.1;flex-shrink:0}
+            .pa-kcal-up-date strong{font-size:14px;font-weight:900;font-variant-numeric:tabular-nums}
+            .pa-kcal-up-date span{font-size:9.5px;font-weight:700;text-transform:uppercase;color:#056e4f}
+            .pa-kcal-up-meta{min-width:0;display:flex;flex-direction:column;gap:2px}
+            .pa-kcal-up-meta strong{font-size:12.2px;font-weight:700;color:#0f172a;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+            .pa-kcal-up-meta small{font-size:11px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+            .pa-kcal-pane-foot{margin-top:auto;padding-top:12px;border-top:1px dashed #d5e6dc;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#475569}
+            .pa-kcal-full-link{font-weight:700;color:#056e4f !important;text-decoration:none !important;white-space:nowrap}
+            .pa-kcal-full-link:hover{text-decoration:underline !important}
+            html[data-pa-theme="dark"] .pa-kcal-upcoming,html[data-pa-theme="dark"] .pa-kcal-pane-foot{border-color:#2c4637;color:#cbd5e1}
+            html[data-pa-theme="dark"] .pa-kcal-up-item{background:#172920;border-color:#2c4637;color:#e6f4ee}
+            html[data-pa-theme="dark"] .pa-kcal-up-item:hover{background:#1f382b;border-color:#6ee7b7}
+            html[data-pa-theme="dark"] .pa-kcal-up-date{background:#0d1a14;border-color:#355241;color:#E5C158}
+            html[data-pa-theme="dark"] .pa-kcal-up-meta strong{color:#f0fdf4}
+            html[data-pa-theme="dark"] .pa-kcal-up-meta small,html[data-pa-theme="dark"] .pa-kcal-upcoming-lbl{color:#94a3b8}
+            html[data-pa-theme="dark"] .pa-kcal-full-link{color:#6ee7b7 !important}
+            html[data-pa-contrast="high"] .pa-kcal-up-item{border-color:#000 !important;background:#fff !important;color:#000 !important}
             .pa-kcal-wrap.is-compact .pa-kcal-grid-layout{grid-template-columns:1fr}
             @media(max-width:860px){.pa-kcal-grid-layout{grid-template-columns:1fr}}
             .pa-kcal-card{background:#f8fbf9;border:1px solid #d5e6dc;border-radius:14px;padding:14px}
@@ -12150,7 +12421,7 @@ function pa_portal_render_kalender_kegiatan($atts = array()): string {
                 </div>
             </div>
 
-            <div>
+            <div class="pa-kcal-right-pane">
                 <div class="pa-kcal-agenda-head">
                     <h3 class="pa-kcal-agenda-lbl" data-kcal-agenda-lbl="1">Agenda Terjadwal</h3>
                     <button type="button" class="pa-kcal-reset-btn" data-kcal-clear-date="1" hidden>Tampilkan satu bulan</button>
@@ -12221,6 +12492,61 @@ function pa_portal_render_kalender_kegiatan($atts = array()): string {
                         </article>
                     <?php endforeach; endif; ?>
                 </div>
+                <?php
+                $ssrOthers = array();
+                if (count($ssrEvents) < 3 && count($events) > count($ssrEvents)) {
+                    $seenSsr = array();
+                    foreach ($ssrEvents as $se) {
+                        $seenSsr[(string) ($se['start_date'] ?? '') . '|' . (string) ($se['title'] ?? '')] = true;
+                    }
+                    $upBucket = array();
+                    $pastBucket = array();
+                    foreach ($events as $evO) {
+                        $okKey = (string) ($evO['start_date'] ?? '') . '|' . (string) ($evO['title'] ?? '');
+                        if (isset($seenSsr[$okKey])) {
+                            continue;
+                        }
+                        if ((string) ($evO['start_date'] ?? '') >= $todayIso) {
+                            $upBucket[] = $evO;
+                        } else {
+                            $pastBucket[] = $evO;
+                        }
+                    }
+                    usort($upBucket, static function (array $a, array $b): int {
+                        return strcmp((string) ($a['start_date'] ?? ''), (string) ($b['start_date'] ?? ''));
+                    });
+                    usort($pastBucket, static function (array $a, array $b): int {
+                        return strcmp((string) ($b['start_date'] ?? ''), (string) ($a['start_date'] ?? ''));
+                    });
+                    $ssrOthers = array_slice(array_merge($upBucket, $pastBucket), 0, 3);
+                }
+                $calFullPageUrl = function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url('kalender-kegiatan') : home_url('/kalender-kegiatan/');
+                $isCalPageNow   = function_exists('is_page') && is_page('kalender-kegiatan');
+                ?>
+                <div class="pa-kcal-upcoming" data-kcal-upcoming="1"<?php echo empty($ssrOthers) ? ' hidden' : ''; ?>>
+                    <h4 class="pa-kcal-upcoming-lbl">Agenda Lainnya / Mendatang</h4>
+                    <div class="pa-kcal-upcoming-list" data-kcal-upcoming-list="1">
+                        <?php foreach ($ssrOthers as $ov) :
+                            $oParts = explode('-', (string) ($ov['start_date'] ?? ''));
+                            $oYear  = $oParts[0] ?? '';
+                            $oDay   = isset($oParts[2]) ? (int) $oParts[2] : 0;
+                            $oMon   = isset($oParts[1]) ? ($monthsShortId[(int) $oParts[1]] ?? '') : '';
+                            $oLoc   = trim((string) ($ov['location'] ?? ($ov['category'] ?? '')));
+                            $oSub   = trim(($oYear !== '' ? $oYear . ' · ' : '') . $oLoc, ' ·');
+                        ?>
+                            <button type="button" class="pa-kcal-up-item" data-kcal-jump="<?php echo esc_attr((string) ($ov['start_date'] ?? '')); ?>">
+                                <span class="pa-kcal-up-date"><strong><?php echo esc_html($oDay > 0 ? (string) $oDay : '-'); ?></strong><span><?php echo esc_html($oMon); ?></span></span>
+                                <span class="pa-kcal-up-meta"><strong><?php echo esc_html((string) ($ov['title'] ?? 'Agenda')); ?></strong><small><?php echo esc_html($oSub); ?></small></span>
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <div class="pa-kcal-pane-foot">
+                    <span data-kcal-total-lbl="1"><?php echo esc_html(sprintf('Total %d agenda tercatat', count($events))); ?></span>
+                    <?php if (!$isCalPageNow && $calFullPageUrl !== '') : ?>
+                        <a class="pa-kcal-full-link" href="<?php echo esc_url($calFullPageUrl); ?>">Lihat Halaman Kalender Penuh →</a>
+                    <?php endif; ?>
+                </div>
             </div>
         </div>
         <script type="application/json" class="pa-kcal-data"><?php echo $jsonPayload ?: '{}'; ?></script>
@@ -12246,6 +12572,8 @@ function pa_portal_render_kalender_kegiatan($atts = array()): string {
         var daysBox = root.querySelector('[data-kcal-days]');
         var mLbl = root.querySelector('[data-kcal-month-lbl]');
         var listBox = root.querySelector('[data-kcal-list]');
+        var upBox = root.querySelector('[data-kcal-upcoming]');
+        var upList = root.querySelector('[data-kcal-upcoming-list]');
         var aLbl = root.querySelector('[data-kcal-agenda-lbl]');
         var clearBtn = root.querySelector('[data-kcal-clear-date]');
 
@@ -12350,60 +12678,101 @@ function pa_portal_render_kalender_kegiatan($atts = array()): string {
 
             if (!filtered.length) {
                 listBox.appendChild(mk('div', 'pa-kcal-empty', selectedDate ? 'Tidak ada kegiatan terjadwal pada tanggal ini.' : 'Belum ada kegiatan terjadwal pada bulan ' + months[curM] + ' ' + curY + '.'));
-                return;
+            } else {
+                filtered.forEach(function(ev){
+                    var item = mk('article', 'pa-kcal-item');
+                    var sd = String(ev.start_date || '').split('-');
+                    var dBox = mk('div', 'pa-kcal-date-box');
+                    dBox.appendChild(mk('strong', '', sd[2] ? parseInt(sd[2],10) : '-'));
+                    dBox.appendChild(mk('span', '', sd[1] ? monthsShort[parseInt(sd[1],10)-1] : ''));
+                    item.appendChild(dBox);
+
+                    var body = mk('div', '');
+                    body.appendChild(mk('h4', 'pa-kcal-item-title', ev.title || 'Kegiatan'));
+
+                    var meta = mk('div', 'pa-kcal-meta');
+                    if (ev.jam) meta.appendChild(mk('span', '', '🕒 ' + ev.jam));
+                    if (ev.end_date && ev.end_date !== ev.start_date) {
+                        var ed = String(ev.end_date).split('-');
+                        meta.appendChild(mk('span', '', '📅 s.d. ' + parseInt(ed[2],10) + ' ' + monthsShort[parseInt(ed[1],10)-1] + ' ' + ed[0]));
+                    }
+                    if (ev.location) meta.appendChild(mk('span', '', '📍 ' + ev.location));
+                    body.appendChild(meta);
+
+                    var badges = mk('div', 'pa-kcal-badges');
+                    if (ev.category) badges.appendChild(mk('span', 'pa-kcal-badge' + (ev.is_online ? ' is-online' : ''), ev.is_online ? ('💻 ' + ev.category) : ev.category));
+                    if (ev.source === 'gcal_ics') badges.appendChild(mk('span', 'pa-kcal-badge is-gcal', 'Google Calendar'));
+                    if (ev.is_internal_link) {
+                        badges.appendChild(mk('span', 'pa-kcal-badge is-internal', ev.meeting_url ? '🔒 Link Internal (Admin)' : '🔒 Tautan Rapat Internal'));
+                    }
+                    body.appendChild(badges);
+
+                    if (ev.notes) body.appendChild(mk('p', 'pa-kcal-notes', ev.notes));
+
+                    var acts = mk('div', 'pa-kcal-item-actions');
+                    if (ev.meeting_url) {
+                        var safeU = String(ev.meeting_url);
+                        if (/^https?:\/\//i.test(safeU)) {
+                            var zoomA = mk('a', 'pa-kcal-act-link is-zoom', ev.is_online ? 'Buka Tautan / Zoom ↗' : 'Info / Tautan ↗');
+                            zoomA.href = safeU;
+                            zoomA.target = '_blank';
+                            zoomA.rel = 'noopener noreferrer';
+                            acts.appendChild(zoomA);
+                        }
+                    }
+                    var addCal = mk('a', 'pa-kcal-act-link', '+ Google Calendar');
+                    addCal.href = gcalAddUrl(ev);
+                    addCal.target = '_blank';
+                    addCal.rel = 'noopener noreferrer';
+                    acts.appendChild(addCal);
+                    body.appendChild(acts);
+
+                    item.appendChild(body);
+                    listBox.appendChild(item);
+                });
             }
 
-            filtered.forEach(function(ev){
-                var item = mk('article', 'pa-kcal-item');
-                var sd = String(ev.start_date || '').split('-');
-                var dBox = mk('div', 'pa-kcal-date-box');
-                dBox.appendChild(mk('strong', '', sd[2] ? parseInt(sd[2],10) : '-'));
-                dBox.appendChild(mk('span', '', sd[1] ? monthsShort[parseInt(sd[1],10)-1] : ''));
-                item.appendChild(dBox);
-
-                var body = mk('div', '');
-                body.appendChild(mk('h4', 'pa-kcal-item-title', ev.title || 'Kegiatan'));
-
-                var meta = mk('div', 'pa-kcal-meta');
-                if (ev.jam) meta.appendChild(mk('span', '', '🕒 ' + ev.jam));
-                if (ev.end_date && ev.end_date !== ev.start_date) {
-                    var ed = String(ev.end_date).split('-');
-                    meta.appendChild(mk('span', '', '📅 s.d. ' + parseInt(ed[2],10) + ' ' + monthsShort[parseInt(ed[1],10)-1] + ' ' + ed[0]));
+            if (upBox && upList) {
+                clearEl(upList);
+                var shownKeys = {};
+                filtered.forEach(function(ev){ shownKeys[(ev.start_date || '') + '|' + (ev.title || '')] = true; });
+                var pool = events.filter(function(ev){
+                    if (selectedCat && String(ev.category || '') !== selectedCat) return false;
+                    return !shownKeys[(ev.start_date || '') + '|' + (ev.title || '')];
+                });
+                if (filtered.length < 3 && pool.length) {
+                    var upArr = pool.filter(function(ev){ return String(ev.start_date || '') >= today; }).sort(function(a,b){ return String(a.start_date || '').localeCompare(String(b.start_date || '')); });
+                    var pastArr = pool.filter(function(ev){ return String(ev.start_date || '') < today; }).sort(function(a,b){ return String(b.start_date || '').localeCompare(String(a.start_date || '')); });
+                    var picks = upArr.concat(pastArr).slice(0, 3);
+                    picks.forEach(function(ov){
+                        var sp = String(ov.start_date || '').split('-');
+                        var b = mk('button', 'pa-kcal-up-item');
+                        b.type = 'button';
+                        var db = mk('span', 'pa-kcal-up-date');
+                        db.appendChild(mk('strong', '', sp[2] ? parseInt(sp[2], 10) : '-'));
+                        db.appendChild(mk('span', '', sp[1] ? monthsShort[parseInt(sp[1], 10) - 1] : ''));
+                        var mt = mk('span', 'pa-kcal-up-meta');
+                        mt.appendChild(mk('strong', '', ov.title || 'Agenda'));
+                        var subTxt = (sp[0] ? (sp[0] + ' · ') : '') + (ov.location || ov.category || '');
+                        mt.appendChild(mk('small', '', subTxt.replace(/\s*·\s*$/, '')));
+                        b.appendChild(db);
+                        b.appendChild(mt);
+                        b.addEventListener('click', function(){
+                            if (sp.length === 3) {
+                                curY = parseInt(sp[0], 10) || curY;
+                                curM = (parseInt(sp[1], 10) || 1) - 1;
+                                selectedDate = String(ov.start_date || '');
+                                renderCalendar();
+                                renderList();
+                            }
+                        });
+                        upList.appendChild(b);
+                    });
+                    upBox.hidden = false;
+                } else {
+                    upBox.hidden = true;
                 }
-                if (ev.location) meta.appendChild(mk('span', '', '📍 ' + ev.location));
-                body.appendChild(meta);
-
-                var badges = mk('div', 'pa-kcal-badges');
-                if (ev.category) badges.appendChild(mk('span', 'pa-kcal-badge' + (ev.is_online ? ' is-online' : ''), ev.is_online ? ('💻 ' + ev.category) : ev.category));
-                if (ev.source === 'gcal_ics') badges.appendChild(mk('span', 'pa-kcal-badge is-gcal', 'Google Calendar'));
-                if (ev.is_internal_link) {
-                    badges.appendChild(mk('span', 'pa-kcal-badge is-internal', ev.meeting_url ? '🔒 Link Internal (Admin)' : '🔒 Tautan Rapat Internal'));
-                }
-                body.appendChild(badges);
-
-                if (ev.notes) body.appendChild(mk('p', 'pa-kcal-notes', ev.notes));
-
-                var acts = mk('div', 'pa-kcal-item-actions');
-                if (ev.meeting_url) {
-                    var safeU = String(ev.meeting_url);
-                    if (/^https?:\/\//i.test(safeU)) {
-                        var zoomA = mk('a', 'pa-kcal-act-link is-zoom', ev.is_online ? 'Buka Tautan / Zoom ↗' : 'Info / Tautan ↗');
-                        zoomA.href = safeU;
-                        zoomA.target = '_blank';
-                        zoomA.rel = 'noopener noreferrer';
-                        acts.appendChild(zoomA);
-                    }
-                }
-                var addCal = mk('a', 'pa-kcal-act-link', '+ Google Calendar');
-                addCal.href = gcalAddUrl(ev);
-                addCal.target = '_blank';
-                addCal.rel = 'noopener noreferrer';
-                acts.appendChild(addCal);
-                body.appendChild(acts);
-
-                item.appendChild(body);
-                listBox.appendChild(item);
-            });
+            }
         }
 
         root.querySelectorAll('[data-kcal-nav]').forEach(function(btn){

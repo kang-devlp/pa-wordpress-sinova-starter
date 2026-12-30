@@ -238,4 +238,573 @@ final class CanopusV334FeaturesTest extends PA_Sinova_TestCase {
         $this->assertStringNotContainsString('insertAdjacentHTML', $out);
         $this->assertStringContainsString('nonce="', $out);
     }
+
+    public function testDropdownYellowLineFixVegaInlineBarAndJoomlaWizardImprovements(): void {
+        $uiSrc  = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+        $admSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/admin/pa-sinova-hub-admin.php');
+        $wizSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-joomla-migration-wizard.php');
+
+        // 1. Bug #4: yellow .main-header-bar::after must not slice over dropdown text
+        $this->assertStringContainsString('body.pa-sinova-classic-shell .main-header-bar:has(.menu-item.is-mega-open)::after', $uiSrc);
+        $this->assertStringContainsString('html:not([data-pa-theme="dark"]) body.pa-nav-style-ma_centered.pa-sinova-classic-shell .main-header-bar::after', $uiSrc);
+        $this->assertStringContainsString('z-index: 40 !important;', $uiSrc);
+        $this->assertStringContainsString('align-items: stretch !important;', $uiSrc);
+
+        // 2. Feature #5: inline_bar navbar & Opsi E Elnath preset (clean-room, zero pa-jambi strings)
+        $presets = pa_sinova_theme_presets_catalog();
+        $this->assertTrue(isset($presets['deneb']));
+        $this->assertSame('Opsi D · Deneb', $presets['deneb']['label'] ?? '');
+        $this->assertTrue(isset($presets['elnath']));
+        $this->assertSame('inline_bar', $presets['elnath']['visual']['navbar_style'] ?? '');
+        $this->assertSame('white_auto_dark', $presets['elnath']['visual']['header_top_style'] ?? '');
+        $this->assertSame('Opsi E · Elnath', $presets['elnath']['label'] ?? '');
+        $this->assertSame('Opsi F · Custom Satker', $presets['custom']['label'] ?? '');
+        $this->assertSame('inline_bar', pa_sinova_sanitize_visual_setting_value('navbar_style', 'inline_bar'));
+        $this->assertStringContainsString('body.pa-nav-style-inline_bar', $uiSrc);
+        $this->assertStringContainsString('initInlineBarNavbar', $uiSrc);
+        $this->assertStringContainsString('value="inline_bar"', $admSrc);
+        $this->assertStringContainsString('pa-twf.is-deneb', $admSrc);
+        $this->assertStringContainsString('pa-twf.is-elnath', $admSrc);
+        $this->assertStringNotContainsString('pa-jambi', strtolower($uiSrc));
+        $this->assertStringNotContainsString('pa-jambi', strtolower($admSrc));
+
+        // 3. Joomla Wizard real-world fixes: {module [114]} stripping & dated Alamat title matching
+        $cleaned = pa_sinova_joomla_clean_tags('<p>Agenda: {module [114]} selesai.</p>');
+        $this->assertStringNotContainsString('{module', $cleaned);
+        $rules = pa_sinova_joomla_placeholder_rules();
+        $this->assertTrue((bool) preg_match($rules['alamat-dan-kontak']['pattern'], 'Alamat 20251027'));
+        $this->assertTrue((bool) preg_match('/\{(source|loadposition|loadmodule|module\s|gallery|pdf=)/i', '{module [114]}'));
+        $this->assertStringContainsString('module\\s', $wizSrc);
+    }
+
+    public function testInlineBarDarkMegaSubmenuDescriptionsIconsAndLayoutHarmonization(): void {
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        try {
+            update_option('pa_sinova_starter_settings', array(
+                'navbar_style'          => 'inline_bar',
+                'submenu_icons_enabled' => '0',
+            ));
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+
+            $subItem = (object) array(
+                'ID'               => 901,
+                'menu_item_parent' => 10,
+                'title'            => 'Pengaduan SIWAS',
+                'url'              => 'https://wp.pa-contoh.go.id/pengaduan-siwas/',
+                'description'      => '',
+                'object'           => 'custom',
+            );
+            $ico = pa_sinova_resolve_nav_submenu_icon($subItem);
+            $this->assertNotEmpty($ico['ico']);
+            $this->assertSame('Laporkan pelanggaran kode etik atau pungutan di luar ketentuan.', pa_sinova_resolve_nav_submenu_desc($subItem));
+
+            $topItem = (object) array(
+                'ID'               => 10,
+                'menu_item_parent' => 0,
+                'title'            => 'Beranda',
+                'url'              => 'https://wp.pa-contoh.go.id/',
+                'description'      => '',
+                'object'           => 'page',
+            );
+            $this->assertSame('', pa_sinova_resolve_nav_submenu_desc($topItem));
+
+            $uiSrc   = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+            $sippSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sipp-list-perkara.php');
+            $feedSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-official-feeds-and-data.php');
+
+            $this->assertStringContainsString('html.pa-nav-stuck body.pa-sinova-classic-shell:not(.pa-nav-style-ma_centered):not(.pa-nav-style-clean_flat):not(.pa-nav-style-inline_bar)', $uiSrc);
+            $this->assertStringContainsString('rgba(4, 58, 42, 0.96)', $uiSrc);
+            $this->assertStringContainsString('.pa-news-ino-dock', $uiSrc);
+            $this->assertStringContainsString('.pa-yt-meta-card', $uiSrc);
+            $this->assertStringContainsString('pa-kcal-upcoming', $feedSrc);
+            $this->assertStringContainsString('pa_portal_resolve_youtube_oembed_title', $feedSrc);
+            $this->assertStringContainsString('SafeLine WAF', $sippSrc);
+            $this->assertStringNotContainsString('pa-jambi', strtolower($uiSrc));
+            $this->assertStringNotContainsString('pa-jambi', strtolower($sippSrc));
+            $this->assertStringNotContainsString('pa-jambi', strtolower($feedSrc));
+        } finally {
+            $GLOBALS['pa_test_options']        = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+        }
+    }
+
+    public function testModuleBannerOverridesShortcodePriorityAndMenuTitleSync(): void {
+        if (!function_exists('pa_sinova_save_module_override')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-sinova-hub.php';
+        }
+        if (!function_exists('pa_sinova_mm_detect_page_module_slug')) {
+            require_once PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-menu-manager.php';
+        }
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevPosts = $GLOBALS['pa_test_posts'] ?? array();
+        $prevMeta = $GLOBALS['pa_test_post_meta'] ?? array();
+        $prevPost = $GLOBALS['post'] ?? null;
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+        try {
+            $GLOBALS['pa_test_options']['pa_sinova_hub_db_ver'] = defined('PA_SINOVA_HUB_DB_VER') ? PA_SINOVA_HUB_DB_VER : '2.1';
+            $GLOBALS['wpdb'] = new class {
+                public string $prefix = 'wp_';
+                public function get_var($q) { return 'wp_pa_sinova_documents'; }
+                public function get_results($q, $output = null) { return array(); }
+                public function prepare($q, ...$a) { return $q; }
+            };
+
+            $pageId = 7101;
+            $itemId = 7201;
+            $GLOBALS['pa_test_posts'][$pageId] = array(
+                'ID'           => $pageId,
+                'post_type'    => 'page',
+                'post_status'  => 'publish',
+                'post_title'   => 'Laporan Biaya Perkara Custom Halaman',
+                'post_name'    => 'biaya-perkara',
+                'post_content' => '[pa_sinova_docs slug="biaya-perkara"]',
+            );
+            $GLOBALS['pa_test_posts'][$itemId] = array(
+                'ID'           => $itemId,
+                'post_type'    => 'nav_menu_item',
+                'post_status'  => 'publish',
+                'post_title'   => 'Laporan Biaya Perkara (LIPA 7)',
+                'post_name'    => 'menu-lipa-7',
+                'post_content' => '',
+            );
+            $GLOBALS['pa_test_post_meta'][$itemId] = array(
+                '_menu_item_type'      => 'post_type',
+                '_menu_item_object'    => 'page',
+                '_menu_item_object_id' => (string) $pageId,
+            );
+            $GLOBALS['pa_test_options']['pa_sinova_seeded_pages'] = array('mod:biaya-perkara' => $pageId);
+
+            $pgObj = get_post($pageId);
+            $GLOBALS['post'] = $pgObj;
+
+            // Priority 3: WP Page post_title fallback when no DB override is saved
+            $pageFallbackHtml = do_shortcode('[pa_sinova_docs slug="biaya-perkara"]');
+            $this->assertStringContainsString('Laporan Biaya Perkara Custom Halaman', $pageFallbackHtml);
+
+            // Save DB override (partial update must preserve default_title & slug)
+            $saveRes = pa_sinova_save_module_override('biaya-perkara', array(
+                'title'    => 'Realisasi Biaya Perkara (LIPA 7) Satker',
+                'subtitle' => 'Subjudul khusus satuan kerja yang tahan pembaruan',
+                'kicker'   => 'Arsip Keuangan Perkara',
+            ));
+            $this->assertTrue($saveRes['ok']);
+            $this->assertTrue($saveRes['has_override']);
+
+            $modCfg = pa_sinova_module_config('biaya-perkara');
+            $this->assertSame('Realisasi Biaya Perkara (LIPA 7) Satker', $modCfg['title']);
+            $this->assertSame('Laporan Penggunaan Biaya Perkara (LIPA 7)', $modCfg['default_title']);
+            $this->assertSame('Subjudul khusus satuan kerja yang tahan pembaruan', $modCfg['subtitle']);
+            $this->assertSame('Arsip Keuangan Perkara', $modCfg['kicker']);
+            $this->assertTrue($modCfg['has_override']);
+
+            // Priority 2: DB override overrides page post_title
+            $ovHtml = do_shortcode('[pa_sinova_docs slug="biaya-perkara"]');
+            $this->assertStringContainsString('Realisasi Biaya Perkara (LIPA 7) Satker', $ovHtml);
+            $this->assertStringContainsString('Subjudul khusus satuan kerja yang tahan pembaruan', $ovHtml);
+            $this->assertStringContainsString('Arsip Keuangan Perkara', $ovHtml);
+
+            // Priority 1: Explicit shortcode attributes win
+            $scHtml = do_shortcode('[pa_sinova_docs slug="biaya-perkara" title="Judul Shortcode Eksplisit" subtitle="Subjudul Shortcode"]');
+            $this->assertStringContainsString('Judul Shortcode Eksplisit', $scHtml);
+            $this->assertStringContainsString('Subjudul Shortcode', $scHtml);
+
+            // Menu Manager title sync updates post_title & module override without changing post_name slug
+            $this->assertSame('biaya-perkara', pa_sinova_mm_detect_page_module_slug($pageId));
+            $synced = pa_sinova_mm_sync_linked_page_title($itemId, 'Biaya Perkara & LIPA 7 Terpadu');
+            $this->assertTrue($synced);
+            $this->assertSame('Biaya Perkara & LIPA 7 Terpadu', $GLOBALS['pa_test_posts'][$pageId]['post_title']);
+            $this->assertSame('biaya-perkara', $GLOBALS['pa_test_posts'][$pageId]['post_name']);
+            $this->assertSame('Biaya Perkara & LIPA 7 Terpadu', pa_sinova_module_config('biaya-perkara')['title']);
+            // Partial title sync must not erase custom subtitle
+            $this->assertSame('Subjudul khusus satuan kerja yang tahan pembaruan', pa_sinova_module_config('biaya-perkara')['subtitle']);
+
+            // Reset removes override and restores default title
+            $resetRes = pa_sinova_reset_module_override('biaya-perkara', false);
+            $this->assertTrue($resetRes['ok']);
+            $this->assertFalse($resetRes['has_override']);
+            $this->assertSame('Laporan Penggunaan Biaya Perkara (LIPA 7)', pa_sinova_module_config('biaya-perkara')['title']);
+            $this->assertFalse(isset(pa_sinova_module_catalog(true)['biaya-perkara']['has_override']) && pa_sinova_module_catalog(true)['biaya-perkara']['has_override']);
+        } finally {
+            $GLOBALS['pa_test_options']   = $prevOpts;
+            $GLOBALS['pa_test_posts']     = $prevPosts;
+            $GLOBALS['pa_test_post_meta'] = $prevMeta;
+            $GLOBALS['post']              = $prevPost;
+            $GLOBALS['wpdb']              = $prevWpdb;
+        }
+    }
+
+    public function testPanggilanGhaibUnifiedModalAcrossTemplatesAndPreviewResolver(): void {
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        $prevWpdb = $GLOBALS['wpdb'] ?? null;
+        try {
+            // 1. Preview resolver covers all Drive/Docs/Image/PDF/Folder variants
+            $d1 = pa_sinova_resolve_doc_preview_info('https://drive.google.com/file/d/FILE_ID_12345/view?usp=sharing');
+            $this->assertSame('gdrive', $d1['kind']);
+            $this->assertSame('https://drive.google.com/file/d/FILE_ID_12345/preview', $d1['preview_url']);
+
+            $d2 = pa_sinova_resolve_doc_preview_info('https://drive.google.com/file/u/0/d/FILE_U0_987654/view');
+            $this->assertSame('gdrive', $d2['kind']);
+            $this->assertSame('https://drive.google.com/file/d/FILE_U0_987654/preview', $d2['preview_url']);
+
+            $d3 = pa_sinova_resolve_doc_preview_info('https://drive.usercontent.google.com/download?id=USER_DL_876543&export=download');
+            $this->assertSame('gdrive', $d3['kind']);
+            $this->assertSame('https://drive.google.com/file/d/USER_DL_876543/preview', $d3['preview_url']);
+
+            $df = pa_sinova_resolve_doc_preview_info('https://drive.google.com/drive/folders/FOLDER_ID_12345');
+            $this->assertSame('folder', $df['kind']);
+            $this->assertSame('', $df['preview_url']);
+
+            $di = pa_sinova_resolve_doc_preview_info('https://pa-satker.go.id/wp-content/uploads/relaas-814.jpg');
+            $this->assertSame('image', $di['kind']);
+            $this->assertSame('https://pa-satker.go.id/wp-content/uploads/relaas-814.jpg', $di['preview_url']);
+
+            $dp = pa_sinova_resolve_doc_preview_info('https://pa-satker.go.id/wp-content/uploads/relaas-814.pdf');
+            $this->assertSame('pdf', $dp['kind']);
+
+            // 2. CSP frame-src allows Google Drive redirects/sub-frames
+            $origins = pa_sinova_iframe_origins();
+            $this->assertTrue(in_array('https://*.google.com', $origins, true));
+            $this->assertTrue(in_array('https://*.googleusercontent.com', $origins, true));
+
+            // 3. All announcement renderers + table emit data-pa-relaas-trigger and keep announcement href on /panggilan-ghaib/
+            $GLOBALS['pa_test_options']['pa_portal_records_db_ver'] = defined('PA_PORTAL_RECORDS_DB_VER') ? PA_PORTAL_RECORDS_DB_VER : '1';
+            $GLOBALS['wpdb'] = new class {
+                public string $prefix = 'wp_';
+                public function get_var($q) { return 'wp_pa_portal_records'; }
+                public function get_results($q, $output = null) {
+                    return array(
+                        array(
+                            'id'         => 814,
+                            'title'      => '814/Pdt.G/2026/PA.Lwk',
+                            'subtitle'   => 'Tergugat Ghoib/Tidak Diketahui Alamatnya',
+                            'category'   => 'Gugatan',
+                            'event_date' => '2026-12-03',
+                            'sort_order' => 1,
+                            'meta_json'  => wp_json_encode(array(
+                                'pihak'         => 'Tergugat Ghoib/Tidak Diketahui Alamatnya',
+                                'status_pihak'  => 'Tergugat Ghoib/Tidak Diketahui Alamatnya',
+                                'jenis_relaas'  => 'Relaas Pemberitahuan Putusan Ghoib',
+                                'jenis_perkara' => 'Gugatan',
+                                'upload_relaas' => 'Relaas Pemberitahuan Tergugat/Termohon Ghoib',
+                                'status_hukum'  => 'BHT',
+                                'nomor_urut'    => 1,
+                                'doc_url'       => 'https://drive.google.com/file/d/15HInYmaiiqXOT2Z7M2M8RhZgcQLQJF902/view?usp=sharing',
+                            )),
+                        ),
+                    );
+                }
+                public function get_row($q) { return null; }
+                public function query($q) { return true; }
+                public function prepare($q, ...$a) { return $q; }
+            };
+
+            $compactHtml = pa_portal_render_announcements_compact('Pengumuman & Panggilan Ghaib', 5, array('default_tab' => 'ghaib'));
+            $this->assertStringContainsString('data-pa-relaas-trigger="1"', $compactHtml);
+            $this->assertStringContainsString('data-pa-relaas="', $compactHtml);
+            $this->assertStringContainsString('https://drive.google.com/file/d/15HInYmaiiqXOT2Z7M2M8RhZgcQLQJF902/preview', $compactHtml);
+            $this->assertStringContainsString('href="https://pa-satker.go.id/panggilan-ghaib/"', $compactHtml);
+            $this->assertStringNotContainsString('href="https://drive.google.com/', $compactHtml);
+
+            $fullAnnHtml = do_shortcode('[pa_official_announcements limit="4"]');
+            $this->assertStringContainsString('data-pa-relaas-trigger="1"', $fullAnnHtml);
+            $this->assertStringNotContainsString('href="https://drive.google.com/', $fullAnnHtml);
+
+            $tblHtml = do_shortcode('[pa_panggilan_ghaib]');
+            $this->assertStringContainsString('pa-relaas-case-btn', $tblHtml);
+            $this->assertStringContainsString('data-pa-relaas-trigger="1"', $tblHtml);
+            $this->assertStringContainsString('data-pa-no-pdfcard="1"', $tblHtml);
+            $this->assertStringNotContainsString('id="pa-ghaib-preview-dlg"', $tblHtml);
+
+            $uiSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+            $this->assertStringContainsString('<dialog id="pa-relaas-modal"', $uiSrc);
+            $this->assertStringContainsString('initPaRelaasModal', $uiSrc);
+            $this->assertStringNotContainsString('.innerHTML', $uiSrc);
+            $this->assertStringNotContainsString('insertAdjacentHTML', $uiSrc);
+        } finally {
+            $GLOBALS['pa_test_options']        = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+            $GLOBALS['wpdb']                    = $prevWpdb;
+        }
+    }
+
+    public function testSeamlessPresetRoundTripPentestAndMenuSnapshotSafety(): void {
+        $prevOpts = $GLOBALS['pa_test_options'] ?? array();
+        $prevMemo = $GLOBALS['pa_sinova_settings_memo'] ?? null;
+        try {
+            // 1. Seed custom satker state including ACO CCTV, custom-added Kalender Kegiatan, custom hero overlay, custom services, and custom HTML
+            update_option('pa_sinova_starter_settings', array(
+                'navbar_style'         => 'classic',
+                'header_top_style'     => 'emerald',
+                'accent_palette'       => 'gold',
+                'custom_color_mode'    => '1',
+                'custom_primary_color' => '#064e3b',
+                'custom_accent_color'  => '#d97706',
+                'hero_overlay_color'   => '#0f172a',
+                'hero_overlay_opacity' => 42,
+                'hero_layout'          => 'classic',
+                'services_style'       => 'cards',
+                'schedule_style'       => 'classic',
+                'active_theme_preset'  => 'custom',
+            ), false);
+            $customBlocks = array(
+                array(
+                    'id'      => 'blk_hero',
+                    'type'    => 'hero_slider',
+                    'title'   => 'Hero Satker',
+                    'x'       => 1,
+                    'y'       => 1,
+                    'w'       => 12,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array(
+                        'slides' => array(
+                            array('title' => 'Slide Resmi PA Luwuk', 'kicker' => 'RESMI', 'subtitle' => 'Uji Transisi', 'cta_label' => 'Buka', 'link_url' => '/panggilan-ghaib/'),
+                        ),
+                    ),
+                ),
+                array(
+                    'id'      => 'blk_services',
+                    'type'    => 'services',
+                    'title'   => 'Layanan Satker',
+                    'x'       => 1,
+                    'y'       => 2,
+                    'w'       => 12,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array(
+                        'services_style' => 'cards',
+                        'subtitle'       => 'Subjudul Layanan Khusus',
+                        'items'          => array(
+                            array('title' => 'Layanan Mandiri Satker', 'slug' => 'e-court', 'url' => '', 'badge' => 'Khusus', 'tip' => 'Uji', 'icon_key' => 'star', 'image_url' => '', 'new_tab' => false),
+                        ),
+                    ),
+                ),
+                array(
+                    'id'      => 'blk_schedule',
+                    'type'    => 'schedule',
+                    'title'   => 'Jadwal Sidang',
+                    'x'       => 1,
+                    'y'       => 3,
+                    'w'       => 12,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array(
+                        'schedule_style' => 'classic',
+                        'embed_url'      => 'https://sipp.pa-luwuk.go.id/slide_sidang',
+                    ),
+                ),
+                array(
+                    'id'      => 'blk_aco_satker',
+                    'type'    => 'aco_cctv',
+                    'title'   => 'CCTV Ruang Sidang',
+                    'x'       => 1,
+                    'y'       => 4,
+                    'w'       => 6,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array(
+                        'aco_url' => 'https://cctv.badilag.net/room/pa-luwuk',
+                    ),
+                ),
+                array(
+                    'id'      => 'blk_kal_satker',
+                    'type'    => 'kalender_kegiatan',
+                    'title'   => 'Agenda Khusus PA Luwuk',
+                    'x'       => 7,
+                    'y'       => 4,
+                    'w'       => 6,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array('limit' => 6, 'cal_layout' => 'compact'),
+                ),
+            );
+            update_option('pa_sinova_home_blocks', $customBlocks, false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+
+            // Pin an official custom snapshot (auto_backup = false)
+            pa_sinova_capture_custom_theme_snapshot('Profil Resmi PA Luwuk', false);
+
+            // Round-trip across all 5 built-in presets
+            $expected = array(
+                'altair'  => array('classic', 'emerald', 'gold', '0', '', 72),
+                'baham'   => array('classic', 'emerald', 'gold', '0', '', 72),
+                'canopus' => array('ma_centered', 'emerald', 'badilag_orange', '0', '', 72),
+                'deneb'   => array('clean_flat', 'white_auto_dark', 'gold', '0', '', 72),
+                'elnath'  => array('inline_bar', 'white_auto_dark', 'badilag_orange', '0', '', 72),
+            );
+            foreach ($expected as $presetKey => $exp) {
+                $res = pa_sinova_apply_theme_preset($presetKey);
+                $this->assertTrue((bool) ($res['ok'] ?? false), "Preset {$presetKey} should apply cleanly.");
+                $cfgNow = pa_sinova_get_settings();
+                $this->assertSame($exp[0], $cfgNow['navbar_style']);
+                $this->assertSame($exp[1], $cfgNow['header_top_style']);
+                $this->assertSame($exp[2], $cfgNow['accent_palette']);
+                $this->assertSame($exp[3], $cfgNow['custom_color_mode']);
+                $this->assertSame($exp[4], $cfgNow['hero_overlay_color']);
+                $this->assertSame($exp[5], (int) $cfgNow['hero_overlay_opacity']);
+
+                $blksNow = pa_sinova_get_home_blocks();
+                $types   = array_column($blksNow, 'type');
+                $this->assertTrue(in_array('aco_cctv', $types, true), "aco_cctv must survive preset {$presetKey}.");
+                $this->assertTrue(in_array('kalender_kegiatan', $types, true), "custom kalender_kegiatan must survive preset {$presetKey}.");
+                $sch = array_values(array_filter($blksNow, static fn ($b) => ($b['type'] ?? '') === 'schedule'));
+                $this->assertSame('https://sipp.pa-luwuk.go.id/slide_sidang', $sch[0]['config']['embed_url'] ?? '');
+            }
+
+            // Switching from modified 'custom' state must NOT overwrite pinned official snapshot
+            $rawCur = get_option('pa_sinova_starter_settings', array());
+            $rawCur['active_theme_preset'] = 'custom';
+            $rawCur['hero_overlay_color']  = '#991b1b';
+            update_option('pa_sinova_starter_settings', $rawCur, false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            pa_sinova_apply_theme_preset('elnath');
+
+            $snapAfter = get_option('pa_sinova_custom_theme_snapshot', array());
+            $this->assertSame('Profil Resmi PA Luwuk', $snapAfter['label'] ?? '');
+            $this->assertSame('#0f172a', $snapAfter['visual']['hero_overlay_color'] ?? '');
+
+            // Backward-compatible aliases: stored 'sirius' -> 'deneb', apply 'sirius' -> 'deneb', apply 'vega' -> 'elnath', legacy backup 'sirius' -> 'deneb'
+            $rawAlias = get_option('pa_sinova_starter_settings', array());
+            $rawAlias['active_theme_preset'] = 'sirius';
+            update_option('pa_sinova_starter_settings', $rawAlias, false);
+            $GLOBALS['pa_sinova_settings_memo'] = null;
+            $this->assertSame('deneb', pa_sinova_get_settings()['active_theme_preset']);
+
+            $resAliasSirius = pa_sinova_apply_theme_preset('sirius');
+            $this->assertTrue((bool) ($resAliasSirius['ok'] ?? false));
+            $this->assertSame('deneb', $resAliasSirius['preset'] ?? '');
+            $this->assertSame('deneb', pa_sinova_get_settings()['active_theme_preset']);
+
+            $resAliasVega = pa_sinova_apply_theme_preset('vega');
+            $this->assertTrue((bool) ($resAliasVega['ok'] ?? false));
+            $this->assertSame('elnath', $resAliasVega['preset'] ?? '');
+            $this->assertSame('elnath', pa_sinova_get_settings()['active_theme_preset']);
+
+            update_option('pa_sinova_home_blocks_backup', array(
+                'saved_at' => '29/12/2026 10:00',
+                'preset'   => 'sirius',
+                'visual'   => array('navbar_style' => 'clean_flat', 'header_top_style' => 'white_auto_dark'),
+                'blocks'   => pa_sinova_theme_presets_catalog()['deneb']['blocks'],
+            ), false);
+            $resLegAlias = pa_sinova_restore_theme_backup(null);
+            $this->assertTrue((bool) ($resLegAlias['ok'] ?? false));
+            $this->assertSame('deneb', pa_sinova_get_settings()['active_theme_preset']);
+
+            // Restore pinned custom preset
+            $resCust = pa_sinova_apply_theme_preset('custom');
+            $this->assertTrue((bool) ($resCust['ok'] ?? false));
+            $cfgCust = pa_sinova_get_settings();
+            $this->assertSame('1', $cfgCust['custom_color_mode']);
+            $this->assertSame('#0f172a', $cfgCust['hero_overlay_color']);
+            $this->assertSame(42, (int) $cfgCust['hero_overlay_opacity']);
+
+            // Verify Elnath's default blk_kalender does NOT leak onto Canopus when satker has no custom calendar block
+            $elnathDefaultBlks = pa_sinova_theme_presets_catalog()['elnath']['blocks'];
+            $mergedToCanopus   = pa_sinova_merge_satker_content_into_preset_blocks(
+                pa_sinova_theme_presets_catalog()['canopus']['blocks'],
+                $elnathDefaultBlks,
+                'canopus'
+            );
+            $this->assertFalse(in_array('kalender_kegiatan', array_column($mergedToCanopus, 'type'), true));
+
+            // 2. Pentest: imported JSON blocks strip raw_html/script/onerror and protocol-relative //evil URLs
+            $evilBlocks = pa_sinova_sanitize_home_blocks(array(
+                array(
+                    'id'      => 'blk_evil_html',
+                    'type'    => 'custom',
+                    'title'   => 'Evil Import',
+                    'x'       => 1,
+                    'y'       => 1,
+                    'w'       => 12,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array(
+                        'raw_html' => '1',
+                        'body'     => '<p>Halo</p><script>alert(1)</script><img src=x onerror=alert(2)><iframe src="https://pa-luwuk.go.id/embed"></iframe>',
+                    ),
+                ),
+                array(
+                    'id'      => 'blk_evil_svc',
+                    'type'    => 'services',
+                    'title'   => 'Svc Test',
+                    'x'       => 1,
+                    'y'       => 2,
+                    'w'       => 12,
+                    'h'       => 1,
+                    'enabled' => true,
+                    'config'  => array(
+                        'items' => array(
+                            array('title' => 'Phish', 'url' => '//evil.example/phish'),
+                            array('title' => 'JS', 'url' => 'javascript:alert(1)'),
+                            array('title' => 'Internal', 'url' => '/panggilan-ghaib/'),
+                            array('title' => 'EAC', 'url' => 'https://eac.mahkamahagung.go.id/'),
+                        ),
+                    ),
+                ),
+            ), false, false);
+            $this->assertSame('', (string) ($evilBlocks[0]['config']['raw_html'] ?? ''));
+            $this->assertStringNotContainsString('<script', (string) ($evilBlocks[0]['config']['body'] ?? ''));
+            $this->assertStringNotContainsString('onerror=', (string) ($evilBlocks[0]['config']['body'] ?? ''));
+            $this->assertStringContainsString('[pa_iframe ', (string) ($evilBlocks[0]['config']['body'] ?? ''));
+            $svcItems = $evilBlocks[1]['config']['items'];
+            $this->assertSame('', $svcItems[0]['url']);
+            $this->assertSame('', $svcItems[1]['url']);
+            $this->assertSame('/panggilan-ghaib/', $svcItems[2]['url']);
+            $this->assertSame('https://eac.mahkamahagung.go.id/', $svcItems[3]['url']);
+
+            // 3. Menu snapshot restore preserves relative/anchor/https URLs and neutralizes javascript:
+            $prevPosts     = $GLOBALS['pa_test_posts'] ?? array();
+            $prevMeta      = $GLOBALS['pa_test_post_meta'] ?? array();
+            $prevNextId    = $GLOBALS['pa_test_next_id'] ?? 1000;
+            $prevMenuItems = $GLOBALS['pa_test_menu_items'] ?? array();
+            $prevMods      = $GLOBALS['pa_test_theme_mods'] ?? array();
+            try {
+                $GLOBALS['pa_test_posts']      = array();
+                $GLOBALS['pa_test_post_meta']  = array();
+                $GLOBALS['pa_test_next_id']    = 500;
+                $GLOBALS['pa_test_menu_items'] = array(99 => array());
+                $snapMenu = array(
+                    'menu_id'   => 99,
+                    'menu_name' => 'Menu Uji',
+                    'items'     => array(
+                        array('title' => 'Ghaib', 'type' => 'custom', 'object' => 'custom', 'object_id' => 0, 'url' => '/panggilan-ghaib/', 'parent_idx' => -1, 'menu_order' => 1, 'item_meta' => array('mm_icon' => 'scale')),
+                        array('title' => 'Anchor', 'type' => 'custom', 'object' => 'custom', 'object_id' => 0, 'url' => '#top-layanan-hukum', 'parent_idx' => 0, 'menu_order' => 2, 'item_meta' => array('mm_mode' => 'invalid_mode', 'mm_icon' => 'not_in_pack')),
+                        array('title' => 'Evil', 'type' => 'custom', 'object' => 'custom', 'object_id' => 0, 'url' => 'javascript:alert(1)', 'parent_idx' => 1, 'menu_order' => 3, 'item_meta' => array()),
+                    ),
+                );
+                $rMenu = pa_sinova_mm_restore_snapshot(99, $snapMenu);
+                $this->assertTrue((bool) ($rMenu['ok'] ?? false));
+                $this->assertSame(3, (int) ($rMenu['restored'] ?? 0));
+                $restoredItems = $GLOBALS['pa_test_menu_items'][99] ?? array();
+                $restoredUrls  = array_map(static fn ($it) => (string) ($it->url ?? ''), $restoredItems);
+                $this->assertTrue(in_array('/panggilan-ghaib/', $restoredUrls, true));
+                $this->assertTrue(in_array('#top-layanan-hukum', $restoredUrls, true));
+                $this->assertTrue(in_array('#', $restoredUrls, true));
+                $this->assertFalse(in_array('javascript:alert(1)', $restoredUrls, true));
+                $this->assertSame(0, (int) ($restoredItems[0]->menu_item_parent ?? -1));
+                $this->assertSame((int) ($restoredItems[0]->ID ?? -1), (int) ($restoredItems[1]->menu_item_parent ?? -2));
+                $this->assertSame((int) ($restoredItems[1]->ID ?? -1), (int) ($restoredItems[2]->menu_item_parent ?? -2));
+                $this->assertSame('scale', (string) ($GLOBALS['pa_test_post_meta'][$restoredItems[0]->ID]['_pa_mm_icon'] ?? ''));
+                $this->assertSame('', (string) ($GLOBALS['pa_test_post_meta'][$restoredItems[1]->ID]['_pa_mm_mode'] ?? ''));
+                $this->assertSame('', (string) ($GLOBALS['pa_test_post_meta'][$restoredItems[1]->ID]['_pa_mm_icon'] ?? ''));
+            } finally {
+                $GLOBALS['pa_test_posts']      = $prevPosts;
+                $GLOBALS['pa_test_post_meta']  = $prevMeta;
+                $GLOBALS['pa_test_next_id']    = $prevNextId;
+                $GLOBALS['pa_test_menu_items'] = $prevMenuItems;
+                $GLOBALS['pa_test_theme_mods'] = $prevMods;
+            }
+
+            // 4. Shortcode ownerMap includes pa_kalender_kegiatan & pa-ui-performance-a11y.php has zero transition: all
+            $cfgSrc = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/00-pa-sinova-config.php');
+            $uiSrc  = (string) file_get_contents(PA_SINOVA_ROOT . '/wordpress-mu-plugins/pa-ui-performance-a11y.php');
+            $this->assertStringContainsString("'pa_kalender_kegiatan'         => 'pa-official-feeds-and-data.php'", $cfgSrc);
+            $this->assertSame(0, (int) preg_match('/transition:\s*all\b/i', $uiSrc));
+        } finally {
+            $GLOBALS['pa_test_options']         = $prevOpts;
+            $GLOBALS['pa_sinova_settings_memo'] = $prevMemo;
+        }
+    }
 }

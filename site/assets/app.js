@@ -168,22 +168,34 @@
         z2Title: 'Coverflow Pimpinan + YouTube',
         badge: 'Style: Canopus →'
       },
-      sirius: {
-        url: 'pa-contoh.go.id · Opsi D Sirius',
+      deneb: {
+        url: 'pa-contoh.go.id · Opsi D Deneb',
         pill: 'Navbar Putih Rata Kiri (Dark Mode Hijau)',
-        kicker: 'Opsi D · Sirius · Default Baru v3.2',
+        kicker: 'Opsi D · Deneb · Putih Adaptif',
         title: 'Bar Menu Putih Rata Kiri, 8 Kartu Dwi-Warna & Feed Jadwal',
         sub: 'Otomatis hijau zamrud saat Dark Mode · Termasuk EAC & SIWAS + Statistik Perkara Modern',
         z1Title: '8 Kartu Clean Civic + Feed Jadwal',
         z1c1: 'Clean Civic (EAC & SIWAS)',
         z1c2: 'Feed Jadwal Beranimasi',
         z2Title: 'Keadaan Perkara & Explore',
-        badge: 'Default: Sirius ✓'
+        badge: 'Default: Deneb ✓'
+      },
+      elnath: {
+        url: 'pa-contoh.go.id · Opsi E Elnath',
+        pill: 'Header Satu Baris + Mega-Menu Zamrud',
+        kicker: 'Opsi E · Elnath · Satu Baris Eksekutif',
+        title: 'Identitas Kiri & Rel Navigasi Satu Baris + Kalender Kegiatan',
+        sub: '8 Kartu Clean Civic · Feed Jadwal · Mega-Menu Zamrud Lebar Penuh',
+        z1Title: '8 Kartu Clean Civic + Kalender Satker',
+        z1c1: 'Header Satu Baris',
+        z1c2: 'Kalender & Live SIPP',
+        z2Title: 'Mega-Menu & Statistik',
+        badge: 'Baru v3.3.5: Elnath ✓'
       },
       custom: {
-        url: 'pa-contoh.go.id · Opsi E Custom Satker',
+        url: 'pa-contoh.go.id · Opsi F Custom Satker',
         pill: 'Warna & Susunan Bebas Diubah',
-        kicker: 'Opsi E · Custom Satker · Tahan Update',
+        kicker: 'Opsi F · Custom Satker · Tahan Update',
         title: 'Tata Letak & Palet Warna Pilihan Satuan Kerja',
         sub: 'Tersimpan permanen sebagai snapshot JSON — tidak pernah tertimpa saat plugin diperbarui',
         z1Title: 'Blok Grid 12-Kolom Pilihan Admin',
@@ -195,7 +207,9 @@
     };
 
     function applyPreset(key) {
-      var m = PRESET_META[key] || PRESET_META.sirius;
+      if (key === 'sirius') key = 'deneb';
+      if (key === 'vega') key = 'elnath';
+      var m = PRESET_META[key] || PRESET_META.deneb;
       viewport.setAttribute('data-preset', key);
       presetBtns.forEach(function (b) {
         b.setAttribute('aria-pressed', b.getAttribute('data-preset-pick') === key ? 'true' : 'false');
@@ -215,7 +229,7 @@
 
     presetBtns.forEach(function (btn) {
       btn.addEventListener('click', function () {
-        applyPreset(btn.getAttribute('data-preset-pick') || 'sirius');
+        applyPreset(btn.getAttribute('data-preset-pick') || 'deneb');
       });
     });
 
@@ -231,7 +245,7 @@
       });
     });
 
-    // Sirius schedule feed interactive ticker & Pause toggle
+    // Deneb & Elnath schedule feed interactive ticker & Pause toggle
     var feedBtn = document.getElementById('m-feed-pause-btn');
     var feedRows = document.getElementById('m-feed-rows');
     var FEED_SETS = [
@@ -278,14 +292,15 @@
       var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (!prefersReduced) {
         window.setInterval(function () {
-          if (feedPaused || viewport.getAttribute('data-preset') !== 'sirius') return;
+          var curP = viewport.getAttribute('data-preset');
+          if (feedPaused || (curP !== 'deneb' && curP !== 'elnath')) return;
           feedTickIdx = (feedTickIdx + 1) % FEED_SETS.length;
           renderFeedRows(FEED_SETS[feedTickIdx]);
         }, 3800);
       }
     }
 
-    applyPreset(viewport.getAttribute('data-preset') || 'sirius');
+    applyPreset(viewport.getAttribute('data-preset') || 'deneb');
   }
 
   function initV32Showcase() {

@@ -247,6 +247,9 @@ add_action('update_option_pa_sinova_starter_settings', 'pa_home_page_cache_purge
 add_action('add_option_pa_sinova_home_blocks', 'pa_home_page_cache_purge_now');
 add_action('update_option_pa_sinova_home_blocks', 'pa_home_page_cache_purge_now');
 add_action('delete_option_pa_sinova_home_blocks', 'pa_home_page_cache_purge_now');
+add_action('add_option_pa_sinova_module_overrides_v1', 'pa_home_page_cache_purge_now');
+add_action('update_option_pa_sinova_module_overrides_v1', 'pa_home_page_cache_purge_now');
+add_action('delete_option_pa_sinova_module_overrides_v1', 'pa_home_page_cache_purge_now');
 add_action('update_option_page_on_front', 'pa_home_page_cache_purge_now');
 add_action('update_option_show_on_front', 'pa_home_page_cache_purge_now');
 add_action('wp_update_nav_menu', 'pa_home_page_cache_mark_stale');

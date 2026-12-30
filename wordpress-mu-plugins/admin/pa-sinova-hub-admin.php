@@ -364,7 +364,7 @@ function pa_sinova_render_admin_page(): void {
                 $heroPattern = 'islamic';
             }
             $navbarStyle = sanitize_key((string) ($_POST['navbar_style'] ?? ($cur['navbar_style'] ?? 'classic')));
-            if (!in_array($navbarStyle, array('classic', 'ma_centered', 'clean_flat'), true)) {
+            if (!in_array($navbarStyle, array('classic', 'ma_centered', 'clean_flat', 'inline_bar'), true)) {
                 $navbarStyle = 'classic';
             }
             $headerTopStyle = sanitize_key((string) ($_POST['header_top_style'] ?? ($cur['header_top_style'] ?? 'emerald')));
@@ -775,6 +775,26 @@ function pa_sinova_render_admin_page(): void {
                 $curFLbl   = pa_sinova_footer_labels($cur);
                 $new['footer_labels'] = array_replace($curFLbl, array_map('sanitize_text_field', array_intersect_key($fLabelsIn, $curFLbl)));
             }
+            $curActivePreset = function_exists('pa_sinova_normalize_theme_preset_key')
+                ? pa_sinova_normalize_theme_preset_key((string) ($cur['active_theme_preset'] ?? 'custom'))
+                : sanitize_key((string) ($cur['active_theme_preset'] ?? 'custom'));
+            if ($curActivePreset !== 'custom' && function_exists('pa_sinova_theme_presets_catalog')) {
+                $presetCatalogNow = pa_sinova_theme_presets_catalog();
+                $presetVis        = (array) ($presetCatalogNow[$curActivePreset]['visual'] ?? array());
+                $visDiverged      = false;
+                foreach ($presetVis as $vk => $vv) {
+                    if ((string) ($new[$vk] ?? '') !== (string) $vv) {
+                        $visDiverged = true;
+                        break;
+                    }
+                }
+                if ($visDiverged) {
+                    if (function_exists('pa_sinova_record_theme_backup')) {
+                        pa_sinova_record_theme_backup('Sebelum ubah gaya di Pengaturan Satker');
+                    }
+                    $new['active_theme_preset'] = 'custom';
+                }
+            }
             update_option('pa_sinova_starter_settings', $new, false);
             if (isset($_POST['preserve_existing_design'])) {
                 update_option('pa_sinova_adoption_autochecked', 'manual', false);
@@ -1095,9 +1115,6 @@ function pa_sinova_render_admin_page(): void {
                         'responsivevoice_api_key' => $rvKey,
                     ));
                     update_option('pa_sinova_starter_settings', $new, false);
-            if (isset($_POST['preserve_existing_design'])) {
-                update_option('pa_sinova_adoption_autochecked', 'manual', false);
-            }
                     $GLOBALS['pa_sinova_settings_memo'] = null;
                     pa_sinova_purge_html_cache_files();
                     $notice = 'Pengaturan Lanjutan IT (Mode CSP, Kunci HMAC API, Cloudflare Turnstile & URL Login Kustom) berhasil disimpan.'
@@ -1284,9 +1301,12 @@ function pa_sinova_render_admin_page(): void {
                 }
             }
             if ($rawImp === '' && isset($_POST['theme_profile_json'])) {
-                $rawImp = wp_unslash((string) $_POST['theme_profile_json']);
+                $rawPostJson = wp_unslash((string) $_POST['theme_profile_json']);
+                if (strlen($rawPostJson) <= 262144) {
+                    $rawImp = $rawPostJson;
+                }
             }
-            $impData = json_decode(trim($rawImp), true);
+            $impData = json_decode(trim($rawImp), true, 32);
             if (!is_array($impData) || empty($impData['blocks']) || !is_array($impData['blocks'])) {
                 $notice = 'Gagal: Format JSON Profil Kustom tidak valid atau tidak memuat blok beranda.';
             } else {
@@ -1304,11 +1324,12 @@ function pa_sinova_render_admin_page(): void {
                 }
                 $cleanSnap = array(
                     'schema_version' => 1,
+                    'auto_backup'    => false,
                     'label'          => sanitize_text_field((string) ($impData['label'] ?? 'Profil Kustom Impor')) ?: 'Profil Kustom Impor',
                     'saved_at'       => function_exists('pa_sinova_format_now_local') ? pa_sinova_format_now_local('d/m/Y H:i') : (wp_date('d/m/Y H:i') . ' WIB'),
                     'saved_ver'      => defined('PA_SINOVA_STARTER_VERSION') ? PA_SINOVA_STARTER_VERSION : '3.1',
                     'visual'         => $cleanVis,
-                    'blocks'         => pa_sinova_sanitize_home_blocks($impData['blocks']),
+                    'blocks'         => pa_sinova_sanitize_home_blocks($impData['blocks'], false, false),
                 );
                 update_option('pa_sinova_custom_theme_snapshot', $cleanSnap, false);
                 $resImp = !empty($_POST['apply_after_import']) && function_exists('pa_sinova_apply_theme_preset')
@@ -1335,7 +1356,7 @@ function pa_sinova_render_admin_page(): void {
             $validPat = function_exists('pa_sinova_hero_pattern_catalog') ? array_keys(pa_sinova_hero_pattern_catalog()) : array('none', 'islamic');
             $validSvc = function_exists('pa_sinova_services_style_catalog') ? array_keys(pa_sinova_services_style_catalog()) : array('cards');
             $patchQ = array(
-                'navbar_style'        => in_array($navIn, array('classic', 'ma_centered', 'clean_flat'), true) ? $navIn : 'classic',
+                'navbar_style'        => in_array($navIn, array('classic', 'ma_centered', 'clean_flat', 'inline_bar'), true) ? $navIn : 'classic',
                 'header_top_style'    => in_array($hdrTopIn, array('emerald', 'white_auto_dark'), true) ? $hdrTopIn : 'emerald',
                 'accent_palette'      => in_array($palIn, array('gold', 'badilag_orange', 'emerald_silver'), true) ? $palIn : 'gold',
                 'hero_layout'         => $heroIn,
@@ -1394,6 +1415,15 @@ function pa_sinova_render_admin_page(): void {
                     ? pa_sinova_merge_satker_content_into_preset_blocks($presets[$presetKey]['blocks'], $prevBlocks, $presetKey)
                     : pa_sinova_sanitize_home_blocks($presets[$presetKey]['blocks'], true);
                 update_option('pa_sinova_home_blocks', $nextBlocks, false);
+                if ((string) (pa_sinova_get_settings()['active_theme_preset'] ?? 'custom') !== 'custom') {
+                    $rawSPreset = get_option('pa_sinova_starter_settings', array());
+                    if (!is_array($rawSPreset)) {
+                        $rawSPreset = array();
+                    }
+                    $rawSPreset['active_theme_preset'] = 'custom';
+                    update_option('pa_sinova_starter_settings', $rawSPreset, false);
+                    $GLOBALS['pa_sinova_settings_memo'] = null;
+                }
                 pa_sinova_purge_html_cache_files();
                 $notice = sprintf(
                     'Preset "%s" diterapkan (%d blok; slide Hero, embed SIPP & blok kustom satker dipertahankan). Susunan lama dicadangkan otomatis dan dapat dipulihkan 1-klik.',
@@ -2826,6 +2856,55 @@ function pa_sinova_render_admin_page(): void {
                     $notice = 'Gagal: Tidak ada dokumen valid yang dapat dihapus.';
                 }
             }
+        } elseif ($action === 'save_module_banner' && in_array('upload', $allowedTabs, true)) {
+            $activeTab    = 'upload';
+            $bannerSlug   = sanitize_key((string) ($_POST['mod_banner_slug'] ?? ''));
+            $allowedSlugs = pa_sinova_user_allowed_module_slugs();
+            if ($bannerSlug === '') {
+                $notice = 'Gagal: Slug modul tidak valid.';
+            } elseif (!empty($allowedSlugs) && !in_array($bannerSlug, $allowedSlugs, true)) {
+                $notice = 'Gagal: Peran akun Anda tidak berwenang mengubah judul modul "' . esc_html($bannerSlug) . '".';
+            } elseif (!function_exists('pa_sinova_save_module_override')) {
+                $notice = 'Gagal: Fungsi penyimpanan kustomisasi banner modul belum tersedia.';
+            } else {
+                $_GET['view']      = 'slots';
+                $_GET['slot_slug'] = $bannerSlug;
+                $resBanner         = pa_sinova_save_module_override($bannerSlug, array(
+                    'title'    => wp_unslash((string) ($_POST['mod_banner_title'] ?? '')),
+                    'subtitle' => wp_unslash((string) ($_POST['mod_banner_subtitle'] ?? '')),
+                    'kicker'   => wp_unslash((string) ($_POST['mod_banner_kicker'] ?? '')),
+                    'sync_nav' => !empty($_POST['mod_banner_sync_nav']),
+                ));
+                if (!empty($resBanner['ok'])) {
+                    $notice = sprintf(
+                        'Judul & subjudul banner modul "%s" tersimpan aman di database (tidak akan tertimpa saat update)%s.',
+                        $bannerSlug,
+                        !empty($resBanner['synced']) ? ' dan judul Laman/Menu turut diselaraskan' : ''
+                    );
+                } else {
+                    $notice = 'Gagal: ' . (string) ($resBanner['error'] ?? 'Gagal menyimpan kustomisasi banner.');
+                }
+            }
+        } elseif ($action === 'reset_module_banner' && in_array('upload', $allowedTabs, true)) {
+            $activeTab    = 'upload';
+            $bannerSlug   = sanitize_key((string) ($_POST['mod_banner_slug'] ?? ''));
+            $allowedSlugs = pa_sinova_user_allowed_module_slugs();
+            if ($bannerSlug === '') {
+                $notice = 'Gagal: Slug modul tidak valid.';
+            } elseif (!empty($allowedSlugs) && !in_array($bannerSlug, $allowedSlugs, true)) {
+                $notice = 'Gagal: Peran akun Anda tidak berwenang mereset modul "' . esc_html($bannerSlug) . '".';
+            } elseif (!function_exists('pa_sinova_reset_module_override')) {
+                $notice = 'Gagal: Fungsi reset banner modul belum tersedia.';
+            } else {
+                $_GET['view']      = 'slots';
+                $_GET['slot_slug'] = $bannerSlug;
+                $resReset          = pa_sinova_reset_module_override($bannerSlug, !empty($_POST['mod_banner_sync_nav']));
+                if (!empty($resReset['ok'])) {
+                    $notice = sprintf('Banner modul "%s" dikembalikan ke judul baku katalog (%s).', $bannerSlug, (string) ($resReset['title'] ?? $bannerSlug));
+                } else {
+                    $notice = 'Gagal: ' . (string) ($resReset['error'] ?? 'Gagal mereset banner.');
+                }
+            }
         } elseif ($action === 'save_login_hide' && $requireAdmin()) {
             $activeTab = 'security';
             $rawSlug   = wp_unslash((string) ($_POST['custom_login_slug'] ?? ''));
@@ -2848,7 +2927,7 @@ function pa_sinova_render_admin_page(): void {
                     $notice = 'Penyembunyian URL login dinonaktifkan; WordPress kembali memakai /wp-login.php standar.';
                 }
             }
-        } elseif (in_array($action, array('mm_save_all', 'mm_add_item', 'mm_delete_item', 'mm_backup_now', 'mm_reset_default', 'mm_restore_backup', 'mm_switch_primary', 'ifr_create_menu_page', 'ifr_save_mappings', 'ifr_convert_custom', 'ifr_test_url'), true) && $requireAdmin()) {
+        } elseif (in_array($action, array('mm_save_all', 'mm_add_item', 'mm_delete_item', 'mm_backup_now', 'mm_reset_default', 'mm_restore_backup', 'mm_switch_primary', 'mm_toggle_submenu_icons', 'ifr_create_menu_page', 'ifr_save_mappings', 'ifr_convert_custom', 'ifr_test_url'), true) && $requireAdmin()) {
             $activeTab = (strpos($action, 'ifr_') === 0) ? 'iframes' : 'menus';
             if (function_exists('pa_sinova_mm_handle_action')) {
                 $mmMsg = pa_sinova_mm_handle_action($action);
@@ -3398,11 +3477,13 @@ function pa_sinova_render_admin_page(): void {
         .pa-doc-field select,.pa-doc-field input[type="text"],.pa-doc-field input[type="number"],.pa-doc-field input[type="url"]{width:100% !important;max-width:100% !important;min-height:38px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font-size:13px;box-sizing:border-box;margin:0}
         .pa-doc-field select:focus,.pa-doc-field input:focus{border-color:#056e4f;box-shadow:0 0 0 2px rgba(5,110,79,.14);outline:none}
         .pa-doc-sub-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
-        .pa-doc-sub-chip{padding:3px 9px;border-radius:999px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;font-size:11px;font-weight:700;cursor:pointer;transition:all .12s}
+        .pa-doc-sub-chip{padding:3px 9px;border-radius:999px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;font-size:11px;font-weight:700;cursor:pointer;transition:background-color 140ms cubic-bezier(.23,1,.32,1),border-color 140ms cubic-bezier(.23,1,.32,1),color 140ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+        .pa-doc-sub-chip:active{transform:scale(.97)}
         .pa-doc-sub-chip:hover,.pa-doc-sub-chip.is-active{background:#ecfdf5;border-color:#056e4f;color:#043927}
         .pa-doc-src-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px}
         .pa-doc-src-tabs{display:inline-flex;gap:4px;padding:4px;background:#e2e8f0;border-radius:9px;margin-bottom:10px}
-        .pa-doc-src-tab{border:0;background:transparent;color:#475569;padding:6px 13px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;transition:all .14s}
+        .pa-doc-src-tab{border:0;background:transparent;color:#475569;padding:6px 13px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;transition:background-color 140ms cubic-bezier(.23,1,.32,1),color 140ms ease,box-shadow 140ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+        .pa-doc-src-tab:active{transform:scale(.97)}
         .pa-doc-src-tab.is-active{background:#fff;color:#043927;box-shadow:0 2px 6px rgba(2,44,34,.1)}
         .pa-doc-dropzone{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:16px 14px;border:2px dashed #94a3b8;border-radius:10px;background:#fff;text-align:center;cursor:pointer;transition:border-color .15s,background-color .15s}
         .pa-doc-dropzone:hover,.pa-doc-dropzone.is-dragover{border-color:#056e4f;background:#f0fdf4}
@@ -3413,7 +3494,8 @@ function pa_sinova_render_admin_page(): void {
         .pa-doc-file-pill.is-err{background:#fef2f2;border-color:#fca5a5;color:#b91c1c}
         .pa-doc-list-card{background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:16px 18px}
         .pa-doc-cat-pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
-        .pa-doc-cat-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155 !important;font-size:12px;font-weight:700;text-decoration:none !important;transition:all .14s}
+        .pa-doc-cat-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155 !important;font-size:12px;font-weight:700;text-decoration:none !important;transition:background-color 140ms cubic-bezier(.23,1,.32,1),border-color 140ms cubic-bezier(.23,1,.32,1),color 140ms ease,box-shadow 140ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+        .pa-doc-cat-pill:active{transform:scale(.97)}
         .pa-doc-cat-pill:hover{border-color:#056e4f;background:#f0fdf4;color:#043927 !important}
         .pa-doc-cat-pill.is-active{background:#043927;border-color:#043927;color:#fff !important}
         .pa-doc-cat-pill .pa-doc-cnt{padding:1px 6px;border-radius:999px;background:rgba(15,23,42,.08);font-size:10.5px;font-weight:800}
@@ -3439,13 +3521,15 @@ function pa_sinova_render_admin_page(): void {
         .pa-doc-acts{display:flex;gap:6px;align-items:center;flex-wrap:nowrap;white-space:nowrap}
         .pa-doc-viewbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#fff;border:1px solid #cbd5e1;border-radius:11px;padding:10px 14px}
         .pa-doc-viewpills{display:inline-flex;flex-wrap:wrap;gap:6px}
-        .pa-doc-viewbtn{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:9px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155 !important;font-size:12.5px;font-weight:700;text-decoration:none !important;transition:all .14s}
+        .pa-doc-viewbtn{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:9px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155 !important;font-size:12.5px;font-weight:700;text-decoration:none !important;transition:background-color 140ms cubic-bezier(.23,1,.32,1),border-color 140ms cubic-bezier(.23,1,.32,1),color 140ms ease,box-shadow 140ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+        .pa-doc-viewbtn:active{transform:scale(.97)}
         .pa-doc-viewbtn:hover{border-color:#056e4f;background:#f0fdf4;color:#043927 !important}
         .pa-doc-viewbtn.is-active{background:#043927;border-color:#043927;color:#fff !important}
         .pa-slot-toolbar{display:grid;grid-template-columns:1.35fr auto auto;gap:10px;align-items:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:11px 13px;margin-bottom:14px}
         @media(max-width:960px){.pa-slot-toolbar{grid-template-columns:1fr}}
         .pa-slot-years{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-        .pa-slot-yr-pill{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155 !important;font-size:12px;font-weight:800;text-decoration:none !important;transition:all .12s}
+        .pa-slot-yr-pill{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155 !important;font-size:12px;font-weight:800;text-decoration:none !important;transition:background-color 140ms cubic-bezier(.23,1,.32,1),border-color 140ms cubic-bezier(.23,1,.32,1),color 140ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+        .pa-slot-yr-pill:active{transform:scale(.97)}
         .pa-slot-yr-pill:hover{border-color:#056e4f;color:#043927 !important}
         .pa-slot-yr-pill.is-active{background:#C9A227;border-color:#b48a12;color:#022c22 !important}
         .pa-slot-group{border:1px solid #e2e8f0;border-radius:11px;padding:13px 15px;background:#fcfdfd;margin-bottom:12px}
@@ -3506,16 +3590,22 @@ function pa_sinova_render_admin_page(): void {
         .pa-twf-cell{border-radius:2px;background:#d1fae5;border:1px solid #86efac}
         .pa-twf.is-baham .pa-twf-cell:first-child{background:#056e4f;border-color:#034c37}
         .pa-twf.is-canopus .pa-twf-cell{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.25)}
-        .pa-twf.is-sirius .pa-twf-nav{background:#fff;border:1px solid #d8e2dd;position:relative;display:flex;align-items:center;gap:3px;padding:0 4px}
-        .pa-twf.is-sirius .pa-twf-nav::before{content:"";width:28px;height:3px;border-radius:2px;background:linear-gradient(90deg,#056e4f 0 9px,#94a3b8 11px 19px,#cbd5e1 21px 28px)}
-        .pa-twf.is-sirius .pa-twf-hero{background:linear-gradient(90deg,#043927,#056e4f)}
-        .pa-twf.is-sirius .pa-twf-cell{background:#f0fdf4;border-color:#a7f3d0}
+        .pa-twf.is-deneb .pa-twf-nav{background:#fff;border:1px solid #d8e2dd;position:relative;display:flex;align-items:center;gap:3px;padding:0 4px}
+        .pa-twf.is-deneb .pa-twf-nav::before{content:"";width:28px;height:3px;border-radius:2px;background:linear-gradient(90deg,#056e4f 0 9px,#94a3b8 11px 19px,#cbd5e1 21px 28px)}
+        .pa-twf.is-deneb .pa-twf-hero{background:linear-gradient(90deg,#043927,#056e4f)}
+        .pa-twf.is-deneb .pa-twf-cell{background:#f0fdf4;border-color:#a7f3d0}
+        .pa-twf.is-elnath .pa-twf-nav{background:#fff;border:1px solid #cbd5e1;border-bottom:2px solid #ff9900;display:flex;align-items:center;justify-content:space-between;padding:0 4px}
+        .pa-twf.is-elnath .pa-twf-nav::before{content:"";width:18px;height:4px;border-radius:1px;background:#056e4f}
+        .pa-twf.is-elnath .pa-twf-nav::after{content:"";width:32px;height:3px;border-radius:2px;background:linear-gradient(90deg,#64748b 0 9px,#94a3b8 11px 20px,#ff9900 22px 32px)}
+        .pa-twf.is-elnath .pa-twf-hero{background:linear-gradient(90deg,#043927,#056e4f)}
+        .pa-twf.is-elnath .pa-twf-cell{background:#f0fdf4;border-color:#a7f3d0}
         .pa-twf.is-custom .pa-twf-hero{background:linear-gradient(90deg,#334155,#475569)}
         .pa-quick-flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;background:#f8fbf9;border:1px solid #d5e6dc;border-radius:10px;padding:12px 14px;margin-bottom:14px}
         .pa-qf-item label{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:#043927;margin-bottom:4px}
         .pa-qf-item select{width:100%;font-size:12px}
         .pa-set-tabs{display:flex;flex-wrap:wrap;gap:6px;background:#e2ebe6;padding:5px;border-radius:10px;margin-bottom:14px}
-        .pa-set-tab{border:0;background:transparent;color:#123d30;font-weight:700;font-size:12.5px;padding:8px 14px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .14s}
+        .pa-set-tab{border:0;background:transparent;color:#123d30;font-weight:700;font-size:12.5px;padding:8px 14px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background-color 140ms cubic-bezier(.23,1,.32,1),color 140ms ease,box-shadow 140ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+        .pa-set-tab:active{transform:scale(.97)}
         .pa-set-tab.is-active{background:#fff;color:#043927;box-shadow:0 2px 6px rgba(2,44,34,.1)}
         .pa-set-acc{background:#fff;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:12px;overflow:hidden}
         .pa-set-acc>summary{cursor:pointer;list-style:none;padding:12px 16px;font-weight:800;font-size:13.5px;color:#043927;background:#f8fbf9;border-bottom:1px solid transparent;display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -3542,11 +3632,13 @@ function pa_sinova_render_admin_page(): void {
         .pa-doc-step{display:flex;align-items:center;gap:8px;padding:8px 11px;border-radius:8px;background:#f8fbf9;border:1px solid #d5e6dc;font-size:12px;font-weight:700;color:#043927}
         .pa-doc-step-num{width:22px;height:22px;border-radius:999px;background:#056e4f;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0}
         .pa-doc-mod-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px}
-        .pa-doc-mod-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#1e293b !important;font-size:11.5px;font-weight:700;text-decoration:none !important;transition:all .12s}
+        .pa-doc-mod-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#1e293b !important;font-size:11.5px;font-weight:700;text-decoration:none !important;transition:background-color 140ms cubic-bezier(.23,1,.32,1),border-color 140ms cubic-bezier(.23,1,.32,1),color 140ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+        .pa-doc-mod-chip:active{transform:scale(.97)}
         .pa-doc-mod-chip:hover{border-color:#056e4f;background:#ecfdf5;color:#043927 !important}
         .pa-doc-mod-chip.is-active{background:#056e4f;border-color:#056e4f;color:#fff !important}
         .pa-doc-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
-        .pa-doc-chip{padding:3px 9px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:11px;font-weight:700;cursor:pointer;transition:all .12s}
+        .pa-doc-chip{padding:3px 9px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:11px;font-weight:700;cursor:pointer;transition:background-color 140ms cubic-bezier(.23,1,.32,1),border-color 140ms cubic-bezier(.23,1,.32,1),color 140ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+        .pa-doc-chip:active{transform:scale(.97)}
         .pa-doc-chip:hover{border-color:#056e4f;color:#043927}
         .pa-doc-chip.is-active{background:#056e4f;border-color:#056e4f;color:#fff}
         .pa-doc-autofill-pill{margin-top:6px;padding:6px 10px;border-radius:7px;background:#ecfdf5;border:1px solid #86efac;color:#065f46;font-size:11.5px;font-weight:700}
@@ -5613,6 +5705,68 @@ function pa_sinova_render_admin_page(): void {
                         </h2>
                         <a href="<?php echo esc_url(function_exists('pa_sinova_resolve_page_url') ? pa_sinova_resolve_page_url($slotSlug) : home_url('/' . $slotSlug . '/')); ?>" target="_blank" rel="noopener noreferrer" class="button button-small">Lihat Halaman Publik ↗</a>
                     </div>
+
+                    <?php
+                    $mbHasOv      = !empty($slotModCfg['has_override']);
+                    $mbTitleVal   = (string) ($slotModCfg['title'] ?? strtoupper($slotSlug));
+                    $mbSubVal     = (string) ($slotModCfg['subtitle'] ?? '');
+                    $mbKickerVal  = (string) ($slotModCfg['kicker'] ?? (defined('PA_SINOVA_DEFAULT_HERO_KICKER') ? PA_SINOVA_DEFAULT_HERO_KICKER : 'Keterbukaan Informasi Publik · Arsip Dokumen Resmi'));
+                    $mbDefTitle   = (string) ($slotModCfg['default_title'] ?? $mbTitleVal);
+                    $mbSlotUrl    = add_query_arg(array(
+                        'page'      => 'pa-sinova-starter',
+                        'tab'       => 'upload',
+                        'view'      => 'slots',
+                        'slot_slug' => $slotSlug,
+                        'slot_year' => $slotYear,
+                    ), admin_url('admin.php'));
+                    ?>
+                    <details style="margin:0 0 12px;border:1px solid #d5e6dc;border-radius:10px;background:#f8fcfa;padding:9px 13px;">
+                        <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:#043927;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;list-style:none;">
+                            <span>✎ Sesuaikan Judul &amp; Subjudul Banner Halaman (<?php echo esc_html($slotSlug); ?>)</span>
+                            <?php if ($mbHasOv) : ?>
+                                <span style="padding:2px 9px;border-radius:999px;background:#dcfce7;border:1px solid #86efac;color:#043927;font-size:11px;font-weight:800;">Kustom Aktif</span>
+                            <?php else : ?>
+                                <span style="font-size:11px;font-weight:600;color:#64748b;">Aman Saat Update</span>
+                            <?php endif; ?>
+                        </summary>
+                        <div style="margin-top:11px;padding-top:11px;border-top:1px dashed #d5e6dc;">
+                            <form method="post" action="<?php echo esc_url($mbSlotUrl); ?>" style="display:grid;gap:10px;">
+                                <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                <input type="hidden" name="pa_sinova_action" value="save_module_banner">
+                                <input type="hidden" name="mod_banner_slug" value="<?php echo esc_attr($slotSlug); ?>">
+                                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;">
+                                    <div>
+                                        <label for="pa-mb-title" style="display:block;font-size:11.5px;font-weight:700;color:#043927;margin-bottom:4px;">Judul Utama Banner</label>
+                                        <input type="text" id="pa-mb-title" name="mod_banner_title" maxlength="180" value="<?php echo esc_attr($mbTitleVal); ?>" placeholder="<?php echo esc_attr($mbDefTitle); ?>" style="width:100%;box-sizing:border-box;">
+                                    </div>
+                                    <div>
+                                        <label for="pa-mb-kicker" style="display:block;font-size:11.5px;font-weight:700;color:#043927;margin-bottom:4px;">Label Kicker Atas</label>
+                                        <input type="text" id="pa-mb-kicker" name="mod_banner_kicker" maxlength="110" value="<?php echo esc_attr($mbKickerVal); ?>" style="width:100%;box-sizing:border-box;">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label for="pa-mb-subtitle" style="display:block;font-size:11.5px;font-weight:700;color:#043927;margin-bottom:4px;">Subjudul Banner</label>
+                                    <input type="text" id="pa-mb-subtitle" name="mod_banner_subtitle" maxlength="280" value="<?php echo esc_attr($mbSubVal); ?>" style="width:100%;box-sizing:border-box;">
+                                </div>
+                                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#334155;cursor:pointer;">
+                                        <input type="checkbox" name="mod_banner_sync_nav" value="1" checked>
+                                        <span>Selaraskan juga judul Laman WordPress &amp; label Sub-Menu Navigasi (URL tetap <code>/<?php echo esc_html($slotSlug); ?>/</code>)</span>
+                                    </label>
+                                    <button type="submit" class="button button-primary">Simpan Judul Banner</button>
+                                </div>
+                            </form>
+                            <?php if ($mbHasOv) : ?>
+                                <form method="post" action="<?php echo esc_url($mbSlotUrl); ?>" style="margin-top:8px;display:flex;justify-content:flex-end;" onsubmit="return confirm('Kembalikan judul & subjudul banner modul ini ke teks baku katalog SK 2722/2026?');">
+                                    <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
+                                    <input type="hidden" name="pa_sinova_action" value="reset_module_banner">
+                                    <input type="hidden" name="mod_banner_slug" value="<?php echo esc_attr($slotSlug); ?>">
+                                    <input type="hidden" name="mod_banner_sync_nav" value="1">
+                                    <button type="submit" class="button button-small">↺ Kembalikan ke Judul Baku</button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                    </details>
 
                     <div class="pa-doc-cat-pills" aria-label="Pilih Bidang Modul">
                         <?php foreach ($docCatMap as $cKey => $cGrp) :
@@ -8770,7 +8924,9 @@ function pa_sinova_render_admin_page(): void {
 
             <?php
             $themeCatalog    = function_exists('pa_sinova_theme_presets_catalog') ? pa_sinova_theme_presets_catalog() : array();
-            $activeThemeKey  = sanitize_key((string) ($cfg['active_theme_preset'] ?? 'custom'));
+            $activeThemeKey  = function_exists('pa_sinova_normalize_theme_preset_key')
+                ? pa_sinova_normalize_theme_preset_key((string) ($cfg['active_theme_preset'] ?? 'custom'))
+                : sanitize_key((string) ($cfg['active_theme_preset'] ?? 'custom'));
             if (!isset($themeCatalog[$activeThemeKey])) {
                 $activeThemeKey = 'custom';
             }
@@ -8814,11 +8970,11 @@ function pa_sinova_render_admin_page(): void {
             $svcStyCat  = function_exists('pa_sinova_services_style_catalog') ? pa_sinova_services_style_catalog() : array();
             ?>
 
-            <section class="pa-preset-hub" aria-label="Pilihan 5 Paket Tampilan Beranda">
+            <section class="pa-preset-hub" aria-label="Pilihan 6 Paket Tampilan Beranda">
                 <div class="pa-preset-head">
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                         <strong style="font-size:14.5px;color:#043927;">Pilih Paket Tampilan Beranda</strong>
-                        <?php echo pa_sinova_info_tip('Satker bebas berganti tampilan lintas versi (Altair v1/v2, Baham v2.6, Canopus v3.1, Sirius v3.2, & Custom Satker). Slide Hero, URL SIPP, blok kustom, menu navigasi, berita, & arsip dokumen tetap aman dipertahankan, dan 5 riwayat terakhir dicadangkan otomatis.', 'Info Paket Tampilan'); ?>
+                        <?php echo pa_sinova_info_tip('Satker bebas berganti tampilan lintas versi (Altair, Baham, Canopus, Deneb, Elnath, & Custom Satker). Slide Hero, URL SIPP, blok kustom, menu navigasi, berita, & arsip dokumen tetap aman dipertahankan, dan 5 riwayat terakhir dicadangkan otomatis.', 'Info Paket Tampilan'); ?>
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                         <?php if ($hasHomeBak) : ?>
@@ -8834,7 +8990,7 @@ function pa_sinova_render_admin_page(): void {
                 </div>
 
                 <div class="pa-theme-grid">
-                    <?php foreach (array('altair', 'baham', 'canopus', 'sirius', 'custom') as $tKey) :
+                    <?php foreach (array('altair', 'baham', 'canopus', 'deneb', 'elnath', 'custom') as $tKey) :
                         if (empty($themeCatalog[$tKey])) {
                             continue;
                         }
@@ -8847,7 +9003,7 @@ function pa_sinova_render_admin_page(): void {
                         <div class="pa-theme-card<?php echo $isAct ? ' is-active' : ''; ?>" title="<?php echo esc_attr($tipTxt); ?>">
                             <div>
                                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
-                                    <span class="pa-preset-badge" style="<?php echo $isCustomModified ? 'background:#fef3c7;color:#92400e;' : ($isAct ? 'background:#056e4f;color:#fff;' : ($tKey === 'canopus' ? 'background:#fef3c7;color:#92400e;' : ($tKey === 'sirius' ? 'background:#d1fae5;color:#065f46;' : 'background:#e2e8f0;color:#334155;'))); ?>"><?php echo esc_html($badgeTx); ?></span>
+                                    <span class="pa-preset-badge" style="<?php echo $isCustomModified ? 'background:#fef3c7;color:#92400e;' : ($isAct ? 'background:#056e4f;color:#fff;' : ($tKey === 'canopus' ? 'background:#fef3c7;color:#92400e;' : ($tKey === 'deneb' ? 'background:#d1fae5;color:#065f46;' : ($tKey === 'elnath' ? 'background:#ffedd5;color:#9a3412;' : 'background:#e2e8f0;color:#334155;')))); ?>"><?php echo esc_html($badgeTx); ?></span>
                                     <?php echo pa_sinova_info_tip($tipTxt, 'Info ' . $pr['label']); ?>
                                 </div>
                                 <div class="pa-twf is-<?php echo esc_attr($tKey); ?>" aria-hidden="true">
@@ -8974,11 +9130,12 @@ function pa_sinova_render_admin_page(): void {
                     <?php wp_nonce_field('pa_sinova_starter_nonce'); ?>
                     <input type="hidden" name="pa_sinova_action" value="save_home_quick_styles">
                     <div class="pa-qf-item">
-                        <label for="pa-qf-navbar">1. Header <?php echo pa_sinova_info_tip('Pilih Klasik Zamrud 2 baris, Putih Bersih Rata Kiri (gaya Sirius), atau Logo Tengah ala Mahkamah Agung RI (Canopus).', 'Info Header'); ?></label>
+                        <label for="pa-qf-navbar">1. Header <?php echo pa_sinova_info_tip('Pilih Klasik Zamrud 2 baris, Putih Bersih Deneb, Logo Tengah Canopus, atau Satu Baris Terpadu Elnath.', 'Info Header'); ?></label>
                         <select id="pa-qf-navbar" name="navbar_style">
                             <option value="classic" <?php selected($curNavbar, 'classic'); ?>>Klasik 2 Baris</option>
-                            <option value="clean_flat" <?php selected($curNavbar, 'clean_flat'); ?>>Putih Bersih Rata Kiri (Sirius)</option>
+                            <option value="clean_flat" <?php selected($curNavbar, 'clean_flat'); ?>>Putih Bersih Rata Kiri (Deneb)</option>
                             <option value="ma_centered" <?php selected($curNavbar, 'ma_centered'); ?>>Logo Tengah (Khusus Gaya Canopus)</option>
+                            <option value="inline_bar" <?php selected($curNavbar, 'inline_bar'); ?>>Satu Baris Terpadu (Elnath)</option>
                         </select>
                     </div>
                     <div class="pa-qf-item">
@@ -10982,14 +11139,15 @@ function pa_sinova_render_admin_page(): void {
                             <summary><span>Header, Palet Warna &amp; Pintasan Layanan <?php echo pa_sinova_info_tip('Atur gaya navbar, warna institusional, serta gaya kartu layanan. Untuk memilih paket lengkap Altair / Baham / Canopus atau menggeser susunan blok Beranda 12 kolom, buka menu Tampilan Beranda di navigasi kiri.', 'Info Tampilan & Paket Beranda'); ?></span><span class="pa-acc-meta"><span class="pa-acc-chev" aria-hidden="true">▾</span></span></summary>
                             <div class="pa-set-acc-body">
                                 <table class="form-table">
-                                    <tr><th>Gaya Bilah Navigasi (Header) <?php echo pa_sinova_info_tip('Pilih gaya navbar klasik 2-baris zamrud-emas, Putih Bersih Rata Kiri (gaya Sirius tanpa kapsul 3D, otomatis gelap di Dark Mode), atau gaya Mahkamah Agung RI (logo tengah, menu terbagi kiri-kanan).', 'Info Gaya Navigasi'); ?></th><td>
+                                    <tr><th>Gaya Bilah Navigasi (Header) <?php echo pa_sinova_info_tip('Pilih gaya navbar klasik 2-baris zamrud-emas, Putih Bersih Rata Kiri (gaya Deneb tanpa kapsul 3D, otomatis gelap di Dark Mode), Logo Tengah Canopus (menu terbagi kiri-kanan), atau Satu Baris Terpadu (gaya Elnath).', 'Info Gaya Navigasi'); ?></th><td>
                                         <select name="navbar_style" class="regular-text">
                                             <option value="classic" <?php selected($cfg['navbar_style'] ?? 'classic', 'classic'); ?>>Klasik Zamrud-Emas 2 Baris (Bawaan PA SINOVA)</option>
-                                            <option value="clean_flat" <?php selected($cfg['navbar_style'] ?? 'classic', 'clean_flat'); ?>>Putih Bersih Rata Kiri — Gaya Sirius (Otomatis Gelap di Dark Mode)</option>
+                                            <option value="clean_flat" <?php selected($cfg['navbar_style'] ?? 'classic', 'clean_flat'); ?>>Putih Bersih Rata Kiri — Gaya Deneb (Otomatis Gelap di Dark Mode)</option>
                                             <option value="ma_centered" <?php selected($cfg['navbar_style'] ?? 'classic', 'ma_centered'); ?>>Logo Tengah — Khusus Gaya Canopus (Menu Kiri-Kanan)</option>
+                                            <option value="inline_bar" <?php selected($cfg['navbar_style'] ?? 'classic', 'inline_bar'); ?>>Satu Baris Terpadu — Identitas Kiri &amp; Rel Menu Kanan (Gaya Elnath)</option>
                                         </select>
                                     </td></tr>
-                                    <tr><th>Warna Header Utama <?php echo pa_sinova_info_tip('Putih Bersih cocok dipadukan dengan preset Sirius; ketika pengunjung mengaktifkan Dark Mode, header otomatis kembali ke hijau zamrud resmi yang nyaman di mata.', 'Info Warna Header'); ?></th><td>
+                                    <tr><th>Warna Header Utama <?php echo pa_sinova_info_tip('Putih Bersih cocok dipadukan dengan preset Deneb & Elnath; ketika pengunjung mengaktifkan Dark Mode, header otomatis kembali ke hijau zamrud resmi yang nyaman di mata.', 'Info Warna Header'); ?></th><td>
                                         <select name="header_top_style" class="regular-text">
                                             <option value="emerald" <?php selected($cfg['header_top_style'] ?? 'emerald', 'emerald'); ?>>Hijau Institusional Permanen (Bawaan)</option>
                                             <option value="white_auto_dark" <?php selected($cfg['header_top_style'] ?? 'emerald', 'white_auto_dark'); ?>>Putih Bersih (Otomatis Hijau Zamrud di Dark Mode)</option>
@@ -11045,7 +11203,7 @@ function pa_sinova_render_admin_page(): void {
                                     <tr><th>Gaya Jadwal Sidang Beranda <?php echo pa_sinova_info_tip('Kartu Klasik atau Clean Feed dengan lencana tanggal, pill jenis perkara, ruang sidang, serta gulir otomatis halus.', 'Info Jadwal Sidang'); ?></th><td>
                                         <select name="schedule_style" class="regular-text" aria-label="Gaya Jadwal Sidang Beranda">
                                             <option value="classic" <?php selected($cfg['schedule_style'] ?? 'classic', 'classic'); ?>>Kartu Grid Klasik</option>
-                                            <option value="clean_feed" <?php selected($cfg['schedule_style'] ?? 'classic', 'clean_feed'); ?>>Clean Feed Berjalan + Lencana Tanggal (Sirius)</option>
+                                            <option value="clean_feed" <?php selected($cfg['schedule_style'] ?? 'classic', 'clean_feed'); ?>>Clean Feed Berjalan + Lencana Tanggal (Deneb)</option>
                                         </select>
                                     </td></tr>
                                     <tr><th>Tampilan Folder Dokumen <?php echo pa_sinova_info_tip('Otomatis: folder explorer interaktif untuk DIPA, Zona Integritas, LKJIP, SAKIP, PBJ, & LHKPN sementara laporan berkas tunggal tetap rapi. Folder Explorer selalu bisa dibuka/tutup per tahun & dilengkapi pencarian cepat.', 'Info Tampilan Folder Dokumen'); ?></th><td>

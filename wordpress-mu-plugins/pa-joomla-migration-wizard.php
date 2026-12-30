@@ -83,7 +83,7 @@ if (!function_exists('pa_sinova_joomla_placeholder_rules')) {
             'visi-dan-misi'              => array('pattern' => '/\bvisi\s*(dan|&)?\s*misi\b/iu', 'multi' => false),
             'tugas-pokok-dan-fungsi'     => array('pattern' => '/\b(tugas\s+pokok|tupoksi)\b/iu', 'multi' => false),
             'struktur-organisasi'        => array('pattern' => '/\bstruktur\s+organisasi\b/iu', 'multi' => false),
-            'alamat-dan-kontak'          => array('pattern' => '/\b(alamat\s+dan\s+kontak|kontak\s+pengadilan)\b/iu', 'multi' => false),
+            'alamat-dan-kontak'          => array('pattern' => '/\b(alamat\s+dan\s+kontak|kontak\s+pengadilan|alamat\s+(kantor|pengadilan))\b|^alamat(\s+\d{4,8})?$/iu', 'multi' => false),
             'prosedur-berperkara'        => array('pattern' => '/^prosedur\s+(berperkara|mediasi|pengambilan\s+produk)/iu', 'multi' => true),
             'biaya-proses-berperkara'    => array('pattern' => '/^(biaya\s+proses\s+berperkara|radius\s+biaya\s+panggilan)/iu', 'multi' => true),
             'laporan-tahunan'            => array('pattern' => '/^laporan\s+tahunan\s*$/iu', 'multi' => false),
@@ -98,6 +98,7 @@ if (!function_exists('pa_sinova_joomla_clean_tags')) {
         $html = (string) preg_replace('/\{source(?:\s+[^}]*)?\}.*?\{\/source\}/is', '', $html);
         $html = (string) preg_replace('/\{loadposition\s+[^}]+\}/i', '', $html);
         $html = (string) preg_replace('/\{loadmodule\s+[^}]+\}/i', '', $html);
+        $html = (string) preg_replace('/\{module(?:\s+[^}]*)?\}/i', '', $html);
         $html = (string) preg_replace('/\{gallery(?:\s+[^}]*)?\}.*?\{\/gallery\}/is', '', $html);
         $html = (string) preg_replace_callback('/\{pdf\s*=\s*([^|}\s]+)(?:\|([^}]*))?\}/i', static function (array $m): string {
             $rawUrl = trim((string) ($m[1] ?? ''));
@@ -195,7 +196,7 @@ if (!function_exists('pa_sinova_joomla_scan')) {
                 $titleGroups[$normTitle][] = array('id' => $pid, 'title' => $title, 'len' => $len);
             }
 
-            if (preg_match('/\{(source|loadposition|loadmodule|gallery|pdf=)/i', $content)) {
+            if (preg_match('/\{(source|loadposition|loadmodule|module\s|gallery|pdf=)/i', $content)) {
                 $joomlaTagItems[] = array('id' => $pid, 'type' => 'post', 'title' => $title);
             }
             if (preg_match('/src=["\']images\//i', $content)) {
@@ -230,7 +231,7 @@ if (!function_exists('pa_sinova_joomla_scan')) {
             $pgContent = (string) $pg->post_content;
             $pgTitle = html_entity_decode(trim((string) $pg->post_title), ENT_QUOTES, 'UTF-8');
 
-            if (preg_match('/\{(source|loadposition|loadmodule|gallery|pdf=)/i', $pgContent)) {
+            if (preg_match('/\{(source|loadposition|loadmodule|module\s|gallery|pdf=)/i', $pgContent)) {
                 $joomlaTagItems[] = array('id' => $pgId, 'type' => 'page', 'title' => $pgTitle);
             }
             if (preg_match('/src=["\']images\//i', $pgContent)) {

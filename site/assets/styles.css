@@ -493,17 +493,30 @@ button { font: inherit; color: inherit; }
   color: #056e4f;
   border: 1px solid #bbf7d0;
 }
-/* Opsi D Sirius — Adaptive White Top Navbar (reverts to emerald automatically in dark mode) */
-.mockup-viewport[data-preset="sirius"] .m-nav {
+/* Opsi D Deneb — Adaptive White Top Navbar (reverts to emerald automatically in dark mode) */
+.mockup-viewport[data-preset="deneb"] .m-nav {
   background: #ffffff;
   color: #043927;
   border: 1px solid #d1e7dd;
   box-shadow: 0 2px 10px rgba(4, 57, 39, 0.06);
 }
-.mockup-viewport[data-preset="sirius"] .m-nav-pill {
+.mockup-viewport[data-preset="deneb"] .m-nav-pill {
   background: #ecfdf5;
   color: #056e4f;
   border: 1px solid #a7f3d0;
+}
+/* Opsi E Elnath — Executive Single-Row White Navbar with Orange Accent */
+.mockup-viewport[data-preset="elnath"] .m-nav {
+  background: #ffffff;
+  color: #043927;
+  border: 1px solid #d1e7dd;
+  border-bottom: 2px solid #ff9900;
+  box-shadow: 0 2px 10px rgba(4, 57, 39, 0.06);
+}
+.mockup-viewport[data-preset="elnath"] .m-nav-pill {
+  background: #fff7ed;
+  color: #9a3412;
+  border: 1px solid #fdba74;
 }
 .mockup-viewport.is-preview-dark,
 [data-theme="dark"] .mockup-viewport {
@@ -524,14 +537,22 @@ button { font: inherit; color: inherit; }
   background: #143328;
   color: #ecfdf5;
 }
-.mockup-viewport[data-preset="sirius"].is-preview-dark .m-nav,
-[data-theme="dark"] .mockup-viewport[data-preset="sirius"] .m-nav {
+.mockup-viewport[data-preset="deneb"].is-preview-dark .m-nav,
+[data-theme="dark"] .mockup-viewport[data-preset="deneb"] .m-nav,
+.mockup-viewport[data-preset="elnath"].is-preview-dark .m-nav,
+[data-theme="dark"] .mockup-viewport[data-preset="elnath"] .m-nav {
   background: #043927;
   color: #ffffff;
   border-color: rgba(243, 214, 120, 0.35);
 }
-.mockup-viewport[data-preset="sirius"].is-preview-dark .m-nav-pill,
-[data-theme="dark"] .mockup-viewport[data-preset="sirius"] .m-nav-pill {
+.mockup-viewport[data-preset="elnath"].is-preview-dark .m-nav,
+[data-theme="dark"] .mockup-viewport[data-preset="elnath"] .m-nav {
+  border-bottom-color: #ff9900;
+}
+.mockup-viewport[data-preset="deneb"].is-preview-dark .m-nav-pill,
+[data-theme="dark"] .mockup-viewport[data-preset="deneb"] .m-nav-pill,
+.mockup-viewport[data-preset="elnath"].is-preview-dark .m-nav-pill,
+[data-theme="dark"] .mockup-viewport[data-preset="elnath"] .m-nav-pill {
   background: rgba(243, 214, 120, 0.16);
   color: #f3d678;
   border-color: rgba(243, 214, 120, 0.38);
@@ -585,10 +606,12 @@ button { font: inherit; color: inherit; }
   color: #f3d678;
   border-color: #d4af37;
 }
-/* Sirius Clean Civic 8-card mini grid & Clean Feed preview inside hero mockup */
+/* Deneb & Elnath Clean Civic 8-card mini grid & Clean Feed preview inside hero mockup */
 .m-sirius-view { display: none; gap: 8px; flex-direction: column; }
-.mockup-viewport[data-preset="sirius"] .m-sirius-view { display: flex; }
-.mockup-viewport[data-preset="sirius"] .m-zones { display: none; }
+.mockup-viewport[data-preset="deneb"] .m-sirius-view,
+.mockup-viewport[data-preset="elnath"] .m-sirius-view { display: flex; }
+.mockup-viewport[data-preset="deneb"] .m-zones,
+.mockup-viewport[data-preset="elnath"] .m-zones { display: none; }
 .m-civic-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
